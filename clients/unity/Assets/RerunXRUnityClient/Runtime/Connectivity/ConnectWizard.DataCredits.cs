@@ -54,17 +54,21 @@ namespace RerunXR.Presentation.Connectivity
             if(selectedCredit==null){DrawDataCredits();return;}
             var credit=selectedCredit;
             var title=Label(credit.title,new Rect(-330,152,660,72));title.fontSize=24;
-            string document=CreditDocument(credit);
+            string document=CreditSummary(credit);
             var body=Label("",new Rect(-330,-164,660,304));body.fontSize=20;body.alignment=TextAnchor.UpperLeft;
             body.horizontalOverflow=HorizontalWrapMode.Wrap;body.verticalOverflow=VerticalWrapMode.Overflow;
             body.text=document;UiLocalization.BindFont(body,theme.EnglishBodyFont);
-            var pages=DataCreditsText.Split(document,candidate=>{body.text=candidate;return body.preferredHeight<=296;});
-            DataCreditPageCount=pages.Count;creditPage=Mathf.Clamp(creditPage,0,pages.Count-1);body.text=DataCreditDisplayedText=pages[creditPage];
-            Button("credit-previous",UiLocalization.Text("Previous"),new Rect(-330,-240,204,60),()=>{creditPage=Math.Max(0,creditPage-1);Show("data-credit");});
-            var count=Label((creditPage+1)+" / "+pages.Count,new Rect(-118,-240,236,60));count.alignment=TextAnchor.MiddleCenter;
-            Button("credit-next",UiLocalization.Text("Next"),new Rect(126,-240,204,60),()=>{creditPage=Math.Min(pages.Count-1,creditPage+1);Show("data-credit");});
+            DataCreditPageCount=1;creditPage=0;body.text=DataCreditDisplayedText=document;
+            body.resizeTextForBestFit=true;body.resizeTextMinSize=16;body.resizeTextMaxSize=20;
             if(DataCreditsText.WebLink(credit.source_url))Button("credit-source",UiLocalization.Text("Open source"),new Rect(-330,-316,324,60),()=>Application.OpenURL(credit.source_url));
             if(DataCreditsText.WebLink(credit.license_url))Button("credit-licence",UiLocalization.Text("Open licence"),new Rect(6,-316,324,60),()=>Application.OpenURL(credit.license_url));
+        }
+        static string CreditSummary(DataRecordingCredit credit)
+        {
+            string text=UiLocalization.Text("Creator: ")+CreditValue(credit.creator)+"\n\n"+UiLocalization.Text("Data licence: ")+CreditValue(credit.license);
+            if(credit.rights?.distribution_cleared!=true)text+="\n"+UiLocalization.Text("Recording permission is pending.");
+            if(credit.asset_credits!=null)foreach(var asset in credit.asset_credits)text+="\n\n"+asset.title+" — "+asset.creator+" ("+asset.license+")";
+            return text+"\n\n"+UiLocalization.Text("Selected source data and authored presentation. Full original licences, source links and modification notices are included with the recording.");
         }
         static string CreditDocument(DataRecordingCredit credit)
         {

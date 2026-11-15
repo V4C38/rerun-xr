@@ -13,7 +13,7 @@ RESOURCES=ROOT/'clients/unity/Assets/RerunXRUnityClient/Resources'
 OUTPUT=RESOURCES/'RerunXR/MenuDepth'
 ART=RESOURCES/'RerunXR/MenuIllustrations'
 MODELS={'go2-moving':'Go2Robot','ur5-hanoi':'BimanualRig','nuscenes':'SensorVehicle','hocap':'HandCaptureRig','openneuro-mri':'MriScanner','mast3r-slam':'ReconstructionCamera'}
-SOURCES=[(name,'RerunXR/Examples/'+name,'.png',.150) for name in MODELS]
+SOURCES=[(name,'RerunXR/MenuIllustrations/'+name,'.png',.150) for name in MODELS]
 BRAND_HERO_SHA256='95acc5832b5ec42ce8ca3e8250ef509b69ea7f5c0518e10b181730b78cd7e504'
 def digest(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def meta(path, texture=False):
@@ -146,18 +146,19 @@ def generate(args):
  selected=getattr(args,'only',None)
  previous={r['source_resource']:r for r in json.loads((OUTPUT/'index.json').read_text())['images']} if selected else {}
  for name,model in MODELS.items():
-  source='RerunXR/Examples/'+name
+  source='RerunXR/MenuIllustrations/'+name
   if selected and name not in selected:
-   images.append(previous[source]);continue
+   retained=previous.get(source) or previous['RerunXR/Examples/'+name]
+   retained=dict(retained,source_resource=source,source_sha256=retained['presentation_sha256'],source_size=retained['presentation_size'])
+   images.append(retained);continue
   path=RESOURCES/('RerunXR/Brand/'+model+'.bytes')
   if model not in rendered:rendered[model]=render_mesh(path)
   rgb,depth,coverage=rendered[model]
   resource='RerunXR/MenuIllustrations/'+name
   color=RESOURCES/(resource+'.png');Image.fromarray(rgb).save(color);meta_rgb(color)
   dp=OUTPUT/(name+'.png');Image.fromarray(depth).save(dp);meta(dp,True)
-  source='RerunXR/Examples/'+name
+  source='RerunXR/MenuIllustrations/'+name
   source_path=RESOURCES/(source+'.png')
-  Image.fromarray(rgb).save(source_path);meta_rgb(source_path)
   provenance=source_path.with_name(name+'.provenance.json');provenance.write_text(json.dumps(dict(source='Licensed illustrative intro model render',mesh_resource='RerunXR/Brand/'+model,mesh_sha256=digest(path),mesh_provenance_sha256=digest(path.with_name(model+'-provenance.json')),output_sha256=digest(source_path),render='Same orthographic source-mesh RGB/depth rasterizer as menu relief; no recorded camera image or inferred depth'),indent=2)+'\n');meta(provenance)
   images.append(dict(source_resource=source,source_sha256=digest(source_path),source_size=list(Image.open(source_path).size),presentation_resource=resource,presentation_sha256=digest(color),presentation_size=[512,288],depth_resource='RerunXR/MenuDepth/'+name,depth_sha256=digest(dp),max_depth_metres=.15,mesh_resource='RerunXR/Brand/'+model,mesh_sha256=digest(path),mesh_provenance_sha256=digest(path.with_name(model+'-provenance.json')),covered_pixels=coverage,depth_semantics='Exact orthographic z-buffer of the presentation mesh; background=far plane; authored shallow relief, not recording depth'))
   print(name,coverage,'mesh pixels',flush=True)

@@ -7,7 +7,7 @@ namespace RerunXR.Presentation
     /// <summary>Original motion composition using official wordmark textures and real recording excerpts.</summary>
     public sealed class StartupArtwork : MonoBehaviour
     {
-        GameObject logoRoot,examplesRoot;NarrativeBrushVolume logoStrokes;Material logoMaterial;CanvasGroup logoGroup;AudioSource audioSource;
+        GameObject logoRoot,examplesRoot;Material logoMaterial;CanvasGroup logoGroup;AudioSource audioSource;
         readonly System.Collections.Generic.List<Mesh> meshes=new System.Collections.Generic.List<Mesh>();
         readonly System.Collections.Generic.List<Material> exampleMaterials=new System.Collections.Generic.List<Material>();
         readonly System.Collections.Generic.List<Material> materials=new System.Collections.Generic.List<Material>();
@@ -17,14 +17,13 @@ namespace RerunXR.Presentation
             transform.SetParent(anchor,false);logoRoot=new GameObject("Rerun XR startup",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));logoRoot.transform.SetParent(transform,false);logoRoot.layer=NarrativeBackdropFeature.Layer;logoRoot.transform.localScale=Vector3.one*.001f;logoRoot.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;logoGroup=logoRoot.GetComponent<CanvasGroup>();
             logoMaterial=new Material(Resources.Load<Shader>("StartupWordmark"));materials.Add(logoMaterial);
             AddLogo("RerunWordmark",new Rect(-240,-30,372,90));AddLogo("XRWordmark",new Rect(138,-30,168,90));
-            var glow=new GameObject("Brand gradient strokes",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));glow.transform.SetParent(logoRoot.transform,false);glow.layer=NarrativeBackdropFeature.Layer;glow.transform.SetAsFirstSibling();var image=glow.GetComponent<RawImage>();image.rectTransform.sizeDelta=new Vector2(850,500);image.color=Color.clear;var strokeVolume=glow.AddComponent<NarrativeBrushVolume>();logoStrokes=strokeVolume;strokeVolume.Initialize(0,true);strokeVolume.Resize(new Vector2(850,500));image.raycastTarget=false;
             BuildBackdrop(logoRoot.transform);
             audioSource=gameObject.AddComponent<AudioSource>();audioSource.clip=Resources.Load<AudioClip>("RerunXR/Brand/Startup");audioSource.spatialBlend=0;audioSource.playOnAwake=false;audioSource.volume=1f;
         }
         void AddLogo(string name,Rect rect){var go=new GameObject(name,typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));go.transform.SetParent(logoRoot.transform,false);go.layer=NarrativeBackdropFeature.Layer;var image=go.GetComponent<RawImage>();image.texture=Resources.Load<Texture2D>("RerunXR/Brand/"+name);image.material=logoMaterial;image.rectTransform.anchoredPosition=rect.center;image.rectTransform.sizeDelta=rect.size;image.raycastTarget=false;}
         public void EndBoot(){if(logoRoot!=null)logoRoot.SetActive(false);if(audioSource!=null){audioSource.Stop();audioSource.loop=false;}}
         public void BeginBoot(){logoRoot.SetActive(true);logoGroup.alpha=0;audioSource.Stop();audioSource.loop=false;audioSource.volume=1f;audioSource.Play();}
-        public void Boot(float seconds){logoRoot.SetActive(seconds<3.5f);float appear=Mathf.SmoothStep(0,1,seconds/2f),exit=1-Mathf.SmoothStep(0,1,seconds-2.5f);logoGroup.alpha=appear*exit;logoMaterial.SetFloat("_Progress",appear);foreach(var material in materials){material.SetFloat("_TimeProgress",seconds/2.5f);material.SetFloat("_Opacity",appear*(1-Mathf.SmoothStep(0,1,(seconds-2f)/.75f)));}logoStrokes.SetProgress(seconds/2.5f);logoRoot.transform.localScale=Vector3.one*(.001f*Mathf.Lerp(.985f,1,appear));}
+        public void Boot(float seconds){logoRoot.SetActive(seconds<3.5f);float appear=Mathf.SmoothStep(0,1,seconds/2f),exit=1-Mathf.SmoothStep(0,1,seconds-2.5f);logoGroup.alpha=appear*exit;logoMaterial.SetFloat("_Progress",appear);foreach(var material in materials){material.SetFloat("_TimeProgress",seconds/2.5f);material.SetFloat("_Opacity",appear*(1-Mathf.SmoothStep(0,1,(seconds-2f)/.75f)));}logoRoot.transform.localScale=Vector3.one*(.001f*Mathf.Lerp(.985f,1,appear));}
         void BuildBackdrop(Transform parent){
             var asset=Resources.Load<TextAsset>("RerunXR/Brand/StartupPoints");
             using(var reader=new BinaryReader(new MemoryStream(asset.bytes,false))){int count=(int)reader.ReadUInt32();if(count<1||count>2048)throw new InvalidDataException("Invalid startup point count");var v=new Vector3[count*4];var uv=new Vector2[count*4];var c=new Color[count*4];var reveal=new Vector2[count*4];var indices=new int[count*6];

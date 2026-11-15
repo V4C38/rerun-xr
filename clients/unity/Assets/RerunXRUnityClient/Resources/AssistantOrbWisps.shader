@@ -23,8 +23,11 @@ Shader "RerunXR/AssistantOrbWisps" {
  float across=i.uv.y*2-1;float edge=pow(saturate(1-across*across),.85);float ends=smoothstep(0,.12,i.uv.x)*smoothstep(0,.14,1-i.uv.x);
  float shimmer=.92+.08*sin(i.uv.x*11-_Phase*.45*_Motion);
  float crossing=pow(saturate(1-abs(i.uv.x*2-1)),3);float3 color=i.color*shimmer+float3(.04,.10,.11)*crossing+_Envelope*.04+_Activity*float3(.09,.12,.13);
+ float luminance=dot(color,float3(.2126,.7152,.0722));
+ color=max(0,lerp(luminance.xxx,color,1+_Activity*.65));
+ color=min(color,float3(1.8,1.8,1.8));
  color=lerp(color,float3(1,1,1),_Hover*.18);
- return half4(color*(1.5+_Activity*.5),edge*ends*(.55+crossing*.13+_Envelope*.10)*_Visibility);}
+ return half4(min(color*(1.5+_Activity*.5),float3(1.8,1.8,1.8)),edge*ends*(.55+crossing*.13+_Envelope*.10)*_Visibility);}
  ENDHLSL
  }}
 }

@@ -36,7 +36,10 @@ namespace RerunXR.Presentation.Editor
                     var shader=Shader.Find(shaderName);Need(shader!=null,"missing production shader "+shaderName);var material=new Material(shader);
                     try{
                         material.SetColor("_Color",Color.blue);material.SetColor("_MeshFactor",Color.white);material.SetInteger("_MeshFaceMode",1);
-                        foreach(bool orthographic in new[]{true,false})foreach(bool reflected in new[]{false,true}){
+                        foreach(bool orthographic in new[]{true,false})foreach(bool reflected in new[]{false,true})foreach(int viewpoint in new[]{-1,0,1})foreach(int eye in new[]{-1,1}){
+                            // Explicit eye offsets exercise both inverse view-projection matrices
+                            // from three review viewpoints without requiring an XR runtime.
+                            camera.transform.position=new Vector3(viewpoint*.3f+eye*.032f,0,-1);camera.transform.LookAt(Vector3.forward,Vector3.up);
                             camera.orthographic=orthographic;var matrix=Matrix4x4.TRS(Vector3.forward,Quaternion.identity,new Vector3(reflected?-1:1,1,1));if(reflected){matrix.m01=.2f;matrix.m10=.1f;}
                             block.Clear();block.SetFloat("_Opacity",1);block.SetMatrix("_Scene",matrix);block.SetBuffer("_Mesh",buffer);block.SetBuffer("_Poses",buffer);block.SetInteger("_PoseEnabled",0);block.SetInteger("_MeshFlags",0);block.SetInteger("_MeshFaceMode",1);block.SetVector("_MeshFactor",Vector4.one);block.SetVector("_InstanceColor",new Vector4(.1f,.3f,1,1));block.SetFloat("_CapsuleDimensions",0);block.SetTexture("_MainTex",Texture2D.whiteTexture);block.SetTexture("_MeshTexture",Texture2D.whiteTexture);block.SetVector("_TextureSize",new Vector4(1,1,0,0));block.SetVector("_UvRect",new Vector4(0,0,1,1));block.SetInteger("_FilterMin",1);block.SetInteger("_FilterMag",1);block.SetFloat("_DrawOrder",0);
                             block.SetBuffer("_Arena",arena);block.SetInteger("_EyeInstances",1);block.SetInteger("_PoseCount",0);block.SetFloat("_Highlight",0);
@@ -48,10 +51,11 @@ namespace RerunXR.Presentation.Editor
                             // Probe the same source locations after each affine transform;
                             // a fixed world probe can fall on the edge of a sheared thin line.
                             var inside=matrix.MultiplyPoint3x4(Vector3.zero);var outside=matrix.MultiplyPoint3x4(new Vector3(.4f,0,0));var high=matrix.MultiplyPoint3x4(new Vector3(0,.3f,0));
-                            string caseName=shaderName+(orthographic?" orthographic":" perspective")+(reflected?" reflected/sheared":" regular");
+                            string viewSuffix="-view"+viewpoint+"-eye"+eye;
+                            string caseName=shaderName+viewSuffix+(orthographic?" orthographic":" perspective")+(reflected?" reflected/sheared":" regular");
                             WorkspaceCircleClipBinding.Bind(block,WorkspaceCircleClipSnapshot.Disabled);Draw();Need(Lit(outside),caseName+" baseline primitive did not render");
                             WorkspaceCircleClipBinding.Bind(block,new WorkspaceCircleClipSnapshot(Vector3.forward,Vector3.up,.3f,true,1));Draw();Need(Lit(inside),caseName+" clipped its inside fragment");Need(Lit(high),caseName+" incorrectly capped vertical data");Need(!Lit(outside),caseName+" leaked an outside fragment");
-                            File.WriteAllBytes(Path.Combine(output,shaderName.Substring(shaderName.LastIndexOf('/')+1)+(orthographic?"-ortho":"-perspective")+(reflected?"-reflected":"")+".png"),pixels.EncodeToPNG());
+                            File.WriteAllBytes(Path.Combine(output,shaderName.Substring(shaderName.LastIndexOf('/')+1)+(orthographic?"-ortho":"-perspective")+(reflected?"-reflected":"")+viewSuffix+".png"),pixels.EncodeToPNG());
                             WorkspaceCircleClipBinding.Bind(block,new WorkspaceCircleClipSnapshot(Vector3.forward,Vector3.up,.65f,true,2));Draw();Need(Lit(outside),caseName+" retained a stale small circle");
                             WorkspaceCircleClipBinding.Bind(block,WorkspaceCircleClipSnapshot.Disabled);Draw();Need(Lit(outside),caseName+" retained tabletop clipping in an unclipped view");checks+=5;
                             if(shaderName.EndsWith("Points")||shaderName.EndsWith("Depth")){
@@ -66,7 +70,7 @@ namespace RerunXR.Presentation.Editor
                         }
                     }finally{UnityEngine.Object.DestroyImmediate(material);}
                 }
-                Debug.Log("RERUN_XR_CIRCLE_FRAGMENT_PASS shaders=12 camera_modes=2 affine_variants=2 checks="+checks+" crossing primitives, vertical extrusion, resize and unclipped views");
+                Debug.Log("RERUN_XR_CIRCLE_FRAGMENT_PASS shaders=12 camera_modes=2 affine_variants=2 viewpoints=3 eye_offsets=2 checks="+checks+" crossing primitives, vertical extrusion, resize and unclipped views");
             }finally{RenderTexture.active=before;camera.targetTexture=null;target.Release();foreach(var allocation in allocations)allocation.Dispose();foreach(var item in new UnityEngine.Object[]{cameraRoot,target,pixels,mesh})UnityEngine.Object.DestroyImmediate(item);}
             GraphicsBuffer Raw(byte[] data){var values=new uint[(data.Length+3)/4];Buffer.BlockCopy(data,0,values,0,data.Length);var result=new GraphicsBuffer(GraphicsBuffer.Target.Raw,values.Length,4);result.SetData(values);allocations.Add(result);return result;}
             bool Lit(Vector3 world){var position=camera.WorldToViewportPoint(world);var color=pixels.GetPixel(Mathf.Clamp((int)(position.x*Size),0,Size-1),Mathf.Clamp((int)(position.y*Size),0,Size-1));return Mathf.Max(color.r,Mathf.Max(color.g,color.b))>.1f;}

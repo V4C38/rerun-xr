@@ -26,6 +26,7 @@ namespace RerunXR.Presentation
             int index=labels.Count;var label=new Label{Target=target};var node=new GameObject("Recorded label "+target.Path);node.transform.SetParent(transform,false);label.Annotation=node.AddComponent<FeatureAnnotation>();label.Annotation.NarrateOnPresentation=false;
             label.Annotation.Initialize(owner.view,owner.theme,target.Text,null,()=>owner.points.SceneMatrixFor(label.SourceView).MultiplyPoint3x4(label.SourcePoint),.009f,()=>owner.view.transform.right*(index%2==0?.10f:-.12f)+owner.view.transform.up*(.09f+index*.045f));
             label.Annotation.VisualScale=target.Compact?.7f:1f;label.Annotation.MaximumLeaderWorldLength=target.Compact?.03f:float.PositiveInfinity;
+            if(owner.ActivePresentationProfile?.PinAvailable==true&&index==0)label.Annotation.ConfigurePin(()=>owner.motion.SpatialPresentation?.SubjectPinned==true,()=>{var spatial=owner.motion.SpatialPresentation;if(spatial!=null)spatial.SetSubjectPin(!spatial.SubjectPinned);});
             label.Annotation.Show();node.SetActive(false);labels.Add(label);
         }
         void RefreshSelectedObject(){

@@ -14,7 +14,30 @@ namespace RerunXR.Presentation
         static Rig Get(MotionSystem workspace)
         {
             if(!rigs.TryGetValue(workspace,out var rig)){rig=new Rig();rigs[workspace]=rig;var camera=Camera.main;var away=workspace.PanelOrigin-(camera!=null?camera.transform.position:workspace.PanelOrigin-Vector3.forward);rig.Yaw=rig.TargetYaw=Mathf.Atan2(away.x,away.z)*Mathf.Rad2Deg;rig.Radius=Mathf.Max(1.1f,PlatformRadius(workspace)+.45f);}
-            if(rig.Frame!=Time.frameCount){rig.Frame=Time.frameCount;bool admitted=workspace.SurfaceRevealReady;if(!admitted||!rig.Admitted){var eye=Camera.main;var away=workspace.PanelOrigin-(eye!=null?eye.transform.position:workspace.PanelOrigin-Vector3.forward);rig.Yaw=rig.TargetYaw=Mathf.Atan2(away.x,away.z)*Mathf.Rad2Deg;rig.Velocity=rig.RadiusVelocity=0;rig.Following=false;rig.Radius=Mathf.Max(1,PlatformRadius(workspace)+.45f);}rig.Admitted=admitted;rig.Radius=Mathf.SmoothDamp(rig.Radius,Mathf.Max(1,PlatformRadius(workspace)+.45f),ref rig.RadiusVelocity,.8f,Mathf.Infinity,Time.unscaledDeltaTime);var camera=Camera.main;if(camera!=null){var away=workspace.PanelOrigin-camera.transform.position;float target=Mathf.Atan2(away.x,away.z)*Mathf.Rad2Deg;if(!rig.Following&&Mathf.Abs(Mathf.DeltaAngle(rig.Yaw,target))>=15)rig.Following=true;if(rig.Following){if(Mathf.Abs(Mathf.DeltaAngle(rig.TargetYaw,target))>.05f)rig.QuietSince=Time.unscaledTime;rig.TargetYaw=target;if(workspace.reducedMotion)rig.Yaw=target;else rig.Yaw=Mathf.SmoothDampAngle(rig.Yaw,target,ref rig.Velocity,2,12,Time.unscaledDeltaTime);if(Time.unscaledTime-rig.QuietSince>.5f&&Mathf.Abs(Mathf.DeltaAngle(rig.Yaw,target))<.5f&&Mathf.Abs(rig.Velocity)<.5f)rig.Following=false;}}}
+            if(rig.Frame!=Time.frameCount)
+            {
+                rig.Frame=Time.frameCount;
+                // Menu suspension is temporary. Retain the settled rig so closing
+                // and reopening do not re-seat every panel around a different eye pose.
+                if(workspace.MenuSuspended||!workspace.SurfaceRevealReady)return rig;
+                rig.Admitted=true;
+                rig.Radius=Mathf.SmoothDamp(rig.Radius,Mathf.Max(1,PlatformRadius(workspace)+.45f),ref rig.RadiusVelocity,.8f,Mathf.Infinity,Time.unscaledDeltaTime);
+                var camera=Camera.main;
+                if(camera!=null)
+                {
+                    var away=workspace.PanelOrigin-camera.transform.position;
+                    float target=Mathf.Atan2(away.x,away.z)*Mathf.Rad2Deg;
+                    if(!rig.Following&&Mathf.Abs(Mathf.DeltaAngle(rig.Yaw,target))>=15)rig.Following=true;
+                    if(rig.Following)
+                    {
+                        if(Mathf.Abs(Mathf.DeltaAngle(rig.TargetYaw,target))>.05f)rig.QuietSince=Time.unscaledTime;
+                        rig.TargetYaw=target;
+                        if(workspace.reducedMotion)rig.Yaw=target;
+                        else rig.Yaw=Mathf.SmoothDampAngle(rig.Yaw,target,ref rig.Velocity,2,12,Time.unscaledDeltaTime);
+                        if(Time.unscaledTime-rig.QuietSince>.5f&&Mathf.Abs(Mathf.DeltaAngle(rig.Yaw,target))<.5f&&Mathf.Abs(rig.Velocity)<.5f)rig.Following=false;
+                    }
+                }
+            }
             return rig;
         }
         internal static Quaternion Orientation(PanelGrabAnchor anchor)=>Heading(anchor.Workspace)*Quaternion.Euler(0,anchor.Seat==PanelSeat.Entities?-25:anchor.Seat==PanelSeat.Auxiliary?25:0,0);

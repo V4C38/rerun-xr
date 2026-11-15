@@ -35,7 +35,7 @@ namespace RerunXR.Presentation
                 ["menu_open"]=owner.ConnectionWizard?.PresentationOpen==true,["menu_page"]=owner.ConnectionWizard?.Page,
                 ["speech_ready"]=narrator.SpeechReady,["model_available"]=owner.AssistantAgent?.Ready==true,["recording_queries_ready"]=owner.AssistantAgent?.RecordingReady==true,
                 ["internet_reachability_hint"]=Application.internetReachability.ToString(),
-                ["recordings"]=Recordings(),["panels"]=new JArray(Windows().Select(w=>new JObject{["panel_id"]=PanelId(w),["title"]=w.Title,["closed"]=w.Closed,["minimized"]=w.Minimized,["canvas_enabled"]=w.Target.GetComponent<Canvas>()?.enabled==true})),
+                ["workspace"]=owner.AssistantWorkspaceState(),["recordings"]=Recordings(),["panels"]=new JArray(Windows().Select(w=>new JObject{["panel_id"]=PanelId(w),["title"]=w.Title,["closed"]=w.Closed,["minimized"]=w.Minimized,["canvas_enabled"]=w.Target.GetComponent<Canvas>()?.enabled==true})),
                 ["nearby_computers"]=new JArray((owner.ConnectionWizard?.Discovered??Array.Empty<RerunXR.Client.Connectivity.DiscoveredHost>()).Take(16).Select(h=>new JObject{["host_id"]=h.Id,["name"]=h.Name,["trust"]= "discovery_locator_only"}))
             };knowledge["app_context"]=Context();return knowledge;
         }

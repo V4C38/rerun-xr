@@ -40,7 +40,7 @@ namespace RerunXR.Presentation
         }
         public bool Captured { get; private set; }
         public bool Rendering => GetComponent<Canvas>().enabled;
-        public bool Interactive => GetComponent<Canvas>().enabled&&(!Application.isPlaying||GetComponent<PanelReveal>()==null||GetComponent<PanelReveal>().Interactive)&&PanelWindowController.AllowsContent(transform)&&owner != null && (owner.Ready||owner.NetworkRecovery) && opacity.alpha > .8f;
+        public bool Interactive => GetComponent<Canvas>().enabled&&(!Application.isPlaying||GetComponent<PanelReveal>()==null||GetComponent<PanelReveal>().Interactive)&&PanelWindowController.AllowsContent(transform)&&owner != null && (!CompactWrist||owner.GetComponent<WristTimeline>()?.EligibleForPresentation==true) && (owner.Ready||owner.NetworkRecovery) && opacity.alpha > .8f;
         public bool CompactWrist;RoundedPanelGraphic compactBackground;
         public Rect EffectiveRect=>CompactWrist?new Rect(-500,-160,1000,320):PanelRect;
         WorkspacePresenter owner;

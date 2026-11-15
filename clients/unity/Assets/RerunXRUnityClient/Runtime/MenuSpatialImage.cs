@@ -30,7 +30,14 @@ namespace RerunXR.Presentation
         public static void Attach(RawImage target,Func<bool> reduced=null)
         {
             if(target==null||target.texture==null)return;
-            if(catalog==null){var json=Resources.Load<TextAsset>("RerunXR/MenuDepth/index");if(json==null)return;catalog=JsonUtility.FromJson<Catalog>(json.text);}
+            if(catalog==null){
+                var entries=new System.Collections.Generic.List<Profile>();
+                foreach(var resource in new[]{"RerunXR/MenuDepth/index","RerunXR/MenuDepth/banner"}){
+                    var json=Resources.Load<TextAsset>(resource);if(json==null)continue;
+                    var loaded=JsonUtility.FromJson<Catalog>(json.text);if(loaded?.images!=null)entries.AddRange(loaded.images);
+                }
+                catalog=new Catalog{images=entries.ToArray()};
+            }
             if(catalog?.images==null)return;
             foreach(var entry in catalog.images){
                 if(entry.source==null)entry.source=Resources.Load<Texture2D>(entry.source_resource);

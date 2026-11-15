@@ -24,7 +24,8 @@ namespace RerunXR.Presentation
         readonly OneEuroVector3 leftFilter=new OneEuroVector3(),rightFilter=new OneEuroVector3();
         bool wasToggle,one,two,activeLeft,activeRight,leftPinched,rightPinched;
         bool sourceInitialized,handSourceL,handSourceR,blockedL,blockedR;
-        Vector3 anchor,rootStart,pairStart;
+        Vector3 anchor,rootStart,pairStart,grabLocal,grabWorld;
+        bool previousHeldLeft,previousHeldRight,freshLeft,freshRight;
         bool gazeTarget,gazeRim;Vector3 gazePoint;
         WorkspaceGrabRegion leftRegion,rightRegion,capturedRegion;
         Vector3 contentOffsetStart;float contentYawStart,platformYawStart,radiusStart;
@@ -36,11 +37,12 @@ namespace RerunXR.Presentation
         WorkspaceGrabRegion RegionAt(Vector3 point,bool? selected)=>selected.HasValue?(selected.Value?WorkspaceGrabRegion.Edge:WorkspaceGrabRegion.Center):mapBase!=null&&mapBase.IsRim(point)?WorkspaceGrabRegion.Edge:WorkspaceGrabRegion.Center;
         public float? TrueSizeScale;
         readonly RerunXR.Client.ScaleDetent trueSizeDetent=new RerunXR.Client.ScaleDetent();bool detentReady;
-        float crossedGate;float lastPairAngle,rotationVelocity,filteredRotation;bool scaleUnlocked;float scaleStart,minScale=-1,maxScale=-1;
+        float crossedGate;float lastPairAngle,rotationVelocity,filteredRotation;bool scaleUnlocked;float scaleStart;
         PanelGrabAnchor grabbedPanel;
         bool panelLeft;
         void Awake(){if(GetComponent<ManipulationHint>()==null)gameObject.AddComponent<ManipulationHint>();}
-        public void SetScaleLimits(float minimum,float maximum){minScale=Mathf.Max(.000001f,minimum);maxScale=Mathf.Max(minScale,maximum);}
+        // Kept for source compatibility: data has no application scale bounds.
+        public void SetScaleLimits(float minimum,float maximum){}
         public void SetDominantHand(bool right){dominantRight=right;}
         void OnEnable(){Application.onBeforeRender+=BeforeRender;}
         void OnDisable(){Application.onBeforeRender-=BeforeRender;Release();}
@@ -112,15 +114,18 @@ namespace RerunXR.Presentation
                 else if(trackedR && !fromHandR && gripR)PanelMotion.TryTitleHit(rayR,out panel,out distance);
                 if(panel!=null){if(presenter.Onboarding?.Running!=true)presenter.AssistantNarrator?.UserInteraction();Release();grabbedPanel=panel;panelLeft=useLeft;panel.BeginGrab(useLeft?rayL:rayR,distance);mapBase?.SetInteraction(false,false);return;}
             }
-            var hitL=trackedL && (fromHandL?HandGrabCandidate(l):!UiBlocks(rayL)&&(Near(l)||RayHit(rayL)));var hitR=trackedR && (fromHandR?HandGrabCandidate(r):!UiBlocks(rayR)&&(Near(r)||RayHit(rayR)));
+            var labelL=FeatureAnnotation.TryPinHit(rayL,out _,out _);var labelR=FeatureAnnotation.TryPinHit(rayR,out _,out _);
+            var hitL=trackedL && !labelL && (fromHandL?HandGrabCandidate(l):!UiBlocks(rayL)&&(Near(l)||RayHit(rayL)));var hitR=trackedR && !labelR && (fromHandR?HandGrabCandidate(r):!UiBlocks(rayR)&&(Near(r)||RayHit(rayR)));
             Hovered=motion.requested && !Captured && (hitL||hitR);
             mapBase?.HoverHands(l,trackedL,r,trackedR);
-            gripL&=trackedL && (activeLeft||hitL);gripR&=trackedR && (activeRight||hitR);
+            gripL&=trackedL && (activeLeft||hitL||one&&freshLeft);gripR&=trackedR && (activeRight||hitR||one&&freshRight);
             if(!presenter.Ready || !motion.ContentReady || !motion.requested || Captured || (!gripL && !gripR)) {Release();mapBase?.SetInteraction(Hovered,false);return;}
             var near=gripL&&Near(l)||gripR&&Near(r);ApplyAcceptedHands(l,gripL,r,gripR,!near&&gazeTarget?(bool?)gazeRim:null,!near&&gazeTarget?(Vector3?)gazePoint:null);
         }
         void ObserveGripRelease(bool trackedL,bool heldL,bool trackedR,bool heldR)
         {
+            freshLeft=trackedL&&heldL&&!previousHeldLeft;freshRight=trackedR&&heldR&&!previousHeldRight;
+            previousHeldLeft=trackedL&&heldL;previousHeldRight=trackedR&&heldR;
             if(trackedL&&!heldL)rejectedHeldLeft=false;
             if(trackedR&&!heldR)rejectedHeldRight=false;
         }
@@ -131,29 +136,28 @@ namespace RerunXR.Presentation
         }
         void ApplyAcceptedHands(Vector3 l,bool gripL,Vector3 r,bool gripR,bool? selectedRim=null,Vector3? selectedPoint=null)
         {
+            if(!Finite(l)||!Finite(r))return;
             if(one&&!CaptureCurrent){InvalidateSourceCapture();return;}
             if(presenter?.Onboarding?.AllowsWorkspace==false){Release();return;}
             if(motion==null||!gripL&&!gripR){Release();return;}
             if(presenter!=null&&(!presenter.Ready||!motion.ContentReady||!motion.requested||motion.MenuSuspended)){Release();return;}
-            // A mixed-region second hand was never admitted as a scaling partner.
-            // It cannot inherit the first hand's region simply by remaining held.
-            if(one&&activeLeft&&activeRight&&leftRegion!=rightRegion&&(primaryLeft?!gripL:!gripR)){
-                rejectedHeldLeft|=gripL;rejectedHeldRight|=gripR;Release();return;
-            }
-            // A same-region partner remains admitted when the other hand releases.
-            // A different new hand without overlap starts its own capture instead.
+            // Only a new press may join; a held, previously unadmitted hand cannot enter.
+            if(one){if(gripL&&!activeLeft&&!freshLeft)gripL=false;if(gripR&&!activeRight&&!freshRight)gripR=false;}
+            if(!gripL&&!gripR){Release();return;}
             if(one&&two&&gripL!=gripR)primaryLeft=gripL;
             else if(one&&!two&&(primaryLeft?!gripL:!gripR))Release();
             var spatial=Spatial;bool starting=!one;
             if(gripL&&!activeLeft)leftRegion=RegionAt(selectedPoint??l,selectedRim);
             if(gripR&&!activeRight)rightRegion=RegionAt(selectedPoint??r,selectedRim);
             if(starting){primaryLeft=gripL;capturedRegion=primaryLeft?leftRegion:rightRegion;capturedSession=presenter?.Session;capturedGeneration=presenter?.Session?.SourceGeneration??-1;capturedRequest=presenter?.SourcePresentationRequest??-1;}
-            bool both=gripL&&gripR&&leftRegion==rightRegion;
+            bool both=gripL&&gripR;
             var center=both?(l+r)*.5f:gripL&&(!gripR||primaryLeft)?l:r;
             if(starting||two!=both||activeLeft!=gripL||activeRight!=gripR){
                 spatial.SetPreview(capturedRegion,0);if(mapBase!=null)mapBase.ScaleGatePreview=0;
                 scaleUnlocked=detentReady=false;lastPairAngle=rotationVelocity=filteredRotation=0;
-                anchor=center;rootStart=spatial.PlatformCenter;contentOffsetStart=spatial.ContentOffset;
+                anchor=center;grabWorld=starting?(selectedPoint??center):center;rootStart=spatial.PlatformCenter;contentOffsetStart=spatial.ContentOffset;
+                var platformRotation=Quaternion.Euler(0,spatial.PlatformYaw,0);
+                grabLocal=Quaternion.Inverse(Quaternion.Euler(0,spatial.ContentYaw,0))*(Quaternion.Inverse(platformRotation)*(grabWorld-rootStart)-contentOffsetStart)/spatial.ContentScale;
                 platformYawStart=spatial.PlatformYaw;contentYawStart=spatial.ContentYaw;
                 pairStart=r-l;scaleStart=spatial.ContentScale;radiusStart=spatial.RadiusMultiplier;
             }
@@ -184,10 +188,19 @@ namespace RerunXR.Presentation
                             actual=trueSizeDetent.Apply(separation,boundary,pairStart.magnitude*.02f);
                             if(trueSizeDetent.Holding)spatial.SetPreview(capturedRegion,.08f);
                         }
-                        float minimum=minScale>0?minScale:Mathf.Min(motion.theme.grabMinScale,scaleStart*.2f),maximum=maxScale>0?maxScale:motion.theme.grabMaxScale;
-                        float before=spatial.ContentScale;spatial.SetContentScale(Mathf.Clamp(reference*ScaleCurve(scaleStart/reference,(actual-crossedGate)/pairStart.magnitude),minimum,maximum));scaled=!Mathf.Approximately(before,spatial.ContentScale);
+                        float before=spatial.ContentScale;float candidate=reference*ScaleCurve(scaleStart/reference,(actual-crossedGate)/pairStart.magnitude);if(Finite(grabLocal*candidate))spatial.SetContentScale(candidate);scaled=!Mathf.Approximately(before,spatial.ContentScale);
                     }
                 }
+            }
+            // Reconstruct the offset around the point captured by this gesture, retaining base height.
+            if(capturedRegion==WorkspaceGrabRegion.Center){
+                if(Vector3.ProjectOnPlane(delta,Vector3.up).sqrMagnitude>.00000001f)spatial.SetSubjectPin(false);
+                var platformInverse=Quaternion.Inverse(Quaternion.Euler(0,platformYawStart,0));
+                var offset=platformInverse*(grabWorld+Vector3.ProjectOnPlane(delta,Vector3.up)-rootStart)-Quaternion.Euler(0,spatial.ContentYaw,0)*(grabLocal*spatial.ContentScale);
+                spatial.SetContentPose(offset,spatial.ContentYaw);
+            }else if(both){
+                var relative=Vector3.ProjectOnPlane(grabWorld-rootStart,Vector3.up);
+                spatial.SetPlatformPose(rootStart+delta+relative-Quaternion.Euler(0,filteredRotation,0)*relative,spatial.PlatformYaw);
             }
             spatial.AcceptInteraction();one=true;two=both;activeLeft=gripL;activeRight=gripR;motion.manipulating=true;spatial.ApplyRequested(motion);mapBase?.SetInteraction(Hovered,true);
             if(starting){if(presenter?.Onboarding?.Running!=true)presenter?.AssistantNarrator?.UserInteraction();GrabStarted?.Invoke();}
@@ -198,7 +211,9 @@ namespace RerunXR.Presentation
             TimelinePointerInput.ReadAimPose(device,ref gripPosition,ref gripRotation);
             return new Ray(ToWorld(gripPosition),Direction(gripRotation*Vector3.forward));
         }
-        public static float ScaleCurve(float start,float delta){float integrated=start<=1?start:1+2f/3*(Mathf.Pow(start,1.5f)-1);float target=integrated+delta;return target<=1?Mathf.Max(.01f,target):Mathf.Pow(1+1.5f*(target-1),2f/3);}
+        static bool Finite(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value);
+        static bool Finite(Vector3 value)=>Finite(value.x)&&Finite(value.y)&&Finite(value.z);
+        public static float ScaleCurve(float start,float delta){double integrated=start<=1?start:1+2d/3*(Math.Pow(start,1.5)-1);double target=integrated+delta;return (float)(target<=1?target:Math.Pow(1+1.5*(target-1),2d/3));}
         public static float SoftLimit(float value,float min,float max,float resistance)
         {
             return (float)RerunXR.Client.GrabMath.SoftLimit(value,min,max,resistance);

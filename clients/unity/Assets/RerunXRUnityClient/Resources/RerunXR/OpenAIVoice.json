@@ -1,10 +1,15 @@
 {
   "format": "rerun-xr-openai-voice/1",
-  "id": "openai-alloy-round2-v1",
+  "id": "openai-alloy-round2-v2",
   "engine": "openai_tts",
   "sample_rate": 24000,
   "model": "gpt-4o-mini-tts",
   "voice": "alloy",
   "instructions": "Read the text naturally in English. Rerun XR is pronounced ree-run ex ar; Go2 is pronounced go two.",
-  "speed": 1.0
+  "speed": 1.0,
+  "reference": {
+    "file": "voice/English-20261111-Round2-Alloy.wav",
+    "sha256": "088650e53a1769ba2f8c20d2748c622b0b14a510241ba5728eb13e33bec9416f",
+    "policy": "Selected reference retained unchanged; same speaker, model, instructions and speed for authored and live speech."
+  }
 }

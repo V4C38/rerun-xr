@@ -68,7 +68,7 @@ namespace RerunXR.Client
             var text=new StringBuilder(64);foreach(var b in bytes)text.Append(b.ToString("x2",CultureInfo.InvariantCulture));return text.ToString();
         }
         static bool Finite(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value);
-        static bool ScaleValid(float value)=>Finite(value)&&value>0&&value<=1000;
+        static bool ScaleValid(float value)=>Finite(value)&&value>0;
         static bool SpeedValid(float value)=>PlaybackRates.IsSupported(value);
         static bool HashValid(string value)=>value.Length==64&&value.All(c=>c>='0'&&c<='9'||c>='a'&&c<='f');
         static void Fields(JObject value,params string[] names)
@@ -80,7 +80,7 @@ namespace RerunXR.Client
         static float Number(JToken? token)
         {
             if(token?.Type!=JTokenType.Float&&token?.Type!=JTokenType.Integer)throw new JsonException("Expected preference number");
-            var value=token.Value<double>();if(double.IsNaN(value)||double.IsInfinity(value)||value>float.MaxValue||value< -float.MaxValue)throw new JsonException("Nonfinite preference");return(float)value;
+            var value=token.Value<double>();var single=(float)value;if(double.IsNaN(value)||double.IsInfinity(value)||!Finite(single))throw new JsonException("Nonfinite preference");return single;
         }
         (ulong Revision,List<App> Apps,List<string> Hosts,bool LegacyDisabled,string[] LegacyBlocked)? Load(string? encoded)
         {

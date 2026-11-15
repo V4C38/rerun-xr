@@ -53,6 +53,27 @@ class AuthoredNarrationTests(unittest.TestCase):
         for key in ('model','voice','speed','instructions'):
             self.assertEqual(self.manifest['generator'][key],profile[key])
 
+    def test_versioned_speaker_retains_approved_reference_and_truthful_generation(self):
+        profile=json.loads(authored.VOICE_PROFILE.read_text())
+        self.assertEqual(profile['id'],'openai-alloy-round2-v2')
+        self.assertEqual(profile['reference']['sha256'],'088650e53a1769ba2f8c20d2748c622b0b14a510241ba5728eb13e33bec9416f')
+        self.assertFalse(self.manifest['generation']['reference_audio_conditioning'])
+        for clip in self.manifest['clips']:
+            generation=clip['generation']
+            self.assertEqual(generation['provider'],'OpenAI')
+            self.assertFalse(generation['reference_audio_conditioning'])
+            self.assertTrue(generation['created_at'])
+            settings={key:profile[key] for key in ('model','voice','speed','instructions')}
+            settings['response_format']='wav'
+            request=dict(settings,input=clip['synthesis_text'])
+            self.assertEqual(generation['request_sha256'],authored.sha(json.dumps(request).encode()))
+
+    def test_tutorial_explains_both_hands_and_enables_map(self):
+        lines={row['id']:row['text'] for row in self.catalogue['lines']}
+        self.assertIn('both hands',lines['guidance.scale'])
+        self.assertIn('apart or together',lines['guidance.scale'])
+        self.assertEqual(lines['guidance.accumulated-map'],'Try enabling the accumulated LiDAR map.')
+
     def test_synthesis_words_and_policy_cannot_be_changed_by_hash_alone(self):
         modified = copy.deepcopy(self.manifest)
         modified['clips'][0]['synthesis_text'] = 'Different words.'

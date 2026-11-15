@@ -7,3 +7,5 @@
 "clients/unity/Assets/TextMesh Pro/**" -whitespace
 # Retain the publisher-supplied Artec licence byte-for-byte, including its line endings.
 clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand/HandCaptureRig-LICENSE.txt -text -whitespace
+# Retain the downloaded Kenney licence byte-for-byte, including original CRLF and tabs.
+clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand/SensorVehicle-LICENSE.txt -text -whitespace

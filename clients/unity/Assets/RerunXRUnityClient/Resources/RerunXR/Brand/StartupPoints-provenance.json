@@ -1,9 +1,9 @@
 {
   "source": "DimOS Hong Kong Go2; source-bound prior map/current scan samples",
-  "source_manifest_sha256": "4163902a92046b5918ec5cd6d21f415e9b87a189ab5c9ce35587925d00551872",
-  "source_excerpt_sha256": "8e832568061215cbf748663c981d45d1249e6e719a647cace8fcb1331c6e7cd6",
-  "point_buffer_sha256": "e29a3baf209eedf538f6ff71230328c9f7838d8616a62002c33e0357c0ec62fe",
-  "illustration_sha256": "9568b5810a20c3b03900378e831136db7c722f1717c2c531d1dae1c2685c5797",
+  "source_manifest_sha256": "2940d1f916d4137593c7ad0844c40c95ca3fad5067a93f01201ca8ffe2bb9a85",
+  "source_excerpt_sha256": "ff978f2ce439a1ce9ff8902c13dc3fdda107b2ac2f7b4c2e97542431bcd34e4f",
+  "point_buffer_sha256": "4b2336d40a797ba8362b37cb7dacb6a4cbb5764d956db0bd8a8e093f6cdc49d0",
+  "illustration_sha256": "98568d94cb1742d6881879fb3a4007106e51e7f0f6f0f7b9da2303bf42f9f5cf",
   "points": 1280,
-  "rights": "DimOS Hong Kong recording: Apache-2.0 under the exact versioned repository recording licence basis; retain Dimensional Inc. copyright, source revision/archive identity and authored changes; runtime/public release qualification is separate"
+  "rights": "DimOS Hong Kong recording: Apache-2.0; retain source-specific licence and attribution from DataCredits"
 }

@@ -1,8 +1,41 @@
 {
-  "source": "Licensed illustrative intro model render",
-  "mesh_resource": "RerunXR/Brand/MriScanner",
-  "mesh_sha256": "69278809c873a29fd757c5c13c0b928e2381707cb92bf57364f2bab802dc7bce",
-  "mesh_provenance_sha256": "82e1dd20990583c2f2bf2a262084505cf97f90f6fad60c4c0790ec37a70f659b",
-  "output_sha256": "5664ee0a5de24fedecafb071cbf47a26ce3e7dd0fb048b14fc91017c0228a822",
-  "render": "Same orthographic source-mesh RGB/depth rasterizer as menu relief; no recorded camera image or inferred depth"
+  "schema": 1,
+  "id": "openneuro-mri",
+  "application_capture": true,
+  "capture_kind": "Unity production runtime 3D data view; framing camera; UI canvases and introductory hero geometry excluded",
+  "camera_position": [
+    0.0,
+    1.22968292,
+    0.300218
+  ],
+  "camera_field_of_view": 35,
+  "source_sha256": "1c23af46415586a85ce8d5ffd139c3d025b9765282cb486c0072dfffffd9dbe8",
+  "manifest_sha256": "7d4c6b073f7e8d8a716ca0d7c656ddf8a1e0381ee6c65ea51e8b9f6c5196b7d5",
+  "cursor": "0",
+  "presentation_profile": {
+    "schema": 1,
+    "source_sha256": "1c23af46415586a85ce8d5ffd139c3d025b9765282cb486c0072dfffffd9dbe8",
+    "initial_content_multiplier": 1,
+    "subject_anchor_path": "",
+    "default_pin": false,
+    "pin_available": false,
+    "permanent_label": false,
+    "display_aliases": {
+      "/world/go2/body_axes": "Unitree Go2",
+      "/world/lidar/static": "Street surroundings",
+      "/world/lidar/moving": "Moving objects",
+      "/world/ego": "Recording vehicle",
+      "/world/cameras/side/depth": "UR5e arm",
+      "/world/current_camera/pinhole": "Estimated camera pose",
+      "/world/prior_map": "Prior map",
+      "/world/instantaneous_lidar": "Live LiDAR",
+      "/world/go2/authored_wire_box": "Robot proxy"
+    }
+  },
+  "dimensions": [
+    600,
+    400
+  ],
+  "thumbnail_sha256": "24611b3a7a574cdb482e74c70a53e8bda55b7297fbf4e3cef5c0078b1e6682f7",
+  "filename": "openneuro-mri.png"
 }

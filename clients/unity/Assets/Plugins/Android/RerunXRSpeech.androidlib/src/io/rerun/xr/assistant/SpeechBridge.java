@@ -15,6 +15,8 @@ import android.media.AudioManager;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import java.util.UUID;
+import java.io.File;
+import java.io.IOException;
 import java.util.concurrent.ArrayBlockingQueue;
 import org.json.JSONObject;
 
@@ -77,6 +79,8 @@ public final class SpeechBridge {
     public void listen(long generation) { captureGeneration=generation;main.post(()->{if(disposed||captureGeneration!=generation)return;if(service==null)pendingListen=generation;else command("listen",generation,"","en");}); }
     public void finishListening(long generation) { main.post(()->{if(disposed||captureGeneration!=generation)return;if(service==null)pendingFinish=generation;else command("finish",generation,"","en");}); }
     public void cancel() { pendingListen=pendingFinish=captureGeneration=-1;if (service != null) command("cancel", -1, "", "en"); }
+    public String captureRoot() throws IOException { return new File(activity.getCacheDir(), "assistant-speech").getCanonicalPath(); }
+    public String captureIdentity() { return configurationId; }
     public String poll() { String value = events.poll(); return value == null ? "" : value; }
     public double monotonicSeconds() { return android.os.SystemClock.elapsedRealtimeNanos() / 1000000000.0; }
     public boolean requestAudioFocus(long generation) {

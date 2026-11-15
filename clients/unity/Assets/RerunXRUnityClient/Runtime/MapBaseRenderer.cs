@@ -10,12 +10,13 @@ namespace RerunXR.Presentation
         MotionSystem workspace,anchor,statusMotion;
         RerunTheme theme;
         Mesh mesh;
-        readonly LineRenderer[] rims=new LineRenderer[3];int hoveredSegment=-1,gazeSegment=-1;bool pointerHovered;
+        readonly MeshRenderer[] rims=new MeshRenderer[3];readonly Mesh[] rimMeshes=new Mesh[3];float builtRimRadius=-1,builtRimYaw,builtRimWidth;int hoveredSegment=-1,gazeSegment=-1;bool pointerHovered;
         public Vector3 Center=>transform.position;
         public float RimRadius=>radius+.04f;
+        public float RimWidth=>(theme!=null?theme.controlStrokeWidth:.00702f)*2;
         public int SegmentAt(Vector3 point)
         {
-            var p=transform.InverseTransformPoint(point);if(Mathf.Abs(new Vector2(p.x,p.z).magnitude-RimRadius)>.0116f||Mathf.Abs(p.y)>.03f)return -1;
+            var p=transform.InverseTransformPoint(point);if(Mathf.Abs(new Vector2(p.x,p.z).magnitude-RimRadius)>RimWidth*.5f||Mathf.Abs(p.y)>.03f)return -1;
             float angle=Mathf.Atan2(p.x,p.z)*Mathf.Rad2Deg+transform.eulerAngles.y-(workspace!=null?workspace.LayoutYaw:0);
             for(int i=0;i<3;i++)if(Mathf.Abs(Mathf.DeltaAngle(angle,i*120))<=24)return i;return -1;
         }
@@ -69,7 +70,12 @@ namespace RerunXR.Presentation
             label=text.GetComponent<Text>();label.font=theme.BodyFont;label.fontSize=Mathf.CeilToInt(theme.smallSize);label.alignment=TextAnchor.MiddleLeft;label.raycastTarget=false;label.supportRichText=false;
             label.rectTransform.sizeDelta=new Vector2(286,24);label.rectTransform.anchoredPosition=new Vector2(7,0);
             statusMotion=chip.AddComponent<MotionSystem>();statusMotion.theme=theme;statusMotion.ConfigureChoreography(MotionRole.Panel);
-            for(int i=0;i<3;i++){var ring=new GameObject("Rotate segment "+i);ring.transform.SetParent(transform,false);var line=ring.AddComponent<LineRenderer>();line.useWorldSpace=false;line.numCapVertices=8;line.numCornerVertices=8;line.positionCount=25;line.enabled=false;line.material=new Material(Shader.Find("RerunXR/ControlStroke"));line.widthMultiplier=theme.controlStrokeWidth;rims[i]=line;}
+            for(int i=0;i<3;i++){
+                var ring=new GameObject("Rotate segment "+i);ring.transform.SetParent(transform,false);
+                rimMeshes[i]=new Mesh{name="Flat annular handle "+i};ring.AddComponent<MeshFilter>().sharedMesh=rimMeshes[i];
+                var renderer=ring.AddComponent<MeshRenderer>();renderer.enabled=false;renderer.shadowCastingMode=ShadowCastingMode.Off;renderer.receiveShadows=false;
+                renderer.sharedMaterial=new Material(Shader.Find("RerunXR/ControlStroke"));rims[i]=renderer;
+            }
 
             Rebuild();
         }
@@ -112,8 +118,15 @@ namespace RerunXR.Presentation
                 statusMotion.EvaluateAt(now);
             }
             // Radius is shader geometry, so update it after the final filtered grab pose too.
-            for(int i=0;i<3;i++){var line=rims[i];if(line==null)continue;line.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden&&workspace.MenuVisibility>.001f;float gate=Mathf.Clamp01(Mathf.Abs(ScaleGatePreview)/.08f);line.material.color=grabbed?theme.controlSelected:i==hoveredSegment?theme.controlHover:Color.Lerp(theme.textSubdued,theme.controlHover,gate);var rimColor=line.material.color;rimColor.a*=workspace.MenuVisibility;line.material.color=rimColor;line.widthMultiplier=theme.controlStrokeWidth*(1+.15f*gate);for(int j=0;j<25;j++){float a=((workspace!=null?workspace.LayoutYaw:0)-transform.eulerAngles.y+i*120-24+j*2)*Mathf.Deg2Rad;line.SetPosition(j,new Vector3(Mathf.Sin(a)*RimRadius,.002f,Mathf.Cos(a)*RimRadius));}}
+            bool rebuildRims=builtRimRadius!=RimRadius||builtRimYaw!=workspace.LayoutYaw-transform.eulerAngles.y||builtRimWidth!=RimWidth;
+            for(int i=0;i<3;i++){
+                var rim=rims[i];if(rim==null)continue;rim.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden&&workspace.MenuVisibility>.001f;
+                float gate=Mathf.Clamp01(Mathf.Abs(ScaleGatePreview)/.08f);
+                var color=grabbed?theme.controlSelected:i==hoveredSegment?theme.controlHover:Color.Lerp(theme.textSubdued,theme.controlHover,gate);color.a*=workspace.MenuVisibility;
+                rim.sharedMaterial.color=color;if(rebuildRims)RebuildRim(i);
+            }
 
+            builtRimRadius=RimRadius;builtRimYaw=workspace.LayoutYaw-transform.eulerAngles.y;builtRimWidth=RimWidth;
             if(surface!=null){properties.SetFloat("_Radius",radius);surface.SetPropertyBlock(properties);}
             if(mesh!=null && !Mathf.Approximately(radius,boundsRadius)){mesh.bounds=new Bounds(Vector3.down*theme.baseThickness*.5f,new Vector3(radius*2,theme.baseThickness,radius*2));boundsRadius=radius;}
         }
@@ -141,6 +154,18 @@ namespace RerunXR.Presentation
             statusMotion.SetTargetPose(center+Quaternion.Euler(0,workspace.targetYaw,0)*new Vector3(0,.035f,-radius*.82f),workspace.targetYaw,.000625f*theme.xrScale);
             chipCanvas.enabled=statusMotion.Visibility!=WorkspaceVisibility.Hidden;chipGroup.alpha=statusMotion.Opacity;
         }
+        void RebuildRim(int segment)
+        {
+            const int steps=24;var vertices=new Vector3[(steps+1)*2];var colors=new Color[vertices.Length];var indices=new int[steps*6];
+            float start=(workspace!=null?workspace.LayoutYaw:0)-transform.eulerAngles.y+segment*120-24;
+            for(int j=0;j<=steps;j++){
+                float a=(start+j*2)*Mathf.Deg2Rad;var direction=new Vector3(Mathf.Sin(a),0,Mathf.Cos(a));
+                vertices[j*2]=direction*(RimRadius-RimWidth*.5f)+Vector3.up*.002f;
+                vertices[j*2+1]=direction*(RimRadius+RimWidth*.5f)+Vector3.up*.002f;colors[j*2]=colors[j*2+1]=Color.white;
+                if(j==steps)continue;int at=j*6,k=j*2;indices[at]=k;indices[at+1]=k+2;indices[at+2]=k+1;indices[at+3]=k+1;indices[at+4]=k+2;indices[at+5]=k+3;
+            }
+            var mesh=rimMeshes[segment];mesh.Clear();mesh.vertices=vertices;mesh.colors=colors;mesh.triangles=indices;mesh.RecalculateBounds();
+        }
         void Rebuild()
         {
             if(mesh==null)return;
@@ -155,6 +180,6 @@ namespace RerunXR.Presentation
             }
             mesh.Clear();mesh.vertices=vertices;mesh.triangles=triangles;mesh.RecalculateBounds();mesh.RecalculateNormals();
         }
-        void OnDestroy(){if(chip!=null)Destroy(chip);if(mesh!=null)Destroy(mesh);if(material!=null)Destroy(material);}
+        void OnDestroy(){foreach(var rim in rims)if(rim!=null&&rim.sharedMaterial!=null)Destroy(rim.sharedMaterial);foreach(var rimMesh in rimMeshes)if(rimMesh!=null)Destroy(rimMesh);if(chip!=null)Destroy(chip);if(mesh!=null)Destroy(mesh);if(material!=null)Destroy(material);}
     }
 }

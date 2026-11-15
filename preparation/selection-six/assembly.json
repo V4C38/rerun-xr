@@ -3,12 +3,12 @@
   "recordings": [
     {
       "id": "go2-moving",
-      "native_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/native/go2-moving/afdd2a67368a5f851b44b818df18d952725ce1c63cf0fa8bf9569f1d694b3ff8",
-      "expected_source_sha256": "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992",
-      "source": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hongkong/hongkong-late90-final.rrd",
+      "native_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/native/go2-moving/2dc1639842d3be54081c95ef7d85458247dfa6c76b596ca20628e94bd22ed9e2",
+      "expected_source_sha256": "efba185b5e3f49c20a4f464c68c629553ce24e167420b72b79bd9b6b71bee614",
+      "source": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hongkong/hongkong-late60-final.rrd",
       "semantic_inputs": {
-        "provenance": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hongkong/hongkong-late90-final.provenance.json",
-        "gate": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hongkong/source-gate-final.json"
+        "provenance": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hongkong/hongkong-late60-final.provenance.json",
+        "gate": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hongkong/source-gate60-final.json"
       },
       "primary_view_id": 2,
       "generation_receipt": "receipts/assembly/go2-moving.json",

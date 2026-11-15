@@ -25,7 +25,8 @@ namespace RerunXR.Presentation
         public Matrix4x4 SceneMatrixFor(uint viewId) => SpatialViews == null ? transform.localToWorldMatrix*wireToUnity*Matrix4x4.Translate(-recordingCenter) : SpatialViews.SceneMatrixFor(viewId);
         public WorkspaceCircleClipSnapshot CaptureCircleClip(Camera cameraOverride=null)
         {
-            if(cameraOverride!=null&&cameraOverride!=view)return WorkspaceCircleClipSnapshot.Disabled;
+            // Camera identity does not classify a pass: XR eyes and review cameras
+            // share the world cylinder. Only recorded-view offscreen passes bypass it.
             if(SpatialViews?.SubmittingGeometry==true)return SpatialViews.SubmissionClip;
             if(SpatialViews?.Offscreen==true)return WorkspaceCircleClipSnapshot.Disabled;
             return motion?.SpatialPresentation?.PresentedClip??WorkspaceCircleClipSnapshot.Disabled;

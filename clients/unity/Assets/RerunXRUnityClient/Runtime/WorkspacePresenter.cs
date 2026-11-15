@@ -310,7 +310,7 @@ namespace RerunXR.Presentation
                             depthPanels.SetViewRect(layoutView["view_id"].Value<uint>(), layoutRect);
                             videos.SetViewRect(layoutView["view_id"].Value<uint>(), layoutRect);
                         }
-                var representations = PresentationEntities().Where(e => WorkspacePanels == null || WorkspacePanels.RetainSourcePresentation(e.entity_idx)).ToArray();
+                var representations = PresentationEntities().Where(e => WorkspacePanels == null || ActionableEntityDescriptor.SourceIds(e).Any(WorkspacePanels.RetainSourcePresentation)).ToArray();
                 if(rendererChangeOwner!=Session||meshMembershipDirty) {rendererChanges=new SceneChanges();rendererChangeOwner=Session;rendererChangeRevision=-1;}
                 if(rendererChangeRevision!=Session.PresentationSceneRevision) {rendererChanges.Apply(representations);rendererChangeRevision=Session.PresentationSceneRevision;}
                 var pointSceneReady = PreparePointPresentation(representations);
@@ -491,6 +491,7 @@ namespace RerunXR.Presentation
                 PanelWindowController.PresentCanvas(panelCanvas,panelMotion,Ready||NetworkRecovery);
             }
             UpdatePresentation();
+            UpdateRecordedSubjectPin();
             openingStableSeconds=OpeningSurfacesReady?openingStableSeconds+PresentationTime.DeltaTime:0;EnsureRecordedSubjectAnnotations();ObserveOpeningPlayback();
             if(Session?.IsLocal==true)localSceneApply?.RetainCpuInputs(Session);
             UpdateSavedSettings();
@@ -848,9 +849,11 @@ namespace RerunXR.Presentation
                 minimumScale=Mathf.Min(minimumScale,.12f/Mathf.Max(.01f,local.size.magnitude));
                 var floor=local.min.y-.003f;if(points.SpatialViews!=null&&points.SpatialViews.TrySourceFloorInCenteredView(out var sourceFloor))floor=sourceFloor;
                 pivot=new Vector3(local.center.x,floor,local.center.z);
-                radius=Mathf.Max(.01f,Mathf.Max(local.size.x,local.size.z)*.55f*motion.targetScale);
+                // Content magnification belongs to the recording profile; the
+                // independently sized platform retains its fitted footprint.
+                radius=Mathf.Max(.01f,Mathf.Max(local.size.x,local.size.z)*.55f*(motion.targetScale/InitialExampleScale));
             }
-            spatial.Initialize(circle,yaw,radius,pivot,motion.targetScale);spatial.ApplyRequested(motion);
+            ResetRecordedSubjectPinInitialization();spatial.Initialize(circle,yaw,radius,pivot,motion.targetScale);UpdateRecordedSubjectPin();spatial.ApplyRequested(motion);
             Manipulator?.SetScaleLimits(minimumScale,theme.grabMaxScale);
         }
         bool TryWorkspaceWorldBounds(out Bounds world)
@@ -948,7 +951,7 @@ namespace RerunXR.Presentation
             timelineGrab.SetSlot(panelMotion.targetPosition,Quaternion.Euler(0,panelMotion.targetYaw,0));
             timelineGrab.SetPersistenceIdentity("workspace","replay-timeline");
             var workspaceRoot = new GameObject("Workspace browser"); workspaceRoot.transform.SetParent(transform, false);
-            WorkspacePanels = workspaceRoot.AddComponent<ReplayWorkspacePanels>(); WorkspacePanels.Initialize(theme); WorkspacePanels.SetAnchor(motion.transform);workspaceRoot.SetActive(false);
+            WorkspacePanels = workspaceRoot.AddComponent<ReplayWorkspacePanels>(); WorkspacePanels.Initialize(theme); WorkspacePanels.DisplayName=path=>ActivePresentationProfile.DisplayName(path); WorkspacePanels.SetAnchor(motion.transform);workspaceRoot.SetActive(false);
             WorkspacePanels.SplatDensityStepRequested+=ChangeSplatDensity;WorkspacePanels.SplatDegreeStepRequested+=ChangeSplatDegree;
             WorkspacePanels.VisibilityChanged += () => { CancelPickInput(); meshMembershipDirty=true; labels.InvalidateScene(); splats?.InvalidateScene(); volumes?.InvalidateScene(); voxels.InvalidateScene(); grids.InvalidateScene(); dirty = true; if (Ready) SetSubscription(motion.requested); };
             WorkspacePanels.CameraAvailable=CameraAvailable;WorkspacePanels.CameraRequested+=LookThroughCamera;

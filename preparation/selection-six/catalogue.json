@@ -9,14 +9,34 @@
       "title": "Unitree Go2 · Hong Kong",
       "description": "Follow a quadruped through a Hong Kong office with a mature LiDAR map, moving scans and its recorded camera.",
       "metric": true,
-      "changes": "Late 449–539 second source excerpt; 400,000-point prior-only map at 5 cm voxels and original live LiDAR with one stable source-height Turbo range; original RGB follows recorded optical poses on an authored 1.8 m image plane with 931 px display focal length, not verified camera–LiDAR calibration. Source-derived startup/tutorial point excerpts and display fitting are authored presentation.",
-      "source_sha256": "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992",
-      "source_manifest_sha256": "207d4d699c053fdae255b16f1fa3516c117702d9d1ce657ade8e1a3152843e70",
+      "changes": "60-second 449–509 source excerpt; 400,000-point prior-only map at 5 cm voxels in fixed grayscale, original live LiDAR in a stable source-height Turbo range, excerpt-only trajectory limited to source-floor coverage at 10 cm cells with at most 30 cm gap closing, and an explicitly authored wire-box robot proxy following recorded poses; original RGB follows recorded optical poses on an authored 1.8 m image plane with 931 px display focal length, not verified camera–LiDAR calibration. Source-derived startup/tutorial point excerpts and display fitting are authored presentation.",
+      "source_sha256": "efba185b5e3f49c20a4f464c68c629553ce24e167420b72b79bd9b6b71bee614",
+      "source_manifest_sha256": "2940d1f916d4137593c7ad0844c40c95ca3fad5067a93f01201ca8ffe2bb9a85",
       "source_url": "https://github.com/dimensionalOS/dimos/pull/1991",
       "initial_offset_seconds": 0.04,
-      "preparation_status": "development_staged_source_reference_pending",
+      "preparation_status": "source_reference_and_bounded_equivalence_passed_runtime_pending",
       "primary_view_id": 2,
-      "native_manifest_sha256": "afdd2a67368a5f851b44b818df18d952725ce1c63cf0fa8bf9569f1d694b3ff8"
+      "native_manifest_sha256": "2dc1639842d3be54081c95ef7d85458247dfa6c76b596ca20628e94bd22ed9e2",
+      "presentation_profile": {
+        "schema": 1,
+        "source_sha256": "efba185b5e3f49c20a4f464c68c629553ce24e167420b72b79bd9b6b71bee614",
+        "initial_content_multiplier": 8,
+        "subject_anchor_path": "/world/go2/body_axes",
+        "default_pin": true,
+        "pin_available": true,
+        "permanent_label": true,
+        "display_aliases": {
+          "/world/go2/body_axes": "Unitree Go2",
+          "/world/lidar/static": "Street surroundings",
+          "/world/lidar/moving": "Moving objects",
+          "/world/ego": "Recording vehicle",
+          "/world/cameras/side/depth": "UR5e arm",
+          "/world/current_camera/pinhole": "Estimated camera pose",
+          "/world/prior_map": "Prior map",
+          "/world/instantaneous_lidar": "Live LiDAR",
+          "/world/go2/authored_wire_box": "Robot wire-box proxy"
+        }
+      }
     },
     {
       "id": "ur5-hanoi",
@@ -31,7 +51,27 @@
       "preparation_status": "development_staged_source_reference_pending",
       "initial_cursor": "0",
       "primary_view_id": 2,
-      "native_manifest_sha256": "b00a3567486f481b60eef84f14716574fa8f4afcf3f6ec3dae9328ddab52dc16"
+      "native_manifest_sha256": "b00a3567486f481b60eef84f14716574fa8f4afcf3f6ec3dae9328ddab52dc16",
+      "presentation_profile": {
+        "schema": 1,
+        "source_sha256": "2e6d40ac15c80e6ceb3ae78788f34df10ea159c5608669b9c08410bb90c60ec0",
+        "initial_content_multiplier": 1,
+        "subject_anchor_path": "",
+        "default_pin": false,
+        "pin_available": false,
+        "permanent_label": true,
+        "display_aliases": {
+          "/world/go2/body_axes": "Unitree Go2",
+          "/world/lidar/static": "Street surroundings",
+          "/world/lidar/moving": "Moving objects",
+          "/world/ego": "Recording vehicle",
+          "/world/cameras/side/depth": "UR5e arm",
+          "/world/current_camera/pinhole": "Estimated camera pose",
+          "/world/prior_map": "Prior map",
+          "/world/instantaneous_lidar": "Live LiDAR",
+          "/world/go2/authored_wire_box": "Robot proxy"
+        }
+      }
     },
     {
       "id": "nuscenes",
@@ -45,7 +85,27 @@
       "source_url": "https://rerun.io/examples/robotics/nuscenes_dataset",
       "preparation_status": "development_staged_source_reference_pending",
       "primary_view_id": 3,
-      "native_manifest_sha256": "0286d8ca45b593590301a21f180e3d04391f6f7857b572225e4823e333727a20"
+      "native_manifest_sha256": "0286d8ca45b593590301a21f180e3d04391f6f7857b572225e4823e333727a20",
+      "presentation_profile": {
+        "schema": 1,
+        "source_sha256": "92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5",
+        "initial_content_multiplier": 8,
+        "subject_anchor_path": "/world/ego",
+        "default_pin": true,
+        "pin_available": true,
+        "permanent_label": true,
+        "display_aliases": {
+          "/world/go2/body_axes": "Unitree Go2",
+          "/world/lidar/static": "Street surroundings",
+          "/world/lidar/moving": "Moving objects",
+          "/world/ego": "Recording vehicle",
+          "/world/cameras/side/depth": "UR5e arm",
+          "/world/current_camera/pinhole": "Estimated camera pose",
+          "/world/prior_map": "Prior map",
+          "/world/instantaneous_lidar": "Live LiDAR",
+          "/world/go2/authored_wire_box": "Robot proxy"
+        }
+      }
     },
     {
       "id": "hocap",
@@ -59,7 +119,27 @@
       "source_url": "https://irvlutd.github.io/HOCap/",
       "preparation_status": "development_staged_source_reference_pending",
       "primary_view_id": 3,
-      "native_manifest_sha256": "65922d7b5be513b195d5d9ff763709645b90a0fadf21cfeb7f597f1505ef7d9c"
+      "native_manifest_sha256": "65922d7b5be513b195d5d9ff763709645b90a0fadf21cfeb7f597f1505ef7d9c",
+      "presentation_profile": {
+        "schema": 1,
+        "source_sha256": "f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a",
+        "initial_content_multiplier": 1,
+        "subject_anchor_path": "",
+        "default_pin": false,
+        "pin_available": false,
+        "permanent_label": true,
+        "display_aliases": {
+          "/world/go2/body_axes": "Unitree Go2",
+          "/world/lidar/static": "Street surroundings",
+          "/world/lidar/moving": "Moving objects",
+          "/world/ego": "Recording vehicle",
+          "/world/cameras/side/depth": "UR5e arm",
+          "/world/current_camera/pinhole": "Estimated camera pose",
+          "/world/prior_map": "Prior map",
+          "/world/instantaneous_lidar": "Live LiDAR",
+          "/world/go2/authored_wire_box": "Robot proxy"
+        }
+      }
     },
     {
       "id": "openneuro-mri",
@@ -73,7 +153,27 @@
       "source_url": "https://raw.githubusercontent.com/OpenNeuroDatasets/ds000114/master/dataset_description.json",
       "primary_view_id": 0,
       "native_manifest_sha256": "7d4c6b073f7e8d8a716ca0d7c656ddf8a1e0381ee6c65ea51e8b9f6c5196b7d5",
-      "preparation_status": "development_staged_source_reference_pending"
+      "preparation_status": "development_staged_source_reference_pending",
+      "presentation_profile": {
+        "schema": 1,
+        "source_sha256": "1c23af46415586a85ce8d5ffd139c3d025b9765282cb486c0072dfffffd9dbe8",
+        "initial_content_multiplier": 1,
+        "subject_anchor_path": "",
+        "default_pin": false,
+        "pin_available": false,
+        "permanent_label": false,
+        "display_aliases": {
+          "/world/go2/body_axes": "Unitree Go2",
+          "/world/lidar/static": "Street surroundings",
+          "/world/lidar/moving": "Moving objects",
+          "/world/ego": "Recording vehicle",
+          "/world/cameras/side/depth": "UR5e arm",
+          "/world/current_camera/pinhole": "Estimated camera pose",
+          "/world/prior_map": "Prior map",
+          "/world/instantaneous_lidar": "Live LiDAR",
+          "/world/go2/authored_wire_box": "Robot proxy"
+        }
+      }
     },
     {
       "id": "mast3r-slam",
@@ -89,7 +189,27 @@
       "floor_alignment_descriptor": "retained-presentation/mast3r-floor-alignment.json",
       "floor_alignment_sha256": "7ecd8b3b7a411fdc36815f257a891e9d6b5eeb5adca04b76469c2849c235e188",
       "primary_view_id": 2,
-      "native_manifest_sha256": "a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09"
+      "native_manifest_sha256": "a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09",
+      "presentation_profile": {
+        "schema": 1,
+        "source_sha256": "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52",
+        "initial_content_multiplier": 1,
+        "subject_anchor_path": "/world/current_camera/pinhole",
+        "default_pin": false,
+        "pin_available": true,
+        "permanent_label": true,
+        "display_aliases": {
+          "/world/go2/body_axes": "Unitree Go2",
+          "/world/lidar/static": "Street surroundings",
+          "/world/lidar/moving": "Moving objects",
+          "/world/ego": "Recording vehicle",
+          "/world/cameras/side/depth": "UR5e arm",
+          "/world/current_camera/pinhole": "Estimated camera pose",
+          "/world/prior_map": "Prior map",
+          "/world/instantaneous_lidar": "Live LiDAR",
+          "/world/go2/authored_wire_box": "Robot proxy"
+        }
+      }
     }
   ]
 }

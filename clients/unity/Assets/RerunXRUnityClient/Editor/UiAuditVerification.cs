@@ -106,22 +106,18 @@ namespace RerunXR.Spikes.Editor {
     CreditCapture("data-credits");var creditReport=new JArray();
     foreach(var credit in creditCatalogue.recordings){
      CreditPress("data-credit-"+credit.id);if(wizard.Page!="data-credit"||wizard.DataCreditPageIndex!=0||wizard.DataCreditPageCount<1)throw new Exception("Dataset detail did not open: "+credit.id);
-     int count=wizard.DataCreditPageCount;string displayed="";string first=wizard.DataCreditDisplayedText;
-     for(int page=0;page<count;page++){
-      if(wizard.DataCreditPageIndex!=page||wizard.DataCreditPageCount!=count)throw new Exception("Credits page skipped or changed count");
-      displayed+=wizard.DataCreditDisplayedText;CreditCapture("data-credit-"+credit.id+"-page-"+page.ToString("D2"));
-      if(page+1<count)CreditPress("credit-next");
-     }
-     foreach(var value in new[]{credit.creator,credit.source_url,credit.license,credit.license_url,credit.changes,credit.original_notice_text})if(!string.IsNullOrEmpty(value)&&!displayed.Contains(value))throw new Exception("Dataset attribution/notice text omitted: "+credit.id);
-     if(string.IsNullOrWhiteSpace(credit.creator)||string.IsNullOrWhiteSpace(credit.license)||string.IsNullOrWhiteSpace(credit.changes))throw new Exception("Dataset attribution fields absent: "+credit.id);
+     int count=wizard.DataCreditPageCount;string displayed=wizard.DataCreditDisplayedText;
+     if(count!=1||wizard.TryControlRect("credit-next",out _)||wizard.TryControlRect("credit-previous",out _))throw new Exception("Recording credit must be one concise page without pagination");
+     CreditCapture("data-credit-"+credit.id);
+     foreach(var value in new[]{credit.creator,credit.license})if(!string.IsNullOrEmpty(value)&&!displayed.Contains(value))throw new Exception("Dataset attribution omitted: "+credit.id);
+     if(credit.asset_credits!=null)foreach(var asset in credit.asset_credits)foreach(var value in new[]{asset.title,asset.creator,asset.license})if(!displayed.Contains(value))throw new Exception("Model attribution omitted: "+credit.id);
+     if(string.IsNullOrWhiteSpace(credit.creator)||string.IsNullOrWhiteSpace(credit.license)||string.IsNullOrWhiteSpace(credit.changes))throw new Exception("Full retained attribution fields absent: "+credit.id);
      if(credit.license.Trim()=="MIT")throw new Exception("Dataset incorrectly presented as app MIT code: "+credit.id);
      bool pending=credit.rights?.distribution_cleared!=true;
      if(pending&&!displayed.Contains(UiLocalization.Text("Recording permission is pending.")))throw new Exception("Pending recording permission hidden: "+credit.id);
      if(DataCreditsText.WebLink(credit.source_url)!=wizard.TryControlRect("credit-source",out _)||DataCreditsText.WebLink(credit.license_url)!=wizard.TryControlRect("credit-licence",out _))throw new Exception("Credits source/licence links differ from safe declared links");
-     if((credit.id=="go2-moving"||credit.id=="nuscenes")&&(count<2||string.IsNullOrWhiteSpace(credit.original_notice_text)))throw new Exception("Original replacement recording terms were not exercised across pages: "+credit.id);
-     for(int page=count-1;page>0;page--)CreditPress("credit-previous");
-     if(wizard.DataCreditPageIndex!=0||wizard.DataCreditDisplayedText!=first)throw new Exception("Credits Previous did not return exact first page");
-     creditReport.Add(new JObject{["id"]=credit.id,["pages"]=count,["exact_original_notice_retained"]=!string.IsNullOrEmpty(credit.original_notice_text),["pending_permission_visible"]=pending,["all_declared_fields_visible"]=true});
+     if((credit.id=="go2-moving"||credit.id=="nuscenes")&&string.IsNullOrWhiteSpace(credit.original_notice_text))throw new Exception("Full original recording notice missing: "+credit.id);
+     creditReport.Add(new JObject{["id"]=credit.id,["pages"]=count,["exact_original_notice_retained_separately"]=!string.IsNullOrEmpty(credit.original_notice_text),["pending_permission_visible"]=pending,["concise_creator_license_and_model_attribution"]=true});
      CreditPress("back");if(wizard.Page!="data-credits")throw new Exception("Credits Back lost the dataset list");
     }
     CreditPress("back");if(wizard.Page!="local-library")throw new Exception("Credits Back did not return to the local library");

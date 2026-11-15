@@ -28,6 +28,9 @@ Shader "RerunXR/AssistantOrbCore" {
  float3 color=lerp(mist,crossing,i.layer)+_Envelope*float3(.03,.06,.05)+_Activity*float3(.10,.15,.16);
  float opacity=lerp((.055+.19*pow(facing,1.4))*(.8+.2*flow),.94*pow(facing,.7),i.layer);
  color=color*(1.7+_Activity*.55)+float3(.06,.14,.17)*center;
+ float luminance=dot(color,float3(.2126,.7152,.0722));
+ color=max(0,lerp(luminance.xxx,color,1+_Activity*.65));
+ color=min(color,float3(1.8,1.8,1.8));
  color=lerp(color,float3(1,1,1),_Hover*.18);
  return half4(color,opacity*_Visibility);}
  ENDHLSL

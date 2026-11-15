@@ -64,7 +64,7 @@ namespace RerunXR.Presentation
         }
         public void Recompose(Vector3? target,bool exact,long identity)=>visual.Root.position=placement.Recompose(target,exact,identity)+decorativeOffset;
         public void BeginManualPlacement(){placement.BeginManualPlacement();placement.MoveManualPlacement(visual.Root.position);decorativeOffset=Vector3.zero;}
-        public void MoveManualPlacement(Vector3 world){placement.MoveManualPlacement(world-decorativeOffset);visual.Root.position=world;}
+        public void MoveManualPlacement(Vector3 world){placement.MoveManualPlacement(world-decorativeOffset);}
         public void EndManualPlacement(){placement.EndManualPlacement();}
         public bool Raycast(Ray ray,out float distance)
         {

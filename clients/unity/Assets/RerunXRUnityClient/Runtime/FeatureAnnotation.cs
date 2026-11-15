@@ -18,6 +18,26 @@ namespace RerunXR.Presentation
         public bool IsPresented=>requested&&canvas!=null&&canvas.enabled&&group.alpha>=.99f&&shape.enabled&&leader.enabled&&age>=HighlightAnimation.EntranceSeconds;
         public RectTransform LabelRect=>labelBounds;
         public Vector3 NarrationAnchor=>labelBounds!=null?labelBounds.position:plate!=null?plate.position:target!=null?target():transform.position;
+        static readonly HashSet<FeatureAnnotation> pinLabels=new HashSet<FeatureAnnotation>();
+        RectTransform pinRect;UnityEngine.UI.Text pinCaption;Func<bool> pinned;Action togglePin;
+        public void ConfigurePin(Func<bool> value,Action toggle){
+            pinned=value;togglePin=toggle;
+            var button=ControlHover.Bind(UiButton.Create(plate,"Pin subject",new Rect(224,8,78,48),"PIN",theme,out pinCaption,false,20),theme);
+            pinRect=button.rectTransform;titleText.enableAutoSizing=true;titleText.fontSizeMin=18;titleText.fontSizeMax=25;titleText.rectTransform.sizeDelta=new Vector2(200,46);titleText.rectTransform.anchoredPosition=new Vector2(114,labelHeight-31);pinLabels.Add(this);
+        }
+        public static IEnumerable<RectTransform> VisiblePinButtons {
+            get {foreach(var label in pinLabels)if(label!=null&&label.pinRect!=null&&label.gameObject.activeInHierarchy&&label.requested&&label.canvas!=null&&label.canvas.enabled&&label.group.alpha>=.99f)yield return label.pinRect;}
+        }
+        public static bool TryPinHit(Ray ray,out FeatureAnnotation annotation,out float distance){
+            annotation=null;distance=float.PositiveInfinity;
+            foreach(var label in pinLabels){
+                if(label==null||label.pinRect==null||!label.gameObject.activeInHierarchy||!label.requested||label.canvas==null||!label.canvas.enabled||label.group.alpha<.99f)continue;
+                var rect=label.pinRect;
+                if(new Plane(rect.forward,rect.position).Raycast(ray,out var hit)&&hit>=0&&hit<distance&&rect.rect.Contains((Vector2)rect.InverseTransformPoint(ray.GetPoint(hit)))){annotation=label;distance=hit;}
+            }
+            return annotation!=null;
+        }
+        public void ActivatePin()=>togglePin?.Invoke();
         bool labelAnnounced;
         public void CollectNarrationProtectedUi(List<RectTransform> result){if(requested&&canvas!=null&&canvas.enabled&&labelBounds is RectTransform rect)result.Add(rect);}
         Camera head;RerunTheme theme;Func<Vector3> target,offset;float radius,age,exitAge;bool requested,started;Color accent;TMP_Text titleText;
@@ -52,6 +72,7 @@ namespace RerunXR.Presentation
         public void Advance(float dt)
         {
             if(!started||head==null)return;
+            if(pinCaption!=null)pinCaption.text=pinned?.Invoke()==true?"PIN ●":"PIN";
             if(VisibilityConstraint!=null&&!VisibilityConstraint()){canvas.enabled=shape.enabled=leader.enabled=false;return;}
             age+=dt;if(!requested)exitAge+=dt;
             ComposePresentation();
@@ -67,6 +88,6 @@ namespace RerunXR.Presentation
             }
             float edge=compactEdge>=0?compactEdge:plate.InverseTransformPoint(point).x>155?310:0;connection.anchoredPosition=new Vector2(edge+(edge==0?1.5f:-1.5f),labelHeight/2);leader.SetPosition(1,Vector3.Lerp(point,plate.TransformPoint(new Vector3(edge,labelHeight/2,0)),lineProgress));}
         void OnDisable(){Application.onBeforeRender-=BeforeRender;Retired?.Invoke(this);if(canvas!=null)canvas.enabled=false;if(shape!=null)shape.enabled=false;if(leader!=null)leader.enabled=false;}
-        void OnDestroy(){if(material!=null)Destroy(material);}
+        void OnDestroy(){pinLabels.Remove(this);if(material!=null)Destroy(material);}
     }
 }

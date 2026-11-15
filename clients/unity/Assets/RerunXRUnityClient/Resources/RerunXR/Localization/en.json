@@ -582,5 +582,7 @@
   "Source SHA-256: ": "Source SHA-256: ",
   "UR5e · RGB-D manipulation": "UR5e · RGB-D manipulation",
   "nuScenes · Street sensors": "nuScenes · Street sensors",
-  "Operation canceled. You can try again.": "Operation canceled. You can try again."
+  "Operation canceled. You can try again.": "Operation canceled. You can try again.",
+  "Microphone audio content is invalid": "Microphone audio content is invalid",
+  "Selected source data and authored presentation. Full original licences, source links and modification notices are included with the recording.": "Selected source data and authored presentation. Full original licences, source links and modification notices are included with the recording."
 }

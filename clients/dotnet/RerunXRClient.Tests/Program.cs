@@ -2,6 +2,9 @@ using System.Globalization;
 using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 
+if(args.Length>0&&args[0]=="assistant-workspace"){await AssistantWorkspaceChecks.Run();return;}
+if(args.Length==2&&args[0]=="assistant-recording-guide"){await AssistantRecordingGuideChecks.Run(args[1]);return;}
+if(args.Length==1&&args[0]=="assistant-guide-contracts"){await AssistantRecordingGuideChecks.RunContracts();return;}
 if(args.Length==1&&args[0]=="assistant-live-contracts"){await AssistantStandaloneLiveCheck.VerifyContracts();return;}
 if(args.Length==2&&args[0]=="initial-cursor-prepared"){await BundledInitialCursorChecks.RunPrepared(args[1]);return;}
 if(args.Length==1&&args[0]=="source-anchors-only"){SourcePoseAnchorChecks.Run();return;}
@@ -16,6 +19,8 @@ if(args.Length==1&&args[0]=="render-budget-only")return;
 await AssistantStandaloneLiveCheck.VerifyContracts();
 await AssistantChecks.Run();
 await AssistantAppChecks.Run();
+await AssistantRecordingGuideChecks.RunContracts();
+await AssistantWorkspaceChecks.Run();
 if(args.Length==1&&args[0]=="assistant-only")return;
 DerivedPosePlotChecks.Run();
 ScaleDetentChecks.Run();

@@ -1,8 +1,41 @@
 {
-  "source": "Licensed illustrative intro model render",
-  "mesh_resource": "RerunXR/Brand/HandCaptureRig",
-  "mesh_sha256": "069d588075cc14a2b11d06bd1c8e99209fe9d56882805271cc3d6b381d6bf9ae",
-  "mesh_provenance_sha256": "884a3138a4567ed8d590ee6f9815f423db721ab912a237151872faeb746405a1",
-  "output_sha256": "56bd9f122e0cb1307bf4407773e7bdf3f3d3caf5d7fdddce8ac3ff94996a1464",
-  "render": "Same orthographic source-mesh RGB/depth rasterizer as menu relief; no recorded camera image or inferred depth"
+  "schema": 1,
+  "id": "hocap",
+  "application_capture": true,
+  "capture_kind": "Unity production runtime 3D data view; framing camera; UI canvases and introductory hero geometry excluded",
+  "camera_position": [
+    0.0,
+    1.65377021,
+    -0.399078369
+  ],
+  "camera_field_of_view": 35,
+  "source_sha256": "f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a",
+  "manifest_sha256": "9b7568323c6616ab0bf7a0118dd7c208513d17f4054375c333aef2279ea77da8",
+  "cursor": "0",
+  "presentation_profile": {
+    "schema": 1,
+    "source_sha256": "f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a",
+    "initial_content_multiplier": 1,
+    "subject_anchor_path": "",
+    "default_pin": false,
+    "pin_available": false,
+    "permanent_label": true,
+    "display_aliases": {
+      "/world/go2/body_axes": "Unitree Go2",
+      "/world/lidar/static": "Street surroundings",
+      "/world/lidar/moving": "Moving objects",
+      "/world/ego": "Recording vehicle",
+      "/world/cameras/side/depth": "UR5e arm",
+      "/world/current_camera/pinhole": "Estimated camera pose",
+      "/world/prior_map": "Prior map",
+      "/world/instantaneous_lidar": "Live LiDAR",
+      "/world/go2/authored_wire_box": "Robot proxy"
+    }
+  },
+  "dimensions": [
+    600,
+    400
+  ],
+  "thumbnail_sha256": "6455e6de42ee424e78acd10f63a91b05cbc193b82c21f3a0263b2a54d72ecb33",
+  "filename": "hocap.png"
 }

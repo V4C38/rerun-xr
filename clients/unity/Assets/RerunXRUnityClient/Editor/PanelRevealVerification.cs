@@ -49,6 +49,23 @@ namespace RerunXR.Spikes.Editor
                     Need(motion.Visibility==WorkspaceVisibility.Hidden&&!motion.Interactive,"exit exceeded half a second");
                 }finally{UnityEngine.Object.DestroyImmediate(root);}
             }
+            var closingProof=new GameObject("Latched closing pose",typeof(RectTransform),typeof(Canvas));
+            try{
+                var rect=closingProof.GetComponent<RectTransform>();rect.sizeDelta=new Vector2(200,100);
+                var driver=closingProof.AddComponent<MotionSystem>();driver.enabled=false;driver.theme=theme;driver.ConfigureChoreography(MotionRole.Panel);driver.requested=true;
+                var pose=new Vector3(.4f,1.2f,1.1f);var facing=Quaternion.Euler(0,20,0);
+                driver.SnapPose(pose,facing,.001f);for(int i=0;i<=100;i++)driver.EvaluateAt(i*.01);
+                var top=rect.TransformPoint(new Vector3(0,50,0));driver.requested=false;
+                driver.SetFullPose(new Vector3(5,4,3),Quaternion.Euler(0,80,0),.002f);
+                for(int i=101;i<=120;i++){
+                    driver.EvaluateAt(i*.01);
+                    Need(Vector3.Distance(driver.PresentedPosition,pose)<.000001f,"closing panel followed a layout retarget");
+                    Need(Quaternion.Angle(driver.PresentedRotation,facing)<.001f,"closing panel turned toward a new layout");
+                    Need(Vector3.Distance(rect.TransformPoint(new Vector3(0,50,0)),top)<.00001f,"closing panel top edge jumped");
+                }
+                float phase=driver.RevealPhase;driver.SetFullPose(pose,facing,.001f);driver.requested=true;driver.EvaluateAt(1.21);
+                Need(driver.RevealPhase>phase&&Vector3.Distance(driver.PresentedPosition,pose)<.000001f,"closing reversal lost its current pose/phase");
+            }finally{UnityEngine.Object.DestroyImmediate(closingProof);}
             var openingProof=new GameObject("Opening column pose",typeof(RectTransform));
             try{var driver=openingProof.AddComponent<MotionSystem>();driver.enabled=false;driver.theme=theme;driver.ConfigureChoreography(MotionRole.Panel);driver.SetInitialScale(.001f);driver.Place(Vector3.zero,0);driver.EvaluateAt(0);driver.requested=true;driver.EvaluateAt(.01);var final=new Vector3(1,2,3);driver.SnapPose(final,Quaternion.Euler(0,25,0),.001f,true);driver.EvaluateAt(.2);Need(Vector3.Distance(driver.PresentedPosition,final)<.00001f,"opening panel drifted toward its column");Need(driver.RevealPhase>.1f,"snapping column pose stalled the appear animation");}finally{UnityEngine.Object.DestroyImmediate(openingProof);}
             var workspaceProof=new GameObject("Menu suspension proof");
@@ -66,6 +83,28 @@ namespace RerunXR.Spikes.Editor
                 driver.TimelineRequired=true;timeline.requested=true;Need(driver.SurfaceRevealReady,"enabling the Play-step timeline collapsed already admitted camera panels");
                 driver.MenuSuspended=true;Need(!driver.SurfaceRevealReady&&!driver.Interactive,"suspended recording remained interactive");
             }finally{UnityEngine.Object.DestroyImmediate(workspaceProof);}
+            var dataHideProof=new GameObject("Data collapse anchor proof");
+            try{
+                var driver=dataHideProof.AddComponent<MotionSystem>();driver.enabled=false;driver.theme=theme;driver.requested=true;
+                var spatial=driver.EnsureSpatialPresentation();var center=new Vector3(.2f,1,.8f);var pivot=new Vector3(.3f,-.1f,.2f);
+                spatial.Initialize(center,15,.3f,pivot,2);driver.SnapPose(center,Quaternion.Euler(0,15,0),2);
+                for(int i=0;i<=200;i++)driver.EvaluateAt(i*.01);
+                spatial.SetPlatformPose(center+new Vector3(.8f,0,.4f),70);spatial.SetContentPose(new Vector3(.4f,0,-.3f),45);spatial.SetContentScale(3);
+                driver.manipulating=true;driver.EvaluateAt(2.01);driver.manipulating=false;
+                var anchor=dataHideProof.transform.TransformPoint(pivot);var rotation=dataHideProof.transform.rotation;float shownScale=dataHideProof.transform.localScale.x;
+                var requestedOffset=spatial.ContentOffset;var requestedCenter=spatial.PlatformCenter;driver.requested=false;
+                for(int i=202;i<=250;i++){
+                    driver.EvaluateAt(i*.01);
+                    Need(Vector3.Distance(dataHideProof.transform.TransformPoint(pivot),anchor)<.00001f,"data collapse moved its presented anchor while settling");
+                    Need(Quaternion.Angle(dataHideProof.transform.rotation,rotation)<.001f,"data collapse continued yaw settling");
+                }
+                Need(dataHideProof.transform.localScale.x<shownScale*.001f,"data hide did not collapse");
+                Need(spatial.ContentOffset==requestedOffset&&spatial.PlatformCenter==requestedCenter&&spatial.ContentScale==3,"data hide replaced requested placement");
+                driver.requested=true;for(int i=251;i<=650;i++)driver.EvaluateAt(i*.01);
+                Need(Mathf.Abs(dataHideProof.transform.localScale.x-3)<.001f,"data show failed to restore content scale");
+                var restoredAnchor=requestedCenter+Quaternion.Euler(0,spatial.PlatformYaw,0)*requestedOffset;
+                Need(Vector3.Distance(dataHideProof.transform.TransformPoint(pivot),restoredAnchor)<.001f,"data show failed to restore requested placement");
+            }finally{UnityEngine.Object.DestroyImmediate(dataHideProof);}
             var headerProof=new GameObject("Header reveal proof",typeof(RectTransform),typeof(Canvas));
             try{
                 var chrome=headerProof.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Image,"Header",new Vector2(640,480));
@@ -76,8 +115,8 @@ namespace RerunXR.Spikes.Editor
                     var dimensions=PanelReveal.ScaleAt(phase,480);if(phase<=.3f)Need(Mathf.Abs(dimensions.y-.1f)<.00001f,"body opened before header width completed");
                 }
             }finally{UnityEngine.Object.DestroyImmediate(headerProof);}
-            foreach(var entry in new[]{new[]{.25f,.5f},new[]{.5f,.5f},new[]{.8f,.8f},new[]{1.2f,1.2f},new[]{1.5f,1.5f},new[]{2f,1.5f}})
-                Need(Mathf.Approximately(TutorialScaleRange.Clamp(.07f*entry[0],.07f),.07f*entry[1]),"tutorial scale range changed an in-range value or failed to clamp");
+            foreach(var entry in new[]{new[]{.25f,.25f},new[]{.5f,.5f},new[]{.8f,.8f},new[]{1.2f,1.2f},new[]{1.5f,1.5f},new[]{2f,2f}})
+                Need(Mathf.Approximately(TutorialScaleRange.Clamp(.07f*entry[0],.07f),.07f*entry[1]),"tutorial changed an admitted positive scale");
             var previewHead=new GameObject("Preview interaction proof");
             try{
                 var preview=new PreviewRotation();var bounds=new Bounds(Vector3.forward,Vector3.one*.5f);var ray=new Ray(Vector3.zero,Vector3.forward);

@@ -35,6 +35,7 @@ namespace RerunXR.Client.Assistant
             {
                 case "catalog":Arguments(args);value=(JObject)source["catalog"]!;break;
                 case "coverage":Arguments(args);value=(JObject)source["coverage"]!;break;
+                case "exploration_guide":Arguments(args);value=AssistantRecordingGuide.Build(source,registration.Resource);break;
                 case "preparation_status":Arguments(args);value=new JObject{["status"]="available",["semantic_status"]=source["catalog"]!["semantic_status"]?.DeepClone()};break;
                 case "search":Arguments(args,"query","limit");value=Search(Text(args,"query",1024),Count(args,"limit",8,32));break;
                 case "inspect":Arguments(args,"ref");value=source["inspect"]![Text(args,"ref",256)] as JObject??throw new NotSupportedException("Unknown local semantic reference");break;

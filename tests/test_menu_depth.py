@@ -14,21 +14,31 @@ class MenuDepthAssets(unittest.TestCase):
     def test_original_official_brand_hero_is_preserved(self):
         self.assertEqual(hashlib.sha256((RESOURCES/'RerunXR/Brand/MenuHero.jpg').read_bytes()).hexdigest(),'95acc5832b5ec42ce8ca3e8250ef509b69ea7f5c0518e10b181730b78cd7e504')
 
+    def test_banner_uses_original_rgb_and_bounded_source_bound_depth(self):
+        item=json.loads((DEPTH/'banner.json').read_text())['images'][0]
+        source=RESOURCES/'RerunXR/Brand/MenuHero.jpg'
+        depth=DEPTH/'banner.png'
+        self.assertEqual(item['source_resource'], 'RerunXR/Brand/MenuHero')
+        self.assertEqual(item['presentation_resource'],item['source_resource'])
+        self.assertEqual(item['source_sha256'],hashlib.sha256(source.read_bytes()).hexdigest())
+        self.assertEqual(item['presentation_sha256'],item['source_sha256'])
+        self.assertEqual(item['depth_sha256'],hashlib.sha256(depth.read_bytes()).hexdigest())
+        self.assertEqual(item['max_depth_metres'],.035)
+        self.assertIn('not measured',item['depth_semantics'])
+        self.assertEqual(struct.unpack_from('>IIBB',depth.read_bytes(),16),(512,288,16,0))
+        self.assertIn('sRGBTexture: 0',depth.with_name(depth.name+'.meta').read_text())
+
     def test_original_source_and_depth_pairs_are_current(self):
         manifest=json.loads((DEPTH/'index.json').read_text())
-        expected={'RerunXR/Examples/go2-moving','RerunXR/Examples/ur5-hanoi','RerunXR/Examples/nuscenes','RerunXR/Examples/hocap','RerunXR/Examples/openneuro-mri','RerunXR/Examples/mast3r-slam'}
+        expected={'RerunXR/MenuIllustrations/go2-moving','RerunXR/MenuIllustrations/ur5-hanoi','RerunXR/MenuIllustrations/nuscenes','RerunXR/MenuIllustrations/hocap','RerunXR/MenuIllustrations/openneuro-mri','RerunXR/MenuIllustrations/mast3r-slam'}
         self.assertEqual({p['source_resource'] for p in manifest['images']},expected)
         self.assertEqual(len(manifest['images']),6)
         self.assertEqual(manifest['model']['name'],'Authored intro mesh rasterizer')
         for item in manifest['images']:
             source=RESOURCES/(item['source_resource']+('.jpg' if item['source_resource'].endswith('MenuHero') else '.png'))
             depth=RESOURCES/(item['depth_resource']+'.png')
-            if source.is_file():
-                self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),item['source_sha256'])
-            else:
-                # Only these two source-derived thumbnails are private generated inputs.
-                self.assertIn(item['source_resource'], {'RerunXR/Examples/go2-moving', 'RerunXR/Examples/mast3r-slam'})
-                self.assertEqual(item['source_sha256'], item['presentation_sha256'])
+            self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),item['source_sha256'])
+            self.assertEqual(item['source_resource'],item['presentation_resource'])
             self.assertEqual(hashlib.sha256(depth.read_bytes()).hexdigest(),item['depth_sha256'])
             self.assertEqual(item['max_depth_metres'],.15)
             mesh=RESOURCES/(item['mesh_resource']+'.bytes')

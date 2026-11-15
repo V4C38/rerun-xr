@@ -93,7 +93,9 @@ namespace RerunXR.Presentation {
   }
   void UpdateAnnotation(Transform frame,Rect bounds,bool spatial,bool advanceClock){
    var camera=owner.view;var head=camera.transform;callout.text=Copy(Step);callout.fontSize=18;callout.alignment=TextAnchor.MiddleCenter;
-   float width=Mathf.Clamp(callout.preferredWidth+32,120,420),height=52;
+   float width=Mathf.Clamp(callout.preferredWidth+32,120,420);
+   callout.rectTransform.sizeDelta=new Vector2(width-32,40);
+   float height=Mathf.Max(52,callout.preferredHeight+12);
    if(narrationProtectedLabel==null){var node=new GameObject("Narrator protected tutorial label",typeof(RectTransform));node.transform.SetParent(calloutRoot.transform,false);narrationProtectedLabel=node.GetComponent<RectTransform>();}
    narrationProtectedLabel.sizeDelta=new Vector2(width,height);narrationProtectedLabel.anchoredPosition=new Vector2(width/2,height/2);
    var surface=calloutRoot.transform.Find("Annotation surface").GetComponent<RectTransform>();surface.pivot=Vector2.zero;surface.anchoredPosition=Vector2.zero;surface.sizeDelta=new Vector2(width,height);

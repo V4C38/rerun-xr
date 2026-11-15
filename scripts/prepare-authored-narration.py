@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify or publish authored OpenAI PCM; credentials never enter source assets."""
 import argparse,hashlib,json,math,struct,uuid,wave,shutil,sys
+from datetime import datetime,timezone
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 ASSETS=ROOT/'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Narration'
@@ -83,11 +84,11 @@ def publish(stage):
     for row in rows:
         ident=row['id'];text=source[ident]['text'];path=stage/(ident+'.wav');actual=read_wave(path)
         if row['text']!=text or any(row[k]!=actual[k] for k in ('pcm_sha256','wav_sha256','frames')):raise ValueError('Staged input/audio differs')
-        clips.append(dict(id=ident,language=source[ident]['language'],text_sha256=sha(text.encode()),spoken_text=text,spoken_text_sha256=sha(text.encode()),synthesis_text=text,synthesis_text_sha256=sha(text.encode()),resource='RerunXR/Narration/Clips/'+ident,**actual))
+        clips.append(dict(id=ident,language=source[ident]['language'],text_sha256=sha(text.encode()),spoken_text=text,spoken_text_sha256=sha(text.encode()),synthesis_text=text,synthesis_text_sha256=sha(text.encode()),resource='RerunXR/Narration/Clips/'+ident,generation=row.get('generation',{}),**actual))
     for row in clips:
         target=ASSETS/'Clips'/(row['id']+'.wav');shutil.copyfile(stage/target.name,target);metadata(target)
     generator={k:profile[k] for k in ('engine','model','voice','speed','instructions')}
-    manifest=dict(format='rerun-xr-authored-audio/1',synthesis_normalization_policy=NORMALIZATION_POLICY,catalogue_sha256=sha((ASSETS/'Catalogue.json').read_bytes()),voice_identity=profile,voice_profile_sha256=sha(VOICE_PROFILE.read_bytes()),runtime_version=RUNTIME,generator=generator,clips=clips)
+    manifest=dict(format='rerun-xr-authored-audio/1',synthesis_normalization_policy=NORMALIZATION_POLICY,catalogue_sha256=sha((ASSETS/'Catalogue.json').read_bytes()),voice_identity=profile,voice_profile_sha256=sha(VOICE_PROFILE.read_bytes()),runtime_version=RUNTIME,generator=generator,generation=dict(completed_at=generated.get('completed_at'),provider='OpenAI',endpoint='https://api.openai.com/v1/audio/speech',reference_audio_conditioning=False),clips=clips)
     (ASSETS/'Manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n')
     (ASSETS/'NOTICE.txt').write_text('AI-generated speech by OpenAI '+profile['model']+', voice '+profile['voice']+'. Authored and live speech share the exact voice instructions and speed. No local model weights are required.\n')
     return verify(catalogue,manifest)
@@ -108,7 +109,7 @@ def generate_stage(stage):
             actual=read_wave(previous)
             if all(actual[k]==existing[k] for k in ('pcm_sha256','wav_sha256','frames')):
                 target=stage/previous.name;shutil.copyfile(previous,target)
-                return dict(id=row['id'],text=row['text'],language=row['language'],**actual)
+                return dict(id=row['id'],text=row['text'],language=row['language'],generation=existing.get('generation',{}),**actual)
         request=urllib.request.Request('https://api.openai.com/v1/audio/speech',data=json.dumps(dict(settings,input=row['text'])).encode(),headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'})
         try:
             with urllib.request.urlopen(request,timeout=90) as response:raw=response.read(4*1024*1024+1)
@@ -121,9 +122,9 @@ def generate_stage(stage):
         if not 2400*2<=len(pcm)<=24000*30*2:raise ValueError('OpenAI audio duration exceeds bounds')
         path=stage/(row['id']+'.wav')
         with wave.open(str(path),'wb') as output:output.setnchannels(1);output.setsampwidth(2);output.setframerate(24000);output.writeframes(pcm)
-        return dict(id=row['id'],text=row['text'],language=row['language'],**read_wave(path))
+        return dict(id=row['id'],text=row['text'],language=row['language'],generation=dict(created_at=datetime.now(timezone.utc).isoformat(),provider='OpenAI',endpoint='https://api.openai.com/v1/audio/speech',request_sha256=sha(json.dumps(dict(settings,input=row['text'])).encode()),reference_audio_conditioning=False),**read_wave(path))
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:clips=list(pool.map(generate,catalogue['lines']))
-    (stage/'Catalogue.json').write_bytes((ASSETS/'Catalogue.json').read_bytes());(stage/'complete.json').write_text(json.dumps(dict(settings=settings,clips=clips),ensure_ascii=False,indent=2)+'\n')
+    (stage/'Catalogue.json').write_bytes((ASSETS/'Catalogue.json').read_bytes());(stage/'complete.json').write_text(json.dumps(dict(completed_at=datetime.now(timezone.utc).isoformat(),settings=settings,clips=clips),ensure_ascii=False,indent=2)+'\n')
     return publish(stage)
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--verify',action='store_true');p.add_argument('--import-staged',type=Path);p.add_argument('--output',type=Path);p.add_argument('--generate',type=Path,metavar='EXTERNAL_STAGE');args=p.parse_args()

@@ -99,7 +99,7 @@
     },
     {
       "id": "guidance.scale",
-      "text": "Try scaling the 3D data.",
+      "text": "Pinch with both hands, then move them apart or together to scale the 3D data.",
       "language": "en",
       "kind": "label"
     },
@@ -123,7 +123,7 @@
     },
     {
       "id": "guidance.accumulated-map",
-      "text": "Try hiding the accumulated LiDAR map.",
+      "text": "Try enabling the accumulated LiDAR map.",
       "language": "en",
       "kind": "label"
     },
@@ -253,7 +253,7 @@
     },
     {
       "id": "guidance.scale.zh",
-      "text": "试着缩放三维数据。",
+      "text": "双手捏合，然后张开或靠拢双手，缩放三维数据。",
       "language": "zh",
       "kind": "label"
     },
@@ -277,7 +277,7 @@
     },
     {
       "id": "guidance.accumulated-map.zh",
-      "text": "试着隐藏累计激光雷达地图。",
+      "text": "试着显示累计激光雷达地图。",
       "language": "zh",
       "kind": "label"
     },

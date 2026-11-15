@@ -85,35 +85,9 @@ def robot_model(cache):
  return module.build(cache,Model,normals)
 
 def car_model(cache):
- import numpy as np,trimesh
- source=pinned(cache/'CarConcept.glb','c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b');scene=trimesh.load(source,process=False);vertices=[];norms=[];colors=[];faces=[];offset=0
- for node in sorted(scene.graph.nodes_geometry):
-  transform,key=scene.graph[node];g=scene.geometry[key];name=(g.visual.material.name or '').lower()
-  # The source's logo-bearing licence plates are excluded. Solid illustrative
-  # materials omit all other branded texture decals (including tyre sidewalls).
-  if name=='license':continue
-  preserve=any(word in name for word in ('paint','glass','mirror','headlight','brakelight','signallight','rim','tire'))
-  target=len(g.faces) if preserve else max(8,int(len(g.faces)*.13))
-  if len(g.faces)>target:g=g.simplify_quadric_decimation(face_count=target);n=normals(g.vertices,g.faces)
-  else:n=np.asarray(g.vertex_normals)
-  v=trimesh.transform_points(g.vertices,transform);n=n@np.linalg.inv(transform[:3,:3]);f=np.asarray(g.faces)
-  color=[65,73,83,255]
-  if 'paint 1' in name:color=[193,41,46,255]
-  elif 'paint 2' in name:color=[60,68,78,255]
-  elif 'glass' in name:color=[39,77,96,255]
-  elif 'tire' in name:color=[30,33,39,255]
-  elif 'rim' in name or 'disc' in name:color=[165,178,189,255]
-  elif 'headlight' in name:color=[222,233,236,255]
-  elif 'brakelight' in name or name=='brake':color=[154,26,30,255]
-  elif 'signal' in name:color=[219,140,62,255]
-  elif 'interior' in name or 'dashboard' in name or 'floormat' in name:color=[38,43,51,255]
-  elif 'mirror' in name:color=[108,139,154,255]
-  vertices.append(v);norms.append(n);colors.append(np.tile(color,(len(v),1)));faces.append(f+offset);offset+=len(v)
- v=np.concatenate(vertices);f=np.concatenate(faces);color=np.concatenate(colors);area=np.linalg.norm(np.cross(v[f[:,1]]-v[f[:,0]],v[f[:,2]]-v[f[:,0]]),axis=1);f=f[area>1e-14];used,inverse=np.unique(f,return_inverse=True);v=v[used];n=np.concatenate(norms)[used];color=color[used];f=inverse.reshape(-1,3);v-=[(v[:,0].min()+v[:,0].max())/2,v[:,1].min(),(v[:,2].min()+v[:,2].max())/2];v*=.60/max(np.ptp(v,axis=0));v[:,1]+=.015;n/=np.maximum(np.linalg.norm(n,axis=1,keepdims=True),1e-15)
- if (np.linalg.norm(n,axis=1)<.9).any():
-  fallback=normals(v,f);bad=np.linalg.norm(n,axis=1)<.9;n[bad]=fallback[bad]
- provenance=dict(source='Car Concept by Eric Chadwick and Darmstadt Graphics Group',source_url='https://github.com/KhronosGroup/glTF-Sample-Assets/tree/7d4ba189827916452eeadc82d4b712dbc6280a6f/Models/CarConcept',source_revision='7d4ba189827916452eeadc82d4b712dbc6280a6f',source_sha256=digest(source),license='CC-BY-4.0',license_url='https://creativecommons.org/licenses/by/4.0/',changes='Original exterior body/glass/mirror/light surfaces and smooth normals retained, hidden interior/mechanical parts selectively simplified; illustrative red/metal/rubber palette and opaque smoked glass, smooth normals; logo-bearing licence plates excluded and no source texture decals copied; authored scale and feature anchors, generic vehicle illustration without a fabricated sensor rig',trademark_policy='Khronos and 3D Commerce marks and all branded texture decals omitted; no endorsement claimed')
- return Model(v,n,color,f,provenance),dict(vehicle_body=[0,.13,0],wheels=[.12,.06,.18])
+ import importlib.util
+ path=Path(__file__).with_name('prepare-kenney-vehicle.py');spec=importlib.util.spec_from_file_location('kenney_vehicle',path);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+ return module.build(cache,Model,normals)
 
 def models(cache):
  for name,builder in [('HandCaptureRig',hand_model),('ReconstructionCamera',camera_model),('SensorVehicle',car_model)]:
@@ -132,6 +106,8 @@ def main():
  # Retain the exact archive license, including its older explicit version.
  license=a.output/'HandCaptureRig-LICENSE.txt';license.write_bytes(pinned(a.cache/'Hand.ply/license.txt','4211d679dceb5d5e7d11541db839c2cbafcd7a5fa746c903da36b30c369178cc').read_bytes());meta(license)
  license=a.output/'BimanualRig-LICENSE.txt';license.write_text('Official UR5e visual meshes: BSD-3-Clause. Robotiq 2F-85 visual meshes: BSD-2-Clause.\nStatic illustrative pose, source geometry and smooth normals; authored joint angles, attachment, scale and palette.\n\nUR5e original notice:\n'+(a.cache/'ur5e-official/LICENSE').read_text()+'\nRobotiq original notice:\n'+(a.cache/'robotiq-2f85/LICENSE').read_text());meta(license)
- license=a.output/'SensorVehicle-LICENSE.txt';license.write_bytes(pinned(a.cache/'CarConcept-LICENSE.md','e11477f29eab33d1a5c9fc8534f931556faeb2e11a7fee9e4723d917fcfaee50').read_bytes()+b'\nCar Concept by Eric Chadwick and Darmstadt Graphics Group.\nModified: mesh simplification, authored illustrative materials, no texture decals, source logo-bearing plates removed.\nhttps://github.com/KhronosGroup/glTF-Sample-Assets/tree/7d4ba189827916452eeadc82d4b712dbc6280a6f/Models/CarConcept\n');meta(license)
+ import zipfile
+ with zipfile.ZipFile(a.cache/'kenney_car-kit_3.1.zip') as archive:
+  license=a.output/'SensorVehicle-LICENSE.txt';license.write_bytes(archive.read('License.txt'));meta(license)
  license=a.output/'ReconstructionCamera-LICENSE.txt';license.write_text('Compact camera by Innerscene. CC0 1.0 Universal.\nhttps://www.innerscene.com/tools/library/3d-parts/compact-camera-f5cb8504\nhttps://creativecommons.org/publicdomain/zero/1.0/\n');meta(license)
 if __name__=='__main__':main()

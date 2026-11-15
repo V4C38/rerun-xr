@@ -108,7 +108,7 @@ namespace RerunXR.Presentation
             motion.MenuSuspended=workspace.MenuSuspended;
             motion.requested=visible && (panel.GetComponent<PanelWindowController>()?.SourceContentVisible??true) && workspace.SurfaceRevealReady && workspace.ContentReady && workspace.requested && !(panel.GetComponent<PanelWindowController>()?.Closed??false) && !(panel.GetComponent<PanelWindowController>()?.Minimized??false);
             var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
-            anchor.Configure(workspace,motion);if(motion.requested&&!anchor.TargetVisible)anchor.ResetFacing();anchor.TargetVisible=motion.requested;anchor.SetSlot(target,rotation,scale);
+            anchor.Configure(workspace,motion);if(motion.requested&&!anchor.TargetVisible&&motion.Visibility==WorkspaceVisibility.Hidden)anchor.ResetFacing();anchor.TargetVisible=motion.requested;anchor.SetSlot(target,rotation,scale);
             panel.GetComponent<PanelWindowController>()?.SetSourceVisible(visible&&workspace.ContentReady&&workspace.requested);anchor.ExplicitOrder=order;
             Rank(workspace);
             return motion;

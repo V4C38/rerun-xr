@@ -16,6 +16,7 @@ namespace RerunXR.Presentation
     public sealed class BundledRecordingInfo
     {
         public string Id {get;internal set;}
+        public RecordingPresentationProfile PresentationProfile {get;internal set;}=RecordingPresentationProfile.Default;
         public int DisplayOrder {get;internal set;}
         public uint? PrimaryViewId {get;internal set;}
         public string Title {get;internal set;}
@@ -73,7 +74,7 @@ namespace RerunXR.Presentation
                         distributionCleared=qualification["distribution_cleared"]?.Type==JTokenType.Boolean&&(bool)qualification["distribution_cleared"]&&ExampleHash((string)qualification["rights_evidence_sha256"]);
                         if(!(entry["required_features"] is JArray features)||features.Count>64||features.Any(feature=>feature.Type!=JTokenType.String||!LocalPackageFeatures().Contains((string)feature)))throw new InvalidDataException("Bundled provider requirements are unsupported");
                     }
-                    result.Add(new BundledRecordingInfo{PrimaryViewId=(uint?)entry["primary_view_id"],DisplayOrder=(int?)entry["display_order"]??result.Count,InitialCursor=initialCursor,TrueSizeMetres=(bool?)entry["true_size_metres"]??false,RuntimeQualified=runtimeQualified,DistributionCleared=distributionCleared,FloorFit=floorFit,SpatialFit=fit,Id=id,Title=(string)entry["title"]??id,Description=(string)entry["description"]??"",ThumbnailResource=(string)entry["thumbnail_resource"]??"",ArchiveFile=archive,ArchiveSha256=sha,ManifestIdentity=manifest,ArchiveBytes=packed,UnpackedBytes=unpacked,DurationSeconds=(double?)entry["duration_seconds"]??0,Preview=(bool?)entry["preview"]??false});
+                    result.Add(new BundledRecordingInfo{PresentationProfile=RecordingPresentationProfile.Read(entry["presentation_profile"],(string)entry["source_sha256"]),PrimaryViewId=(uint?)entry["primary_view_id"],DisplayOrder=(int?)entry["display_order"]??result.Count,InitialCursor=initialCursor,TrueSizeMetres=(bool?)entry["true_size_metres"]??false,RuntimeQualified=runtimeQualified,DistributionCleared=distributionCleared,FloorFit=floorFit,SpatialFit=fit,Id=id,Title=(string)entry["title"]??id,Description=(string)entry["description"]??"",ThumbnailResource=(string)entry["thumbnail_resource"]??"",ArchiveFile=archive,ArchiveSha256=sha,ManifestIdentity=manifest,ArchiveBytes=packed,UnpackedBytes=unpacked,DurationSeconds=(double?)entry["duration_seconds"]??0,Preview=(bool?)entry["preview"]??false});
                 }
                 if(result.Count!=entries.Count)throw new InvalidDataException("Invalid bundled example entry");
                 retireObsoleteBundledContent=root["retire_obsolete_content"]?.Type==JTokenType.Boolean&&(bool)root["retire_obsolete_content"]&&result.All(entry=>entry.RuntimeQualified);
@@ -105,7 +106,8 @@ namespace RerunXR.Presentation
             for(int i=0;i<8;i++){var q=basis.MultiplyPoint3x4(new Vector3((i&1)==0?bounds.min.x:bounds.max.x,(i&2)==0?bounds.min.y:bounds.max.y,(i&4)==0?bounds.min.z:bounds.max.z));if(i==0)fitted=new Bounds(q,Vector3.zero);else fitted.Encapsulate(q);}
             return Mathf.Max(fitted.size.x,Mathf.Max(fitted.size.y,fitted.size.z));
         }
-        public float InitialExampleScale=>1;
+        public RecordingPresentationProfile ActivePresentationProfile=>activeExample?.PresentationProfile??RecordingPresentationProfile.Default;
+        public float InitialExampleScale=>ActivePresentationProfile.InitialContentMultiplier;
         public async Task OpenBundledRecordingAsync(BundledRecordingInfo recording,CancellationToken cancellation)
         {
             var entry=BundledRecordings.SingleOrDefault(e=>e.Id==recording?.Id&&e.ManifestIdentity==recording.ManifestIdentity)??throw new ArgumentException("Unknown bundled example",nameof(recording));

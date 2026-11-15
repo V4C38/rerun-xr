@@ -10,7 +10,14 @@ namespace RerunXR.Spikes.Editor {
     for(int step=0;step<120;step++)follow.Invoke(wrist,new object[]{new Vector3(step*.002f,1+step*.001f,.5f),Quaternion.Euler(0,step*.1f,0),1f/60});
     var result=wrist.Panel.transform.position;if(result.x<.18f)throw new Exception("Wrist timeline stopped following");if(mode==0)reference=result;else if(Vector3.Distance(reference,result)>.000001f)throw new Exception("Wrist following depends on interaction state");
    }
-   wrist.HideImmediately();File.WriteAllText(Path.Combine(output,"wrist-follow.json"),new JObject{{"result","passed"},{"continuous_pose_samples",360},{"capture_does_not_freeze",true},{"hardware_verified",false}}.ToString());
+   bool suspended=owner.motion.MenuSuspended;
+   try{
+    owner.motion.MenuSuspended=true;typeof(TimelinePanel).GetProperty("Captured").SetValue(wrist.Panel,true);
+    if(wrist.EligibleForPresentation||wrist.Panel.Interactive)throw new Exception("Menu suspension admitted wrist input");
+    typeof(WristTimeline).GetMethod("LateUpdate",flags).Invoke(wrist,null);
+    if(wrist.Panel.Captured||wrist.Panel.GetComponent<Canvas>().enabled)throw new Exception("Menu suspension retained wrist capture/rendering");
+   }finally{owner.motion.MenuSuspended=suspended;}
+   wrist.HideImmediately();File.WriteAllText(Path.Combine(output,"wrist-follow.json"),new JObject{{"result","passed"},{"continuous_pose_samples",360},{"capture_does_not_freeze",true},{"menu_releases_capture",true},{"hardware_verified",false}}.ToString());
   }
  }
 }

@@ -1,18 +1,23 @@
 {
   "format": "rerun-xr-authored-audio/1",
   "synthesis_normalization_policy": "rerun-xr-openai-text/1",
-  "catalogue_sha256": "e93a322e08f94b6a5c11bfd436e36141227c68f6583d61e13f386cf51349992b",
+  "catalogue_sha256": "4cbcca4f8c2c8e3ccaa0b1adbd040835ca5de788bd0d8147abc5aba2a22a2243",
   "voice_identity": {
     "format": "rerun-xr-openai-voice/1",
-    "id": "openai-alloy-round2-v1",
+    "id": "openai-alloy-round2-v2",
     "engine": "openai_tts",
     "sample_rate": 24000,
     "model": "gpt-4o-mini-tts",
     "voice": "alloy",
     "instructions": "Read the text naturally in English. Rerun XR is pronounced ree-run ex ar; Go2 is pronounced go two.",
-    "speed": 1.0
+    "speed": 1.0,
+    "reference": {
+      "file": "voice/English-20261111-Round2-Alloy.wav",
+      "sha256": "088650e53a1769ba2f8c20d2748c622b0b14a510241ba5728eb13e33bec9416f",
+      "policy": "Selected reference retained unchanged; same speaker, model, instructions and speed for authored and live speech."
+    }
   },
-  "voice_profile_sha256": "b28e4665ba5e7b0ee7c28cb11e331e56d8ca92b71005584046a31fd8db10ead2",
+  "voice_profile_sha256": "659576c6425963470ed75c0ecaa99bc429c1fdae59eb504931d777947aa60123",
   "runtime_version": "openai-speech-api",
   "generator": {
     "engine": "openai_tts",
@@ -20,6 +25,12 @@
     "voice": "alloy",
     "speed": 1.0,
     "instructions": "Read the text naturally in English. Rerun XR is pronounced ree-run ex ar; Go2 is pronounced go two."
+  },
+  "generation": {
+    "completed_at": "2026-11-15T09:58:17.559726+00:00",
+    "provider": "OpenAI",
+    "endpoint": "https://api.openai.com/v1/audio/speech",
+    "reference_audio_conditioning": false
   },
   "clips": [
     {
@@ -31,13 +42,20 @@
       "synthesis_text": "Would you like to take a quick tour?",
       "synthesis_text_sha256": "f7fd3f48049d7a853165a1ad2bcd2dfc9d3132763b3c6aa0cf2de6844eb07931",
       "resource": "RerunXR/Narration/Clips/tour.welcome",
+      "generation": {
+        "created_at": "2026-11-15T09:57:38.167732+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "957652417fb4eaf47cf86f6d0213a83799d8278e14827b99cb16ebdee0df8587",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 64800,
-      "seconds": 2.7,
-      "pcm_sha256": "6f2422aebb3c05225c64d3e35df2008cb3211e53540bca89189ceed2bd303608",
-      "wav_sha256": "98156020ca29e004cab295c6fd48f54d0e60f9d1782cd0f521b248c3da64bad4",
-      "rms": 0.08215489095559383
+      "frames": 49200,
+      "seconds": 2.05,
+      "pcm_sha256": "6cea914569b3614ab18e0396af009f70bba30e714d7f9c786a8a96e74aabbef6",
+      "wav_sha256": "53c081a0cc98f0a545c5cc55a1f83d71a55bf9b8befdf57a53bb3f46606937a9",
+      "rms": 0.08542951904263121
     },
     {
       "id": "tour.introduction",
@@ -48,13 +66,20 @@
       "synthesis_text": "Rerun XR brings physical AI data to life.",
       "synthesis_text_sha256": "0c62f104523e42cc996f2780c95e999f9eaf7ba81b208c9a02aa3e69b2a745e2",
       "resource": "RerunXR/Narration/Clips/tour.introduction",
+      "generation": {
+        "created_at": "2026-11-15T09:57:38.371222+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "976193799e2f9ab0bbbbe266b31fd0ad046197cd251ca070d1f63dd0d8a20e79",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 96000,
-      "seconds": 4.0,
-      "pcm_sha256": "e3cb54fe7c16c4bde9ff8fe21144745c9946f8defb849a2e2112e27b5c59142a",
-      "wav_sha256": "1851d542c073e56a60f7bd5c55153763b1278298fcc6ecae08a6a54f1a9bd44b",
-      "rms": 0.10311210959825705
+      "frames": 108000,
+      "seconds": 4.5,
+      "pcm_sha256": "0a7615e7cb84ae38569a758e0d9f95fc7274c118fb49af4817e75ecb84db86ba",
+      "wav_sha256": "864311490943cee1e06bcf6e545720e7b970434785a9edcd655401c9e8ea99ca",
+      "rms": 0.10906434683077881
     },
     {
       "id": "tour.explore",
@@ -65,13 +90,20 @@
       "synthesis_text": "You can now explore freely.",
       "synthesis_text_sha256": "c24a74e8dc6da791a0db37db189ac46dd2d909fc6514151f7139fa9ac3915535",
       "resource": "RerunXR/Narration/Clips/tour.explore",
+      "generation": {
+        "created_at": "2026-11-15T09:57:39.254631+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "e8692ff4bacdfbd9d0d9af58489e135ca729128c4963ec0c6ae88118ec28656b",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 50400,
-      "seconds": 2.1,
-      "pcm_sha256": "8a112e88b8e881196ef2a9fd40f173e56df09bc59630c54f9892ee150fa6caac",
-      "wav_sha256": "aa079b75d3c0652a6f83c8737b232c9c7e5a0ba8b8922a80b79d486998f57ca5",
-      "rms": 0.08841067563966273
+      "frames": 64800,
+      "seconds": 2.7,
+      "pcm_sha256": "d0708d74e7d5f4f1a2fc35cb618020117aaa22744e6e7fb6a1a647a0e5b26bc3",
+      "wav_sha256": "e780afce4fc98297aab170347b326f74cc54c01451c5ca9bbb8fb074316c5e9d",
+      "rms": 0.09175434414966606
     },
     {
       "id": "example.go2-moving.title",
@@ -82,13 +114,20 @@
       "synthesis_text": "This is a Unitree Go2 robot.",
       "synthesis_text_sha256": "2e91d8125b44fe04a81189ea6adc0f50f1c6c8badd5667a0fb2494b5ca7af15d",
       "resource": "RerunXR/Narration/Clips/example.go2-moving.title",
+      "generation": {
+        "created_at": "2026-11-15T09:57:39.272778+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "f504e3680a97a4cc90aa11339bcdf67a08c26aaf1dee7cdbf7203c6a0c5647b4",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 76800,
-      "seconds": 3.2,
-      "pcm_sha256": "9df64793d35b0128691fec4653e6e78721380b9457c0eb2f6b5fc9e3aba1ac39",
-      "wav_sha256": "f60540f90023f2038da905b64e411958d4448b2c091ee2add7f2e723c0e8902c",
-      "rms": 0.14252943695529044
+      "frames": 72000,
+      "seconds": 3.0,
+      "pcm_sha256": "cb3b36e9185a0daec5564debfa1d273882cb016e4f41d7ffe5d690d0d1a59544",
+      "wav_sha256": "5ddb8d0bc74f0808a5372846f844dfe7910248a92838e1a3c519f72018459742",
+      "rms": 0.12980981850414516
     },
     {
       "id": "example.go2-moving.transition",
@@ -99,13 +138,20 @@
       "synthesis_text": "Follow a longer office traverse through the height-coloured laser map, alongside the robot’s camera view.",
       "synthesis_text_sha256": "6fc9c7cd130377e553b64ce333bebcf3b5e9ded757b2eac16eab294ff5683e16",
       "resource": "RerunXR/Narration/Clips/example.go2-moving.transition",
+      "generation": {
+        "created_at": "2026-11-15T09:57:40.558213+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "954ea5014669cb5e80ee7f78355a8787bf654ac329a6c659a6783eef7e49e00c",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 157200,
-      "seconds": 6.55,
-      "pcm_sha256": "1781bf28b7cb2ef98abca3fc1986a9a40e65153b5950e848d658339302141cfd",
-      "wav_sha256": "c1960e60fdc00d2e3ee33d5daad78aee499be36291a8f6956b7b566ed91a805c",
-      "rms": 0.0997602606463749
+      "frames": 144000,
+      "seconds": 6.0,
+      "pcm_sha256": "93bfedddd995b013439e110c92986203c4d60a17a1e9ba6eeff162d1f58b7c5d",
+      "wav_sha256": "e8d25d172bd55a2eca699d0a452a7cbb18bb973c04c193ab91f131ad05f7f53b",
+      "rms": 0.09655687115972224
     },
     {
       "id": "example.local.title",
@@ -116,13 +162,20 @@
       "synthesis_text": "Explore your recording.",
       "synthesis_text_sha256": "b85f37b499251568e0e93c2cb1a659fc8859c4a30d3481dc1ecbcfdb834022e7",
       "resource": "RerunXR/Narration/Clips/example.local.title",
+      "generation": {
+        "created_at": "2026-11-15T09:57:40.336793+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "7a94c751b09e15965a280e8344a7b734d018e91222404e501575b818aac588ff",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 46800,
-      "seconds": 1.95,
-      "pcm_sha256": "bd3a33b032ad5c0036ebc5b04f1012b3f7407c4ee0864f3e23acf0f99da1b929",
-      "wav_sha256": "c520f66dc6fa50676c3e5d605ce2db6663709e549afcec387a1b5f59de0c3a69",
-      "rms": 0.09518860426013485
+      "frames": 61200,
+      "seconds": 2.55,
+      "pcm_sha256": "52ad9328a7d3059542673c9accf960e226f516eeaf71866ea79e5fd822d71287",
+      "wav_sha256": "2653942eb5e34300c03d8cf80c3aa2699fa10960390a599b11b9fe70f3e38c07",
+      "rms": 0.10190083369502988
     },
     {
       "id": "example.local.transition",
@@ -133,13 +186,20 @@
       "synthesis_text": "Let’s explore the recording …",
       "synthesis_text_sha256": "ab7a5ac52527ce5b81573521e1d3d8b789135f5b37b0543bc47672bc69789cbe",
       "resource": "RerunXR/Narration/Clips/example.local.transition",
+      "generation": {
+        "created_at": "2026-11-15T09:57:41.414818+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "5f543563488b08b292f325c755369c14a65ae1d467242c930b70deb5f1d5a6de",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 44400,
-      "seconds": 1.85,
-      "pcm_sha256": "a9af2f6934bce483d54cb8fbdacfe416321287bb0a4f2a59357fde69e96ddcfc",
-      "wav_sha256": "e73bd01f3d55403c56f753193f9408d94e103d3671cc4aefc2d2835be291b6c3",
-      "rms": 0.10087629253310315
+      "frames": 64800,
+      "seconds": 2.7,
+      "pcm_sha256": "a9524d038aeb71227df385abc638c8b95f652099404268852506fd634b5c07e9",
+      "wav_sha256": "c2b49db88ae97dec4e4505c896af37857e881bca6fbffe17984e22144b6d42b5",
+      "rms": 0.0948448836777869
     },
     {
       "id": "label.lidar",
@@ -150,13 +210,20 @@
       "synthesis_text": "LiDAR",
       "synthesis_text_sha256": "48683370c0ab32bef87a1c33fdb79d522fa7a633b43da70a871cf85142b625ac",
       "resource": "RerunXR/Narration/Clips/label.lidar",
+      "generation": {
+        "created_at": "2026-11-15T09:57:41.263216+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "7f86c83c3a760ef3501fc2be991a7562d5bdee97375bf74459281b3bac180b1e",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 25200,
-      "seconds": 1.05,
-      "pcm_sha256": "35258e512704f9de9cab5e372dbca34f0e60f470831ab71d5025334cc143155d",
-      "wav_sha256": "806914fc0f98c98d7283f94b70093619893bcfb427c1c0f777ddccb88deb3704",
-      "rms": 0.08393679303669073
+      "frames": 33600,
+      "seconds": 1.4,
+      "pcm_sha256": "f78fbf6d9a8b6bf72077f033051783b77d550fa1903874b7f2daefdf1ce67a04",
+      "wav_sha256": "15b68d4a2c08d01556572c63c5a9b09c9014c2902ed0d3495062d668a7c80798",
+      "rms": 0.08084399268494692
     },
     {
       "id": "label.camera",
@@ -167,13 +234,20 @@
       "synthesis_text": "Camera",
       "synthesis_text_sha256": "03494b0d1f803522a3497d751eaaf6f987883cd4fe0b0e66baf67a662ae231b2",
       "resource": "RerunXR/Narration/Clips/label.camera",
+      "generation": {
+        "created_at": "2026-11-15T09:57:42.095329+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "08e7af70a3e060d3ede22ae65a8623f2e73c4666e54cea10161950aff5787607",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 22800,
-      "seconds": 0.95,
-      "pcm_sha256": "ecb3d19b27c407fb65a91dbae6e959fc5cc05fcc69a029b828cd100b9102d953",
-      "wav_sha256": "13a4003672e48d601a3ada6287699dc5195fcf5ec7489ac29ce331d0e9e00237",
-      "rms": 0.05457514147942054
+      "frames": 31200,
+      "seconds": 1.3,
+      "pcm_sha256": "1dfdb48ff469a4a4e3b04258787bf92552cdf1cfbc1ca7c95589d087ea3bfdd6",
+      "wav_sha256": "3c422efa6a570b3bf3f9a7f15e8f930247b747ad1b1d49502da0db3c5da41726",
+      "rms": 0.06803352528585489
     },
     {
       "id": "label.scanner-bore",
@@ -184,13 +258,20 @@
       "synthesis_text": "Scanner bore",
       "synthesis_text_sha256": "8c0fa08c1b0839564167fa07689cb9e911ab0442f93df0c9d5ea74b6e3b19bcd",
       "resource": "RerunXR/Narration/Clips/label.scanner-bore",
+      "generation": {
+        "created_at": "2026-11-15T09:57:42.390451+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "c5062389d51220e6bce9f6cb440152e4b5f31787c2e610a7aaf9d8d3036eeffc",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 50400,
-      "seconds": 2.1,
-      "pcm_sha256": "7cb2431a04a8e682ad8268c840a2ec90ef95dd9515686f517491b4f7566958be",
-      "wav_sha256": "6ab659cee26b9494b8c2ae9015a09db4e323ec40511aeada1f69517392316b4f",
-      "rms": 0.08226972767756999
+      "frames": 36000,
+      "seconds": 1.5,
+      "pcm_sha256": "e7d2d6ff1519711d7d807ad9dd528286988dd6a596e0d0257177fc9862d64628",
+      "wav_sha256": "3d71343f4944b7b683bf23300d2226f1648f84256dbef0bb30c486b58dc8f142",
+      "rms": 0.07190963249044986
     },
     {
       "id": "label.patient-table",
@@ -201,13 +282,20 @@
       "synthesis_text": "Patient table",
       "synthesis_text_sha256": "a619e69629b3b5c5105a87986cbdb6cb0a088330f25e6bd61a2732be61dd2245",
       "resource": "RerunXR/Narration/Clips/label.patient-table",
+      "generation": {
+        "created_at": "2026-11-15T09:57:42.800012+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "2ffb0a1c9c3563b8eca17a3509cb257442305657d957d3148edf83fc3627a723",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 27600,
-      "seconds": 1.15,
-      "pcm_sha256": "321255a35291b8daad10465f7cb6c10fa69c8849c51728dcadbb964903cc6b84",
-      "wav_sha256": "c4dfc3de161f5ba06ade963a217ef939ce8818ceab7ad88effc142a2a3f8087e",
-      "rms": 0.07827479631895194
+      "frames": 31200,
+      "seconds": 1.3,
+      "pcm_sha256": "8c7887f174fcc4ddf167780a5e11dc14886e1148fd01fbea6d42ab135b1ee93f",
+      "wav_sha256": "085fef5ad149b8908907c1785febd04ad4301c189baa0ecf68a9d43a5245c4cb",
+      "rms": 0.07001368973089206
     },
     {
       "id": "label.go2-subject",
@@ -218,13 +306,20 @@
       "synthesis_text": "Unitree Go2 robot",
       "synthesis_text_sha256": "6f02ddb922f2bfe3bdc3db4c5d116750610b720cf2a65f58907e34825ab9a109",
       "resource": "RerunXR/Narration/Clips/label.go2-subject",
+      "generation": {
+        "created_at": "2026-11-15T09:57:43.306487+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "572a05d92cd2210956b389663e76b8916a98f4aa30b42959a8ade41f286fa81c",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 55200,
-      "seconds": 2.3,
-      "pcm_sha256": "8a02a47728a880d56e70922c6f96d9b5217c3d98e7d7a3244bf4a8dedc94e643",
-      "wav_sha256": "474160c707b21d80e09260f207a7918cefeb131441212256da933bd332398f8c",
-      "rms": 0.11229201554842187
+      "frames": 60000,
+      "seconds": 2.5,
+      "pcm_sha256": "196217acec38d5a8b2e8a72495fbc3036758c0c7dee5971f591d6d9fcbdd29af",
+      "wav_sha256": "e4e65ab296dd13c1014681eb6af55f2fe8a789bf49536e5928f4511a96b29477",
+      "rms": 0.12028170405789089
     },
     {
       "id": "guidance.welcome",
@@ -235,13 +330,20 @@
       "synthesis_text": "Take a quick tour",
       "synthesis_text_sha256": "29a366e0eb092c22f08ea5f19487ac016020b350b82a57e2ec20cae10db0593f",
       "resource": "RerunXR/Narration/Clips/guidance.welcome",
+      "generation": {
+        "created_at": "2026-11-15T09:57:43.819829+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "f0d6bc5be053adbb10f99302f5faadde851a088d174b245dacafde95ed728c7f",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 36000,
-      "seconds": 1.5,
-      "pcm_sha256": "22d550252ab7962499ed690180c5b052899845856c63998d6c1914cc81df9849",
-      "wav_sha256": "391d7586b578a3ffe0b7557957597a9e6863d1d1f3ad5d91cb3574fd14e8c46f",
-      "rms": 0.07784464293301915
+      "frames": 39600,
+      "seconds": 1.65,
+      "pcm_sha256": "17fc54f0d045c913bb5f5eee34aa3f9fdd9d8fb9217e459b08b5beb0e8fcb4c1",
+      "wav_sha256": "a7ddf2697220c18010c4c379ce6a64ce63c4be78a4f35c66194e0896e2810458",
+      "rms": 0.057918447305755204
     },
     {
       "id": "guidance.library",
@@ -252,13 +354,20 @@
       "synthesis_text": "Open your first recorded replay.",
       "synthesis_text_sha256": "54eeced8304ecea10b86424f8674b0a9450c3aec66df3ecc637b78a0ec5a105a",
       "resource": "RerunXR/Narration/Clips/guidance.library",
+      "generation": {
+        "created_at": "2026-11-15T09:57:44.492454+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "caa6aed9a83549e4624ac5b050897c216a753ec7ef920563f600abfdf9cf1982",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 76800,
-      "seconds": 3.2,
-      "pcm_sha256": "f64276a914355b82aab7899c1e294c2191ae5690040b9e6948f4761805fe6546",
-      "wav_sha256": "619bca45f875a10d87668443a7e66a21338babe23882ae8b7e02ce54178a0e4f",
-      "rms": 0.08370976626284853
+      "frames": 69600,
+      "seconds": 2.9,
+      "pcm_sha256": "c18a1e0d63ef7550d97d817e92bb8a11c6b0de72827e10bd4c5380ec91698c3f",
+      "wav_sha256": "353aa0e08c691876e4b639e3beec5f6e953ae09013245b2525234de67c70e6de",
+      "rms": 0.07773254619502853
     },
     {
       "id": "guidance.go2",
@@ -269,13 +378,20 @@
       "synthesis_text": "Open the Unitree Go2 recording.",
       "synthesis_text_sha256": "fd3f700c060a2bb2ff46a0f7bdd620e1a2799d8b3694199ad4d67300af9fc781",
       "resource": "RerunXR/Narration/Clips/guidance.go2",
+      "generation": {
+        "created_at": "2026-11-15T09:57:44.615158+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "729c1cd18f72c908303176991ec1089bbaa662871fa3197cbb69a052dc5d5a92",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 72000,
-      "seconds": 3.0,
-      "pcm_sha256": "cf5b748cbf67c74a80211c347a4ad9be5ad905e01ab6808babf1c2da95bbaa46",
-      "wav_sha256": "818cd3ea9e2e9f36213d0cca55ba5d07000880095872265136dd73d6df4341c7",
-      "rms": 0.07987264824946745
+      "frames": 76800,
+      "seconds": 3.2,
+      "pcm_sha256": "a00d37555ea64ee2744162db7c75734f5dd16030bdc4e6265131b5e32f681309",
+      "wav_sha256": "1da5b531924bf33d58d351bb9bc81ef33aea573774d3335bb18669d3a3fc5cce",
+      "rms": 0.10790395129758813
     },
     {
       "id": "guidance.move",
@@ -286,30 +402,44 @@
       "synthesis_text": "This is the 3D data we'll explore. Grab it.",
       "synthesis_text_sha256": "e661ba6190ca691f4da3f3b96d8bed59fe7d4734dbd29ef4fb663e534d1fe18b",
       "resource": "RerunXR/Narration/Clips/guidance.move",
+      "generation": {
+        "created_at": "2026-11-15T09:57:45.455138+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "e4ebff3aa77f5d3e556cd7faa3f022b732762efc8c6b8498cb280f98f0fb3550",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 81600,
-      "seconds": 3.4,
-      "pcm_sha256": "9833e322049e1afad05497f1e58b1a87e549af3b4cf87bd079f3cff0c2b7e454",
-      "wav_sha256": "a1fd0f20aa83655ce6a5432d68e3731d3595e827b41b0cc8e007ff14b005fa0e",
-      "rms": 0.1388483986199805
+      "frames": 97200,
+      "seconds": 4.05,
+      "pcm_sha256": "60de0842252fb6b717595ef7cf3f2b52a14f2d6550e93402183131ce6d2ee034",
+      "wav_sha256": "bb2266a541ad9495de53e617bf9b29ee4d4c45a5cf2f5cdb81cb3c2660f7e1d1",
+      "rms": 0.1223275144206602
     },
     {
       "id": "guidance.scale",
       "language": "en",
-      "text_sha256": "a64f673d1f5c2b4da9106ae5bfe45403b747278632110acb5b1d13921b97a009",
-      "spoken_text": "Try scaling the 3D data.",
-      "spoken_text_sha256": "a64f673d1f5c2b4da9106ae5bfe45403b747278632110acb5b1d13921b97a009",
-      "synthesis_text": "Try scaling the 3D data.",
-      "synthesis_text_sha256": "a64f673d1f5c2b4da9106ae5bfe45403b747278632110acb5b1d13921b97a009",
+      "text_sha256": "2ccc20429ff72faee08f7672f9571479785d6eb87049441efcab1436b16b8eca",
+      "spoken_text": "Pinch with both hands, then move them apart or together to scale the 3D data.",
+      "spoken_text_sha256": "2ccc20429ff72faee08f7672f9571479785d6eb87049441efcab1436b16b8eca",
+      "synthesis_text": "Pinch with both hands, then move them apart or together to scale the 3D data.",
+      "synthesis_text_sha256": "2ccc20429ff72faee08f7672f9571479785d6eb87049441efcab1436b16b8eca",
       "resource": "RerunXR/Narration/Clips/guidance.scale",
+      "generation": {
+        "created_at": "2026-11-15T09:57:45.840300+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "e0a4635f30379c062d7474ac058039563fd59abe25cb6adbb1b9be34f01f02d4",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 57600,
-      "seconds": 2.4,
-      "pcm_sha256": "f940fdd2ef7e8787d7db35a3ffeae9830678ff3495966cc529f4535ab2c4da29",
-      "wav_sha256": "369c23e6d64e0c10afcb0ca39ba989e0297d94c90bf43de80b865fe9516298e0",
-      "rms": 0.09956569589660848
+      "frames": 138000,
+      "seconds": 5.75,
+      "pcm_sha256": "63f87d125b62fe3fe156c10cf864421621fe41bd2a251dd7fb84f318fca712fb",
+      "wav_sha256": "2fb730d0895d78b10e148df991b01c4924a2db7bd5586c3c2a0e68be4978a9ac",
+      "rms": 0.10839574971744258
     },
     {
       "id": "guidance.play",
@@ -320,13 +450,20 @@
       "synthesis_text": "Press play to start.",
       "synthesis_text_sha256": "91c388002a1de41854f90fd0ec9b3e494d404803695771235c056888a0ce153b",
       "resource": "RerunXR/Narration/Clips/guidance.play",
+      "generation": {
+        "created_at": "2026-11-15T09:57:46.276207+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "e24c45f50212179534ffc03b4b3ee325660ebb48bccb43fa6f2a1cb94ef2c2a7",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 46800,
-      "seconds": 1.95,
-      "pcm_sha256": "660e9fb215a0cf3531aca66f6f5c090c2c980ab000675f7d8c6c5f2d9dc800dc",
-      "wav_sha256": "2300ed1de0ab09a1ef42991db4d317c72d3e0dd2239314f20a5e2a70203761f0",
-      "rms": 0.09365911452340978
+      "frames": 44400,
+      "seconds": 1.85,
+      "pcm_sha256": "9151dd556e26aacfa55aa7d34864a6d157797d602079c0d52bbb50da98e69398",
+      "wav_sha256": "7412433e1d05f7ca5ed1a557f8ade9e8e2ee2d38ea1c0a9c127f99e54cecda35",
+      "rms": 0.07987413953406867
     },
     {
       "id": "guidance.camera",
@@ -337,13 +474,20 @@
       "synthesis_text": "This is the recorded camera view.",
       "synthesis_text_sha256": "a85245a3387dc0855a6f4a22b890b65111dc247b681e5e94315a5d1ccacd8b2b",
       "resource": "RerunXR/Narration/Clips/guidance.camera",
+      "generation": {
+        "created_at": "2026-11-15T09:57:46.611396+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "75a755138e01e614811bb80e3d2a90cd2f11ba39bbac21195be7182abda33124",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 55200,
-      "seconds": 2.3,
-      "pcm_sha256": "cd1bf0b4f99724d01c0414613fb7b89792595f925ba29be38e34f5487f080406",
-      "wav_sha256": "d67dd728715973db6a016295c82a621d8383734e3329486c47a0299270e7c6b1",
-      "rms": 0.08871129905947733
+      "frames": 49200,
+      "seconds": 2.05,
+      "pcm_sha256": "e3d99adda8a28286abedbbf80af39b6612b5b16909e5f270a473a8006ee221f6",
+      "wav_sha256": "988ab44741cf0cc4955409f1c0dc1c50655bea6358a1967bd977f362e7212a8c",
+      "rms": 0.12585612354343445
     },
     {
       "id": "guidance.entities",
@@ -354,30 +498,44 @@
       "synthesis_text": "Explore the recording’s different entities.",
       "synthesis_text_sha256": "aa652ad27799bcdc8bdff420f6edfb536c3ddd1f2d0394d963e546c2660bfb74",
       "resource": "RerunXR/Narration/Clips/guidance.entities",
+      "generation": {
+        "created_at": "2026-11-15T09:57:47.253598+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "ac488faf86761332b074556b5ded060e08262cdf2158f80ef13f994bacb1253e",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 90000,
-      "seconds": 3.75,
-      "pcm_sha256": "198318a63ed0cbe12b54a9cc956411b784daa93fa275dc469935beae3b5caab6",
-      "wav_sha256": "0896e43158364a79fcea4e1e3d4f783d252cb823c62af8ef70b02b51b8cac00f",
-      "rms": 0.09779201706260959
+      "frames": 62400,
+      "seconds": 2.6,
+      "pcm_sha256": "9873220a4a1b9034f46a68c5d8ad5dea2996ae1ff72837b02c8f6214d4931d8d",
+      "wav_sha256": "3459c06dff116adb614a3c6db1bfc37c79a304781a456fec64f253b5e86b29b2",
+      "rms": 0.10106599863251295
     },
     {
       "id": "guidance.accumulated-map",
       "language": "en",
-      "text_sha256": "2b86117ab60edeb95bd10a54866f885d53164c56a356efdfeb91922f024c7813",
-      "spoken_text": "Try hiding the accumulated LiDAR map.",
-      "spoken_text_sha256": "2b86117ab60edeb95bd10a54866f885d53164c56a356efdfeb91922f024c7813",
-      "synthesis_text": "Try hiding the accumulated LiDAR map.",
-      "synthesis_text_sha256": "2b86117ab60edeb95bd10a54866f885d53164c56a356efdfeb91922f024c7813",
+      "text_sha256": "d00a39964017858e0efb17e220888a6eef7dfc54890a9b7660512f21a596687a",
+      "spoken_text": "Try enabling the accumulated LiDAR map.",
+      "spoken_text_sha256": "d00a39964017858e0efb17e220888a6eef7dfc54890a9b7660512f21a596687a",
+      "synthesis_text": "Try enabling the accumulated LiDAR map.",
+      "synthesis_text_sha256": "d00a39964017858e0efb17e220888a6eef7dfc54890a9b7660512f21a596687a",
       "resource": "RerunXR/Narration/Clips/guidance.accumulated-map",
+      "generation": {
+        "created_at": "2026-11-15T09:57:47.488602+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "f3f4e1d1ee5b7a9b0a4d15d2d0925a09a7300482d342f1e740beda246eb5d631",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 91200,
-      "seconds": 3.8,
-      "pcm_sha256": "169c878d30ec7d1e0ca44d2c893ab946f605878971aaff466ea33cb17db0527c",
-      "wav_sha256": "0921b8ee0f6c9f3f34ab5901eb0cfcd99121cad5527f389b47a1d01cfc8296c2",
-      "rms": 0.10422711404602433
+      "frames": 75600,
+      "seconds": 3.15,
+      "pcm_sha256": "e944359686873d45a2ce88d508ae1de95cf7c01ec67454eb8a2ffee9222edc7c",
+      "wav_sha256": "808793c65ed30b4db034b366d77eda0fe9458d30ea61b329a980381af79fa020",
+      "rms": 0.09348042166034122
     },
     {
       "id": "guidance.wrist",
@@ -388,13 +546,20 @@
       "synthesis_text": "Open the main menu here.",
       "synthesis_text_sha256": "d7a7174aa7338cbc4c85e1d53f6dbd9e239023995ce6d740c7c9bab5d669d004",
       "resource": "RerunXR/Narration/Clips/guidance.wrist",
+      "generation": {
+        "created_at": "2026-11-15T09:57:48.176695+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "b782d126d2a149f561311a3bf5265ae8190a110cfa059d307c43e9587ddb4de7",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 49200,
-      "seconds": 2.05,
-      "pcm_sha256": "22aaeff599873d7d7ef4cbf45f81b74865e60a6f1c671786ef3662d30dfd3ae8",
-      "wav_sha256": "cbb692b8d7e40af0bfebd6f6c9a43905e657b4eb090a509e95f37d59c7fd7623",
-      "rms": 0.11239502336395713
+      "frames": 52800,
+      "seconds": 2.2,
+      "pcm_sha256": "94606dc29e5181d92d2d5042f05b15f865e431d59bec689ac45012dc6adda121",
+      "wav_sha256": "c4162d2240d56353dd4db30bf5233a675987ed340fb457586b6fbb66f139262e",
+      "rms": 0.11099081652574602
     },
     {
       "id": "guidance.finish",
@@ -405,13 +570,20 @@
       "synthesis_text": "Close the menu and explore freely.",
       "synthesis_text_sha256": "e1f9a4bf1afe2affb45dd189794e3d773bdb9e0cf4e010911645392fda5c427d",
       "resource": "RerunXR/Narration/Clips/guidance.finish",
+      "generation": {
+        "created_at": "2026-11-15T09:57:48.803086+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "7ba2d4cfeabe4c313cefb9d3f0973cd5600e304cebb1568fbf18769a17f32efb",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 74400,
-      "seconds": 3.1,
-      "pcm_sha256": "1762849794e746c9517152d8d7322562cd5695e896df707dbf86d526c8f1ca12",
-      "wav_sha256": "a230abe24956a527c179361406a77b3c16396e17e99eb0f0242290e67509b223",
-      "rms": 0.09784191102748978
+      "frames": 68400,
+      "seconds": 2.85,
+      "pcm_sha256": "3ad5439e7e1d6502eb4a572166b4d86923d1505c7483dbe453c4ca7f66e80a71",
+      "wav_sha256": "e7294d074cb8347dedf2b34813ad19171195aeb2a244308f256fde9d4c8225d4",
+      "rms": 0.11600662154808368
     },
     {
       "id": "tour.assistant",
@@ -422,13 +594,20 @@
       "synthesis_text": "Click on me to ask me anything about the recording.",
       "synthesis_text_sha256": "aac78735c42cf8956f2ed554dd549f78c980b06d9862de29d56aa143d1a10240",
       "resource": "RerunXR/Narration/Clips/tour.assistant",
+      "generation": {
+        "created_at": "2026-11-15T09:57:49.117200+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "8fc5c726c8e7708906becb06f4d13c6783d1178b5446bff1e35eaed502f1dda2",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 87600,
-      "seconds": 3.65,
-      "pcm_sha256": "06bd0c7b8c405300e9d6cd18171381e4859e12ce01524e8db4caa35d681241bc",
-      "wav_sha256": "27460cdba841fb6bdff0a9a20d4bc86c70ed29eae68bb3da04072317b4362afb",
-      "rms": 0.10232222749605471
+      "frames": 92400,
+      "seconds": 3.85,
+      "pcm_sha256": "2a9b12b66d3c3dde6c21e4fef3addf25d6b2ba50c2ff8fefab14abf717b13d3a",
+      "wav_sha256": "7f5d17174068a41ab6f0b6d446401e5e0c6b3d4f08bf17996afa105ee9d3fb00",
+      "rms": 0.09805955918809849
     },
     {
       "id": "interaction.acknowledge",
@@ -439,13 +618,20 @@
       "synthesis_text": "Hmm. Let me see.",
       "synthesis_text_sha256": "3f09151dbba56b2d8e05745e53320d6852f00f546f1461aa2b9e1c78e7198a0e",
       "resource": "RerunXR/Narration/Clips/interaction.acknowledge",
+      "generation": {
+        "created_at": "2026-11-15T09:57:49.517971+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "a1105d7e846f1e6f10cb257c23feba97232244ed8d40216bd1b039a6f6f32cba",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 73200,
-      "seconds": 3.05,
-      "pcm_sha256": "4490d72f15581e51a0fb1fafb6a5f652ed7e52543b3fbefe66e50103266cb3ac",
-      "wav_sha256": "f777181bbd5c8cf093716e2a68bb03967e990902c13acb6cbf251402a886a634",
-      "rms": 0.06445283482500547
+      "frames": 57600,
+      "seconds": 2.4,
+      "pcm_sha256": "72ef025b5152848b991c795c51a209e57e843a69169aeb905249d9034251fc4c",
+      "wav_sha256": "0bc6a1d0926a85e23ad1032a463c9df4573335e8022b5f47a58a63be0171206d",
+      "rms": 0.07363463497894163
     },
     {
       "id": "guidance.robot-playback",
@@ -456,13 +642,20 @@
       "synthesis_text": "Watch the Go2 move through the office while its laser scans and camera images change.",
       "synthesis_text_sha256": "e073cbd7252e1e1660095349d52b14eac5eff98df27a5bbe76423ddf9d0cddca",
       "resource": "RerunXR/Narration/Clips/guidance.robot-playback",
+      "generation": {
+        "created_at": "2026-11-15T09:57:50.298157+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "ac56189b1030cb615050574ffc4fa5e6a521fde01d52a12bc58e79854e4e07bb",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 146400,
-      "seconds": 6.1,
-      "pcm_sha256": "ae77adb33e730f0217947788a95bd503309929831f42a12f6a2ea246152496c9",
-      "wav_sha256": "c52b392c350ab34bbbfc18d99b8aa973daa6691043dad68b74becd233fdf19f3",
-      "rms": 0.1115894258223486
+      "frames": 138000,
+      "seconds": 5.75,
+      "pcm_sha256": "bbe359b2cfd1cbf6f2df307ae27f4f809f511a4bf1e2e0fe866cd4ef4c5d8967",
+      "wav_sha256": "a0d65745158c26258e0d21db8e7bd383e4d21ab1aac09d19193a47e8ac465332",
+      "rms": 0.10554457766036636
     },
     {
       "id": "tour.welcome.zh",
@@ -473,13 +666,20 @@
       "synthesis_text": "要开始快速导览吗？",
       "synthesis_text_sha256": "1c11861e3ece666aa7249f247698e5df1794046a74eca0e7fa0312376ed05781",
       "resource": "RerunXR/Narration/Clips/tour.welcome.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:50.489482+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "9dbbb94890efc4212e5ea6f1092dafa7ab708ef930589e660e6e5df1286d1e9b",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 58800,
-      "seconds": 2.45,
-      "pcm_sha256": "9a4d7b6eb67b86ad6a392b53621cc417db1923f978d63c7f7d4c81ca153361e0",
-      "wav_sha256": "68dce69698eaacbf187eeae374c99cc71c7018076ce2345adb99606f8dcba00d",
-      "rms": 0.11669501474342889
+      "frames": 64800,
+      "seconds": 2.7,
+      "pcm_sha256": "6d7922ffe54e9795d699c6476c1a7cd345b7a9ad98b46eb263fe285b6ebebbb9",
+      "wav_sha256": "e55e004c117e6ad095b563d0a233151c8019ffce3a67929396733ec054453b5d",
+      "rms": 0.11658564050909599
     },
     {
       "id": "tour.introduction.zh",
@@ -490,13 +690,20 @@
       "synthesis_text": "Rerun XR 让物理 AI 数据生动呈现。",
       "synthesis_text_sha256": "903740cb54a9709bea608bfa75c307d1c159d04b527d8438415fce2d108a9d35",
       "resource": "RerunXR/Narration/Clips/tour.introduction.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:51.651180+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "14ed120038657f51384b4c050308b72a7de28f0dff6d07f00ff113dad52b9f10",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 115200,
-      "seconds": 4.8,
-      "pcm_sha256": "4f33d7ad6ce34a22adaaf42ada69b9b1f7eb3d86b2fd538d56311211c3c15bcc",
-      "wav_sha256": "06c91ccd0a1e88d95fbf1691c85543528f424265b56218ee4af95b303178cf73",
-      "rms": 0.1105534807448511
+      "frames": 127200,
+      "seconds": 5.3,
+      "pcm_sha256": "21c766240e9f89adb7d5febc7d0a4c44286ca7ac8ff4e1c1b7fa60544571b177",
+      "wav_sha256": "a281b534c5cba5fe85c98595b580b49321731633c3d466536ff41d5b73210654",
+      "rms": 0.11609973570685185
     },
     {
       "id": "tour.explore.zh",
@@ -507,13 +714,20 @@
       "synthesis_text": "现在您可以自由探索了。",
       "synthesis_text_sha256": "a20bafbc5f72116db9aa51e8a781e1acbc609740f44928f09b114c3e91471f55",
       "resource": "RerunXR/Narration/Clips/tour.explore.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:51.424522+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "fb08360604b0de3d2eef24540d12afb6083ec11e292523439e94a12602cec532",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 75600,
-      "seconds": 3.15,
-      "pcm_sha256": "fc7b86328dcb2978354772887f94a1fa208a25b89005eb33ef3aced99ddf178c",
-      "wav_sha256": "dddd8a6306359f43b5a7ffd7c3e28e8c91d6295a72563443f86fc2e892760a97",
-      "rms": 0.09112938557804229
+      "frames": 78000,
+      "seconds": 3.25,
+      "pcm_sha256": "3d0760933c0d5535898053da6d6569e053c5b9b4bd9b2edbb0d1914ebd35fd27",
+      "wav_sha256": "74c11d1018b8ed05154a2b9a218e6ba54c89348fa3710249cc6505c0d6d04801",
+      "rms": 0.10948878414927042
     },
     {
       "id": "example.go2-moving.title.zh",
@@ -524,13 +738,20 @@
       "synthesis_text": "这是一台宇树 Go2 机器人。",
       "synthesis_text_sha256": "fdaaa3c5e05d65ba2b5c021d2c25517e9515231d709382b7c378169d0b6da2c6",
       "resource": "RerunXR/Narration/Clips/example.go2-moving.title.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:52.868816+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "54f84681d240fe7e08f4d69bc470d2183b3d33345492b84ec21b8c626bf7cfc6",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 87600,
-      "seconds": 3.65,
-      "pcm_sha256": "5ab609664012b0a96a4e4e9586bd77b4bd624fab37af8c1bf8b268d70e9b40d8",
-      "wav_sha256": "c77fc78dce1d3803cc09099d94789eb3584eeb553ed4fb4ef6c54ee3001070c5",
-      "rms": 0.10027142874331048
+      "frames": 133200,
+      "seconds": 5.55,
+      "pcm_sha256": "a4d45b189c2aaaed4bd1dd2547b17de0e2096b6bf68734df8fc95a1bf2494dc5",
+      "wav_sha256": "1167897d8ed89c035f26402d1e8234d9d3fe709307d35bb1b738d3bb8f904283",
+      "rms": 0.10671533464357381
     },
     {
       "id": "example.go2-moving.transition.zh",
@@ -541,13 +762,20 @@
       "synthesis_text": "结合机器人的相机视图，沿着按高度着色的激光地图，跟随它穿行办公室。",
       "synthesis_text_sha256": "069166c07ff963466287218270ebd1f502040119137ad417e95980362e648f15",
       "resource": "RerunXR/Narration/Clips/example.go2-moving.transition.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:53.204418+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "c08e3fc459e29c2b34a743184d553d7bcb91a689808ec1251880a2c80ab592f5",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 193200,
-      "seconds": 8.05,
-      "pcm_sha256": "3af3db801c5e55154a1e9c3f3da0375780cbbe9f72ea332b91b999f233b3c1e9",
-      "wav_sha256": "326f901060c428c2250d46e628db358518af13597d14624b2a14ec5f103515ef",
-      "rms": 0.12435971699686653
+      "frames": 194400,
+      "seconds": 8.1,
+      "pcm_sha256": "ce5eaa18bca5dcf9faba2baba08162ff9e9c3aaace76893c09b2f01114878fb0",
+      "wav_sha256": "d97b7c08905d35b2961336953466ec0d608b09e948b275a5e9025d4862be116f",
+      "rms": 0.10609385640281538
     },
     {
       "id": "example.local.title.zh",
@@ -558,13 +786,20 @@
       "synthesis_text": "探索您的录制。",
       "synthesis_text_sha256": "516ced8478d6d2966e05aed3258bd27842f09337e9acaada3b7214f08583c572",
       "resource": "RerunXR/Narration/Clips/example.local.title.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:53.927738+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "cec97a0871bb5da2b1366b1ca11704532e676d2ba25fba44f6c3483f82dfbbbe",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 55200,
-      "seconds": 2.3,
-      "pcm_sha256": "b26a5b96283d02d37456dbe67c04d9a44c9f606649286073ee04c46823e43048",
-      "wav_sha256": "d4f5750d66a882d44f51f9482fe651c9646657744e32370a98ed893602fe04b3",
-      "rms": 0.1340726387081593
+      "frames": 60000,
+      "seconds": 2.5,
+      "pcm_sha256": "93775be63babe8808f3eb0fb1313f11d8cdc991ea39964279d39b93e9716b1f1",
+      "wav_sha256": "9f5dd58bc9f574bad38077b06df947f31969cbc29aa8ea57625b4b90df05ce39",
+      "rms": 0.11103135309504293
     },
     {
       "id": "example.local.transition.zh",
@@ -575,13 +810,20 @@
       "synthesis_text": "让我们一起探索录制内容…",
       "synthesis_text_sha256": "10f63d886df5e40fdf0be9dda371270f04bdcdee51a7055d71184fe21c84eece",
       "resource": "RerunXR/Narration/Clips/example.local.transition.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:54.569224+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "649daca80f78d8eb04209d303102dd8b1cc8879ec5c7f4c0f6eaa802deb85b1f",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 91200,
-      "seconds": 3.8,
-      "pcm_sha256": "32cdf0a9195fc729ea39a32a5dd42e7ead00b482b31b6bc56d384a8a626f5cff",
-      "wav_sha256": "93249284b54519e1ae5543511c136339ea378125d02a77bf6e3ad0a63addf750",
-      "rms": 0.09585686693096779
+      "frames": 86400,
+      "seconds": 3.6,
+      "pcm_sha256": "8e203cef93221c497af87a46df25da85cbea34a0499957a1ae239fa1f52773ee",
+      "wav_sha256": "6b163402b48109586b41d32226049fc93f1efefecad0193f11861df4ba2af5c8",
+      "rms": 0.09323022400899535
     },
     {
       "id": "label.lidar.zh",
@@ -592,13 +834,20 @@
       "synthesis_text": "激光雷达",
       "synthesis_text_sha256": "2054efadd89124c0742ad2b8f7b25480b3fa90cb99a2bf8b8fb963b5f4866f4e",
       "resource": "RerunXR/Narration/Clips/label.lidar.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:54.604211+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "c59dbf365586d4c6f0c11b185fb13630e1210f86ea0783ce91e30d33e2613cdf",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 36000,
-      "seconds": 1.5,
-      "pcm_sha256": "b44cfbd5e523409a39cfce8936eb88929ebb7925a9b2415816a2ef5bd4c96658",
-      "wav_sha256": "afa2361319e6a7a4e587cf4fcaca5d2dafd731cf9a6e4616a37769ea33b050d8",
-      "rms": 0.11554186615782117
+      "frames": 42000,
+      "seconds": 1.75,
+      "pcm_sha256": "5ccfabaa53211316169ee53ec4483ab2fe8d6e64327d2399feeda2006dbc0d3c",
+      "wav_sha256": "60e11c50847bcb7477c366eb78a71e5a007579e8165ecf8e81f5c667a6741a78",
+      "rms": 0.11664284776423361
     },
     {
       "id": "label.camera.zh",
@@ -609,13 +858,20 @@
       "synthesis_text": "摄像头",
       "synthesis_text_sha256": "fac308fbabb82692a5b19347d74bc25c6a8f49fec6d5e53e25d3504597332ca1",
       "resource": "RerunXR/Narration/Clips/label.camera.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:55.260244+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "71a798b8068ec0974a3ab8e6bbf24ba741293dc7c9206a41ff0f315769a75bff",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 33600,
-      "seconds": 1.4,
-      "pcm_sha256": "9ac3f1ab9d5210134b2a33e106c9e9d04d9e52a8e7e70f9c203b5c07c99f26f9",
-      "wav_sha256": "35939e8b35b3e9a16f2d3e3cb86385c123b2b966079949ea3abd235ffc46704e",
-      "rms": 0.09067133168970312
+      "frames": 38400,
+      "seconds": 1.6,
+      "pcm_sha256": "e7179df83d5e188a408be787710ba096850517a5617f638135f83e3e9a3720a6",
+      "wav_sha256": "39d3cb6671053490de96b30ef540ab3ede2704b40e4f33004ee0738a0d07664b",
+      "rms": 0.07070838701531261
     },
     {
       "id": "label.scanner-bore.zh",
@@ -626,13 +882,20 @@
       "synthesis_text": "扫描孔",
       "synthesis_text_sha256": "bca273658ab362b5142b36a2c32b411a308429b4dc6c7ad89c15944be5571be9",
       "resource": "RerunXR/Narration/Clips/label.scanner-bore.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:55.488868+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "293c0b13afa3025e3f0d23db211ebb83f4fd35f63a01290bf42f1e89675d4aa1",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 36000,
-      "seconds": 1.5,
-      "pcm_sha256": "4c9e81b333f0817f95b19fdb34ac23e642358a26e73c2a74aea0c1833195b86d",
-      "wav_sha256": "6dcee2631b389b4349b5326efd0a8e64c8bf4d6754ce0fb490850a775a3ce273",
-      "rms": 0.08979578524818035
+      "frames": 32400,
+      "seconds": 1.35,
+      "pcm_sha256": "4815b8950fd2f15501b748c7b3c485b2cda2f2a6bb45c3451c3cc05f5c536bf7",
+      "wav_sha256": "c44cb730503884b1189e9a9e0f8f4799856d0195b13106e97626922fad9af3aa",
+      "rms": 0.09743783319337575
     },
     {
       "id": "label.patient-table.zh",
@@ -643,13 +906,20 @@
       "synthesis_text": "检查床",
       "synthesis_text_sha256": "8f9ae3a546ca744d4dfc83c8c59bf6188268c000d53abadd77c09ce03f0a6be0",
       "resource": "RerunXR/Narration/Clips/label.patient-table.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:55.910640+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "c954bd2bab6f274bcc81881ada3e29b3c180231955209eea2bde51d314c8950e",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 44400,
-      "seconds": 1.85,
-      "pcm_sha256": "1531139b1e35e600f581218be3d023deaa2892a624a9429d7a39e2c8fb57be0f",
-      "wav_sha256": "329e2fcf9ed34e7ed5c1c45323e7e205a472a036a935fcd95efe79c852df141d",
-      "rms": 0.07510209332053465
+      "frames": 40800,
+      "seconds": 1.7,
+      "pcm_sha256": "3535d71985137677f4e974b6b726025c15d6e498445f867f6d13ca730cf208b2",
+      "wav_sha256": "042175f7473aad9585571ed9dbd8404c03fb45305c0421a7c849bb553d4d8ac1",
+      "rms": 0.06850763424459744
     },
     {
       "id": "label.go2-subject.zh",
@@ -660,13 +930,20 @@
       "synthesis_text": "宇树 Go2 机器人",
       "synthesis_text_sha256": "692d3b86263c8f0ae98fab6bc22642a1516106bc65f6eefc43a8aa7260eb2d1a",
       "resource": "RerunXR/Narration/Clips/label.go2-subject.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:56.447646+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "79b66d7de0e50297df135ca43ded1946382e1d8f4946d6819792cc4e38b3aa2c",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 69600,
-      "seconds": 2.9,
-      "pcm_sha256": "ce2704eb627e2ac5ab3d8b7463cdefb943df25840e0186b4ba9c6b49a733f4c0",
-      "wav_sha256": "deaf45d7ac94f5e034a8b3b49345534cc766ee46c8fec3e4c18dbb7acbdf8e8f",
-      "rms": 0.13917469803981697
+      "frames": 102000,
+      "seconds": 4.25,
+      "pcm_sha256": "bbe5dd6fb8576739002524ae89c00a21049e59763fb41a4502ffc344089a338d",
+      "wav_sha256": "107751449e060a41c07168d0cc2b3843ec88c77eee663d01bda8c948eefb4f78",
+      "rms": 0.11945092097556241
     },
     {
       "id": "guidance.welcome.zh",
@@ -677,13 +954,20 @@
       "synthesis_text": "开始快速导览",
       "synthesis_text_sha256": "0580500c4187c8e71d155d0457717dcde4e27df4c49da49f6dc4bf73e798e398",
       "resource": "RerunXR/Narration/Clips/guidance.welcome.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:57.262049+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "12493615dfb97c677513b52f64bd06d03c088b10647fac3c084e6d2fdf24ef45",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 49200,
-      "seconds": 2.05,
-      "pcm_sha256": "d7071af343c2226d61f147e5bb1018d7cd454acd6468f37dea3d0c49849d79f6",
-      "wav_sha256": "5ddb8aaf24172da214d4b1d1d65da05d8c898c64531c1683e7ed2cb8b3e70788",
-      "rms": 0.09445993071489217
+      "frames": 44400,
+      "seconds": 1.85,
+      "pcm_sha256": "3dc59c8df0e80651ee13f57f6d392e76ead7c5c2a777ff35e71778b725e46ea1",
+      "wav_sha256": "7bfab7efb90fecd8e56db56dd00a9625626d47cb952d386c838aecbed38063b0",
+      "rms": 0.10727711333256376
     },
     {
       "id": "guidance.library.zh",
@@ -694,13 +978,20 @@
       "synthesis_text": "打开您的第一个录制回放。",
       "synthesis_text_sha256": "6066a9769d4fcb2637b96e4e7e9905e264d7af40bccf656e351a013ed204d4c3",
       "resource": "RerunXR/Narration/Clips/guidance.library.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:57.329069+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "c78c4ec2b6498bb48e7fdd66a15d250f1a057601b8bd2e2e9082926e24773819",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 74400,
-      "seconds": 3.1,
-      "pcm_sha256": "b0614f1246ab94c4ec7539b399d9c19ee1d5529564ebbd442c1c97fe098a69f2",
-      "wav_sha256": "8e8da9cf85f1e14b57af7402c875d3a5fc037da08780ca45f009fa5f2cd7c3fd",
-      "rms": 0.13634732108232733
+      "frames": 75600,
+      "seconds": 3.15,
+      "pcm_sha256": "358416a412fc82319fc4fa03b69a9539e9cc872b822c70a4847c26c0ce249051",
+      "wav_sha256": "e99bdb0bd1e9bddbf00510e5c384d863690b6f3874a6c88b655059f1f3b2f6b0",
+      "rms": 0.14250497841507792
     },
     {
       "id": "guidance.go2.zh",
@@ -711,13 +1002,20 @@
       "synthesis_text": "打开宇树 Go2 的录制。",
       "synthesis_text_sha256": "7e243d378b292f519584eb76a82032dadbc33a9844e46b46ee2b29e8000ee088",
       "resource": "RerunXR/Narration/Clips/guidance.go2.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:58.234959+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "a88ebd3eda7c0f998ad44a2f71e235b520d4866282cfa9d95b51a77feb7cb734",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 80400,
-      "seconds": 3.35,
-      "pcm_sha256": "3d3368a06f72452e0de468ff3d3a80258641696d13ef937503c3bd199fbc180f",
-      "wav_sha256": "5e2c58ffba154a598636140a66c1823cee8a4f4ada5c6a291cc7289af035a7be",
-      "rms": 0.12189499488558866
+      "frames": 79200,
+      "seconds": 3.3,
+      "pcm_sha256": "8ed12122d2623b3e7c953b07d5a170d794206fb6c406c1041c2dc8c590fba362",
+      "wav_sha256": "36e165ecfbe7b42813dc955ba1732cd18d13cefcc17fcb01185e10b1c9e300b7",
+      "rms": 0.11564260135431188
     },
     {
       "id": "guidance.move.zh",
@@ -728,30 +1026,44 @@
       "synthesis_text": "这就是我们要探索的三维数据。请抓住它。",
       "synthesis_text_sha256": "62ea3d2b5d1dcfcf42d818e16082afe935fc96b49c4aafd70b7638335c467a48",
       "resource": "RerunXR/Narration/Clips/guidance.move.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:58.448039+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "67f143f66297c28dc468b92c9dc63581f84edb2a58ba3c76742f3108e0c27f71",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 118800,
-      "seconds": 4.95,
-      "pcm_sha256": "69f1867f6da1a3b4af75f469b5f274beedec9e0719c0fdf468fa86f2c088f075",
-      "wav_sha256": "cebae6a0524beffa7a4616d2d483bbcca58718ab58586e2c02fa86e7db7e845c",
-      "rms": 0.07471380447538922
+      "frames": 154800,
+      "seconds": 6.45,
+      "pcm_sha256": "e9a01917675248437e69cf89356dddcb992df50275a92d1bfb5323c3eefaf5ba",
+      "wav_sha256": "d80b0dbac37b8d7d9ecf976a4bd0d2b3000ee3c59a0efd06e0822919753b5daa",
+      "rms": 0.09387504377403702
     },
     {
       "id": "guidance.scale.zh",
       "language": "zh",
-      "text_sha256": "d8f9296b8efb26fd80fd1f4fb95896e5c652cfab08f0f7b9d0330fdc808e6576",
-      "spoken_text": "试着缩放三维数据。",
-      "spoken_text_sha256": "d8f9296b8efb26fd80fd1f4fb95896e5c652cfab08f0f7b9d0330fdc808e6576",
-      "synthesis_text": "试着缩放三维数据。",
-      "synthesis_text_sha256": "d8f9296b8efb26fd80fd1f4fb95896e5c652cfab08f0f7b9d0330fdc808e6576",
+      "text_sha256": "82aaa259e9d749e2a928f626372e4c063419f8f2f169f05284b3cfd5c1997000",
+      "spoken_text": "双手捏合，然后张开或靠拢双手，缩放三维数据。",
+      "spoken_text_sha256": "82aaa259e9d749e2a928f626372e4c063419f8f2f169f05284b3cfd5c1997000",
+      "synthesis_text": "双手捏合，然后张开或靠拢双手，缩放三维数据。",
+      "synthesis_text_sha256": "82aaa259e9d749e2a928f626372e4c063419f8f2f169f05284b3cfd5c1997000",
       "resource": "RerunXR/Narration/Clips/guidance.scale.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:59.799564+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "da07c2f9d2871e56705b7ae511512dbbd829acf5d1c3d742df63ce2a41cbe532",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 68400,
-      "seconds": 2.85,
-      "pcm_sha256": "6f843937e4568e7f1cd1b968d1380db0b6c9c5d7108fc916b293741b739d60c1",
-      "wav_sha256": "f5567d70bb05f4f735d11340cae9bc62b358f299fa42f1350277a11c94fae9da",
-      "rms": 0.11138915809191906
+      "frames": 158400,
+      "seconds": 6.6,
+      "pcm_sha256": "68ee53d2441a0a5cd2d5d97de0034474c3d54259edc1c44b674d9d47df70a206",
+      "wav_sha256": "de302c603ac95695cc7f78c76ad3d47b557d5edf5126ed649b17d6156c87e166",
+      "rms": 0.09603708304421331
     },
     {
       "id": "guidance.play.zh",
@@ -762,13 +1074,20 @@
       "synthesis_text": "按下播放按钮开始。",
       "synthesis_text_sha256": "0402a5149e110031bf5e00ad2f0e63d15d9328ae581692d5f173109753195c4d",
       "resource": "RerunXR/Narration/Clips/guidance.play.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:57:59.510190+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "eea5656fa6204a98a3be9f331478a0e72cbdd8a5a71fd24dd6f761a5cc00b2c9",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 110400,
-      "seconds": 4.6,
-      "pcm_sha256": "b5436dfffb3be5f499720e9a7e42e32a4b95b388d371b7c97bf838c5eac90a94",
-      "wav_sha256": "570bef1faa4905e282852045e8be33075e09d04dabe8c39276aa59e26d2ee5cf",
-      "rms": 0.10459389581007213
+      "frames": 64800,
+      "seconds": 2.7,
+      "pcm_sha256": "0e377deedc70ed9e0e78cbfa0ce9943517cecf1f1af58620564d74a8bf12fbfe",
+      "wav_sha256": "36df1f4dc54485e9e12c11844c52095593acd91d690d787a012e43223605c410",
+      "rms": 0.11368843252890297
     },
     {
       "id": "guidance.camera.zh",
@@ -779,13 +1098,20 @@
       "synthesis_text": "这是录制的摄像头画面。",
       "synthesis_text_sha256": "c2376ad4aebfc1c79ac4534732fa9a4217b528faefcb776a5802f3b3b19be7df",
       "resource": "RerunXR/Narration/Clips/guidance.camera.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:00.542674+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "9ab499ca8d20223456504cf0d3bdbe5302541e21ba2c9270f0c86292e939b083",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 75600,
-      "seconds": 3.15,
-      "pcm_sha256": "c14f177fb77b6bbfb149a0b6ce9ce93169fc1a7955d8221ce635cda04a465060",
-      "wav_sha256": "a6b0f7a2acbb1474c7d0069cd138643276666170310240acceeef905913c3b6f",
-      "rms": 0.11318809602755635
+      "frames": 82800,
+      "seconds": 3.45,
+      "pcm_sha256": "4193baff36a3eb41103d611d5a609331d67c5cd736b5e0adc61d2d1e66f5e09a",
+      "wav_sha256": "ed84d51338caac268355a73370070bf6ea019e63c9e1aab5374d24f3b167dd8f",
+      "rms": 0.11193887297367328
     },
     {
       "id": "guidance.entities.zh",
@@ -796,30 +1122,44 @@
       "synthesis_text": "探索录制中的不同实体。",
       "synthesis_text_sha256": "3b7add159def9ddce98a660dbeb7f9c257bc71678b102b3a24807fa623905a35",
       "resource": "RerunXR/Narration/Clips/guidance.entities.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:00.832040+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "a8b2e30cc8ca1ddcaff27e8db3b731608d6e9f253965be66971390e266544d38",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 81600,
-      "seconds": 3.4,
-      "pcm_sha256": "e52f146a923c3df07267cedaf146d34b9bdc2b7db80bf618cc1f587d69fe56ed",
-      "wav_sha256": "f50aaa1fc4f5dfd8e429d985787ed93b0551e7d712f61d7d53d9aee7539723e6",
-      "rms": 0.11099938032029741
+      "frames": 86400,
+      "seconds": 3.6,
+      "pcm_sha256": "4d5866c95986588237b2fd543c61edb2536caf054bd7951d59e9cff962d32a30",
+      "wav_sha256": "965c8a1ac4c2ff8b67b547c7836e084595df383bbfdcf462796c2543aa52227e",
+      "rms": 0.09295235531232408
     },
     {
       "id": "guidance.accumulated-map.zh",
       "language": "zh",
-      "text_sha256": "b9d3140d1a448bd236becffc69b5d4dda472d73251a50843bc4b679887524709",
-      "spoken_text": "试着隐藏累计激光雷达地图。",
-      "spoken_text_sha256": "b9d3140d1a448bd236becffc69b5d4dda472d73251a50843bc4b679887524709",
-      "synthesis_text": "试着隐藏累计激光雷达地图。",
-      "synthesis_text_sha256": "b9d3140d1a448bd236becffc69b5d4dda472d73251a50843bc4b679887524709",
+      "text_sha256": "03b7519eacfee10cef021ec95a9325a0bf02d34f165436bb88642cc1ad0d3683",
+      "spoken_text": "试着显示累计激光雷达地图。",
+      "spoken_text_sha256": "03b7519eacfee10cef021ec95a9325a0bf02d34f165436bb88642cc1ad0d3683",
+      "synthesis_text": "试着显示累计激光雷达地图。",
+      "synthesis_text_sha256": "03b7519eacfee10cef021ec95a9325a0bf02d34f165436bb88642cc1ad0d3683",
       "resource": "RerunXR/Narration/Clips/guidance.accumulated-map.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:01.454165+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "95f8760919b459aaa2ea2f80b3e793b42876bb2387232d54b722a4f8aa33132b",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 96000,
-      "seconds": 4.0,
-      "pcm_sha256": "b0fdd1b0a3d5f243e3e8332eb4f68b0d85fd64101132ee25d9f8edb3e2ae06df",
-      "wav_sha256": "e7197bf32a926331a8b428670605d5dc819c38b0807ce6a1af120344c20e1fe5",
-      "rms": 0.09628808518268636
+      "frames": 82800,
+      "seconds": 3.45,
+      "pcm_sha256": "35d07e0fe7bcce63f1e0f5ad7431d3795ff47cf76f8fd20dbf67879d8699151c",
+      "wav_sha256": "f4e1530b13bad5809b90cf60689491aa5e9fc94bd91f0cb57942158378ff6840",
+      "rms": 0.11490476422597352
     },
     {
       "id": "guidance.wrist.zh",
@@ -830,13 +1170,20 @@
       "synthesis_text": "在这里打开主菜单。",
       "synthesis_text_sha256": "6b10d1561b4fa627d79886e2b21ead82f20580c11ebb94e2cdc3c090b31a892f",
       "resource": "RerunXR/Narration/Clips/guidance.wrist.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:02.134510+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "512230f8eecf4e204d6c0ee2754613512b920dbad4328d5b0d606cb308f4f291",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 72000,
-      "seconds": 3.0,
-      "pcm_sha256": "66b0572c0faedf2158e253d66ed75185f4cfd82864e487aa11af8a51ab49aa9f",
-      "wav_sha256": "0277ae75134b7d88fcb642baa5ad70a65040b2777526417854c0121d48316649",
-      "rms": 0.08838941863817795
+      "frames": 88800,
+      "seconds": 3.7,
+      "pcm_sha256": "796a331317965e9baf70dff65b283e15acf308f659c891112c1ce8a5ce32f63e",
+      "wav_sha256": "1ada44e1486a48871ed091fc807886d18286b06fded33fb2a6adb3d57ce5633b",
+      "rms": 0.08479076691322616
     },
     {
       "id": "guidance.finish.zh",
@@ -847,13 +1194,20 @@
       "synthesis_text": "关闭菜单，自由探索。",
       "synthesis_text_sha256": "368509c9fe8d91a7bb3603d8ffb1b6a83ddca99107a6167e3bede5c58046e7db",
       "resource": "RerunXR/Narration/Clips/guidance.finish.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:02.669378+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "f3ccb87c69808c021da164cef87db6a009d423aa14b6f33db2d1c56740516995",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 62400,
-      "seconds": 2.6,
-      "pcm_sha256": "b823393808449f35c22eb1682a6fd86351c466cc3e66ec21108137c10d17ccdb",
-      "wav_sha256": "000f4ba7500819ae910976cdab7b77a5454b24832ab5d73c6871c8808960e15f",
-      "rms": 0.10586677445501733
+      "frames": 72000,
+      "seconds": 3.0,
+      "pcm_sha256": "6f96d2a58e87dbaf0294d2fde6c44de0f85369d73cffad351b7637d07c5e219a",
+      "wav_sha256": "e4424e88ec1743db138db75e32a6ae9b56854450e306faa9a584515d34047014",
+      "rms": 0.10903531005774449
     },
     {
       "id": "tour.assistant.zh",
@@ -864,13 +1218,20 @@
       "synthesis_text": "点击我，就可以询问有关录制的任何问题。",
       "synthesis_text_sha256": "f30b7e369015de4e668c08f58eb005e48203b18879784a84bd1299012831ffa5",
       "resource": "RerunXR/Narration/Clips/tour.assistant.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:03.229806+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "fca3e30d8cb3d755f6136ddbacd00926bd4aa3865820b862967449e64cb81917",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 111600,
-      "seconds": 4.65,
-      "pcm_sha256": "ff9ddd85ad505e64f3ebddb96cc8bf5cf9690a65baecc5525d5b8d3ff48c4ccd",
-      "wav_sha256": "d30ca1299a1c6e3a2075867ea7fe8a41aaa5b72ace91c42de0a5cf79a6a21dfd",
-      "rms": 0.12555217461761345
+      "frames": 121200,
+      "seconds": 5.05,
+      "pcm_sha256": "57e2d34f40e4a37f4a637eecc38f2b0933d8efa7e3e35d3420f68dfbbd73caf7",
+      "wav_sha256": "9bd6c9792b1167a8b7cec99dcb76c60fd2f7b4a11a4df783ea85c4b37bb455fc",
+      "rms": 0.11575308845743912
     },
     {
       "id": "interaction.acknowledge.zh",
@@ -881,13 +1242,20 @@
       "synthesis_text": "嗯，让我看看。",
       "synthesis_text_sha256": "41d2ded97169dc6c6777d7c5a735d96f8fd629ca2ec7bbed0227d863d848e45c",
       "resource": "RerunXR/Narration/Clips/interaction.acknowledge.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:03.650412+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "eb144d02f09bd1137596658bfa3d8f3c5ee22fc1da86bc8fa151918e11d0633d",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 62400,
-      "seconds": 2.6,
-      "pcm_sha256": "80b63e4695d674599f9f665e7c721ad6838e3391613f92f3c887c5c90b95ea60",
-      "wav_sha256": "9997a981f983dafdb1d6427c5940cec9e1bbed4c86ab4403db74f45fa54e7a9e",
-      "rms": 0.06332384132262807
+      "frames": 72000,
+      "seconds": 3.0,
+      "pcm_sha256": "2376bad7ba4f84394cca619430eda2762b3f850ee305e0d878da6e88583f525e",
+      "wav_sha256": "10a57c765dd13e13ba3fac66ea410c77469053f1b3f48c1488ed72c7f67c0b2a",
+      "rms": 0.10602808709633753
     },
     {
       "id": "guidance.robot-playback.zh",
@@ -898,13 +1266,20 @@
       "synthesis_text": "观察 Go2 在办公室中移动，同时查看不断变化的激光扫描和相机图像。",
       "synthesis_text_sha256": "67d5c26525789c72aaf0e21047c332c7d3f85536985b1e9e05923e05c6463995",
       "resource": "RerunXR/Narration/Clips/guidance.robot-playback.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:04.826784+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "94986de40cf395913e31cf837af4ea61263546c60db90a543057716a2e1aa976",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 213600,
-      "seconds": 8.9,
-      "pcm_sha256": "43b7e3a68cfe1fe896a32b093c6aa0ecac089bc75cbf879fd59962a07a9b3f3e",
-      "wav_sha256": "f423113db08d989bee7b196f79f0f6f6f8b5b85e21aac53c08ed5b7edf642c28",
-      "rms": 0.11792768518632347
+      "frames": 210000,
+      "seconds": 8.75,
+      "pcm_sha256": "3e59f8b590ad2d2ef64e2234316dfefc91b2774e60ecf138560373838ecd6565",
+      "wav_sha256": "265fb155684736924c0e35783f7b3b0b1cab584e2441801484803eb938d4e201",
+      "rms": 0.11145120236500841
     },
     {
       "id": "example.ur5-hanoi.title",
@@ -915,13 +1290,20 @@
       "synthesis_text": "This robot manipulates coloured rings using depth cameras.",
       "synthesis_text_sha256": "f187089c82ffef83e795b567aa7b174ce92b944be0b290d441be9bbb908a935c",
       "resource": "RerunXR/Narration/Clips/example.ur5-hanoi.title",
+      "generation": {
+        "created_at": "2026-11-15T09:58:04.663565+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "8075a83c2e2a87de81f74b3c08a464c230dbb1454f546236546775d0cb683ece",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 90000,
-      "seconds": 3.75,
-      "pcm_sha256": "f8b441e8892a5d2edb9dc2010f50b8c0c13ec7d45a643c57a8a25294bcb8d7dd",
-      "wav_sha256": "bc036ab2a90cd8b73c1e1f18b0394ca6550a4deb1d4f5ca6f404211ee52d75fe",
-      "rms": 0.10038956377824604
+      "frames": 87600,
+      "seconds": 3.65,
+      "pcm_sha256": "bfd6156842e6af07f8ab6c0a3afd1b60c02bcfcfa42c350f4411130e6fe94ee5",
+      "wav_sha256": "377b16a9dde9263e1784dc9b8316b3088ec7a57086a31f49480c69c5608412b5",
+      "rms": 0.10633670666983569
     },
     {
       "id": "example.ur5-hanoi.title.zh",
@@ -932,13 +1314,20 @@
       "synthesis_text": "这个机器人利用深度相机操作彩色圆环。",
       "synthesis_text_sha256": "5644e85532da536fc51cba86ddab41bfda4bc7b06837897ed13e5437812bac62",
       "resource": "RerunXR/Narration/Clips/example.ur5-hanoi.title.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:05.993927+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "69d48debf1ffa2a918add4766c8ba14cede60b8b5a9d9471753bf50058d75719",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 124800,
-      "seconds": 5.2,
-      "pcm_sha256": "a9cf35208c1b07f9ee024771695e11e345b790ee05fbb03796a4fd09fb44271c",
-      "wav_sha256": "7a4c093e950696c3bb399e2679e7fd94fad55bc6cc8acc8bd5b453448fcbc8a9",
-      "rms": 0.11652390961230429
+      "frames": 157200,
+      "seconds": 6.55,
+      "pcm_sha256": "4a85f52c24494f0323e45765c0ce01a49f1ad246cbcdf5c87e015cc1c3bb8ae4",
+      "wav_sha256": "aec15e7e4692003e827481dce48c46ceefd9b03cd6846a0b249fb87e24b55578",
+      "rms": 0.12445180993956527
     },
     {
       "id": "example.ur5-hanoi.transition",
@@ -949,13 +1338,20 @@
       "synthesis_text": "Explore the measured 3D workbench alongside the side and wrist camera views.",
       "synthesis_text_sha256": "255c9d6e40326fd5f665804cb972850c94121dfc1a3b8ff5febfaeb69e6cae9e",
       "resource": "RerunXR/Narration/Clips/example.ur5-hanoi.transition",
+      "generation": {
+        "created_at": "2026-11-15T09:58:06.032520+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "58c4a734961d4f7fee1df2b60a162529ba5625056bd698aeef489053f4a94f8f",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 127200,
-      "seconds": 5.3,
-      "pcm_sha256": "013b282f0b4bde040fb987fe223d4713024c093953f0cbdddfb8aaf7a0ab51dd",
-      "wav_sha256": "f7e61572edec2f7e48790a9811b46f8260ef67ed263c63f595447a4998b465ad",
-      "rms": 0.08570033312214201
+      "frames": 133200,
+      "seconds": 5.55,
+      "pcm_sha256": "72403771108eed696eff405ef6c0a465420d7bbda6706a3c00375b7d1463fcff",
+      "wav_sha256": "8bc432e7a24d3b738073e429201cb982868383049129083f70f12239bf0c57de",
+      "rms": 0.09604383096145705
     },
     {
       "id": "example.ur5-hanoi.transition.zh",
@@ -966,13 +1362,20 @@
       "synthesis_text": "结合侧面和腕部相机视图，探索通过测量得到的三维工作台。",
       "synthesis_text_sha256": "dd595e71538773f2cb0e2500d825fa771daddba1292ef85ba6b0f3e249caa63e",
       "resource": "RerunXR/Narration/Clips/example.ur5-hanoi.transition.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:07.333922+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "767c5d70532fbd0b71d0d42931120aa3ed629e0072bb0da3ae1410f345f3d9bd",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 184800,
-      "seconds": 7.7,
-      "pcm_sha256": "77c19eb418f044f717be5ac7f06f791c31d1f56c3685c4a5950dba1efdd81995",
-      "wav_sha256": "6fcf79d0e1b601dc6c8ef83702ca2a560893f32c2c18959ba797c327732efb38",
-      "rms": 0.11550791186961662
+      "frames": 166800,
+      "seconds": 6.95,
+      "pcm_sha256": "a18683b49378b22aab090269423695dc7e268456d057dc589dac641e5f39a74f",
+      "wav_sha256": "4a8494ef01c4e928f412dd2e3180fc2b85735a051a203b6b8023b806a5714196",
+      "rms": 0.09907520618977181
     },
     {
       "id": "example.nuscenes.title",
@@ -983,13 +1386,20 @@
       "synthesis_text": "This vehicle records a street with LiDAR, radar and six cameras.",
       "synthesis_text_sha256": "64496cf8bffff6659a8f3917579538fce1d91d032b0c73883ace9797b5980eaf",
       "resource": "RerunXR/Narration/Clips/example.nuscenes.title",
+      "generation": {
+        "created_at": "2026-11-15T09:58:07.149058+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "df5ec84aee84a2513db038c836d884a69ea96f7733c62ad00c2d4c4c43e6a597",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
       "frames": 117600,
       "seconds": 4.9,
-      "pcm_sha256": "4756e244d9f658e31c74c57f77330657c5fd8f2c966b26122ef0287c662eae08",
-      "wav_sha256": "7dc043f7aace56c6c1b083036a5168c5a56244aa3c7c410579ac1407f1887271",
-      "rms": 0.12942886315457997
+      "pcm_sha256": "a0a90053617bff750a957cf7baf49244445a8bf996253c56ba009e35dd8663b7",
+      "wav_sha256": "71ea224242584d81b81d424a33af5ac0e7c54a38ad560129063a9aac1bcc106b",
+      "rms": 0.120387118864217
     },
     {
       "id": "example.nuscenes.title.zh",
@@ -1000,13 +1410,20 @@
       "synthesis_text": "这辆车通过激光雷达、雷达和六台相机记录街道。",
       "synthesis_text_sha256": "7bee4143ef199393697ba11c4e606fc056eb6eb666f797d187ccdc331f123252",
       "resource": "RerunXR/Narration/Clips/example.nuscenes.title.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:08.860132+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "108fdd5abf270faf27bb69cda00431e0cddb1ad5ecc0bb3015761cf8b613c380",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 151200,
-      "seconds": 6.3,
-      "pcm_sha256": "efa7c37df5f69c0ba9152555f04f149745cdb598d66c85cb354e5b4e50424d21",
-      "wav_sha256": "7a8b93dd16563ce343d1d8831ecda263d35d255fad835a265b7c5b96cb17b840",
-      "rms": 0.12848316376562752
+      "frames": 164400,
+      "seconds": 6.85,
+      "pcm_sha256": "32375016105fb7fac24688b053e2379b793a33fd0d4959cd4f582f5014c8a2fd",
+      "wav_sha256": "98bf61b6193e330862d7e47244a27e357c2f58bfd9b9d0b69abaeef43b213813",
+      "rms": 0.11377511740237677
     },
     {
       "id": "example.nuscenes.transition",
@@ -1017,13 +1434,20 @@
       "synthesis_text": "Explore the changing 3D street, moving traffic and synchronized camera views.",
       "synthesis_text_sha256": "7e45acd9a2b5de22063c2491117251f94460db6f1e81a97b69fd41a545f43f21",
       "resource": "RerunXR/Narration/Clips/example.nuscenes.transition",
+      "generation": {
+        "created_at": "2026-11-15T09:58:08.485735+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "bf2fe806fb95c60e40f71b760e3fdb4296001866ba58f516aa0da7dc030831ca",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 132000,
-      "seconds": 5.5,
-      "pcm_sha256": "d866b1a6a6360059d5220f55866c175985b669242d09d5d64f4b27fe3e5a7ab5",
-      "wav_sha256": "cd478dd824ecccac12d5722e153233627690eb2a8cf9e2069e33e25e779425f5",
-      "rms": 0.10178335256803618
+      "frames": 135600,
+      "seconds": 5.65,
+      "pcm_sha256": "1380bbe8f46a00c48830b45c330ccacb04d2a3931847f9844091761f9c18df9e",
+      "wav_sha256": "2924566de0fbe6c56c8cfbd74a4ff5e6ebe37f3b4697b3a774dd3a3fce30673b",
+      "rms": 0.11731911724630749
     },
     {
       "id": "example.nuscenes.transition.zh",
@@ -1034,13 +1458,20 @@
       "synthesis_text": "探索不断变化的三维街道、行驶中的车辆和同步的相机视图。",
       "synthesis_text_sha256": "342bb802fef53db728f798995c72d0b5e4d41373ad75b7da6fffbabd81a4bfbc",
       "resource": "RerunXR/Narration/Clips/example.nuscenes.transition.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:09.760360+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "786b2d576758ec9209ca09bd54fa7930ff588a70fbf58c80998330fd4bdad56e",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 200400,
-      "seconds": 8.35,
-      "pcm_sha256": "8efb923edf230bd03f02f603d98c4ea72cc68f84029acfd846e28bce3a36b33e",
-      "wav_sha256": "d4f2fc883ed2827cf31766de2152e77a3d1cb66ccd26cf0d9bc89e543d2aad00",
-      "rms": 0.10984665675675072
+      "frames": 169200,
+      "seconds": 7.05,
+      "pcm_sha256": "92ec3e872642cfbd8996ba999c7b01ed3fee8ca7c481ba26f817f0cdcdae2ca3",
+      "wav_sha256": "c3a135afe5bdc2d888a5ca32d9cac84507ccf74e1d224d3ba4cab63570c2d8e6",
+      "rms": 0.10617235862539982
     },
     {
       "id": "example.hocap.title",
@@ -1051,13 +1482,20 @@
       "synthesis_text": "This hand model introduces recorded hand–object interaction.",
       "synthesis_text_sha256": "c20283205b2d0f92169a7e77b5324bd98966986e2c0ee6dea4b815e0b6229cc5",
       "resource": "RerunXR/Narration/Clips/example.hocap.title",
+      "generation": {
+        "created_at": "2026-11-15T09:58:10.528785+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "90db415d5f147abeb9e81da710623a4e1126d4975f5143e08ec59b2d295b26f6",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 105600,
-      "seconds": 4.4,
-      "pcm_sha256": "f79c817e9e08675f2e112c48609b029203bfec1b7d0e794451a724961e62a000",
-      "wav_sha256": "6d7be3ad48c4d7bc2fabce84a308bb8bee6da35675fb52bd89e58d927ac14d9c",
-      "rms": 0.10314879937721526
+      "frames": 120000,
+      "seconds": 5.0,
+      "pcm_sha256": "a34efd09957a224a92b7c87600f68756c520a8bd0365b4730be71b55ca91cd58",
+      "wav_sha256": "ea60f2cb563a036461aea97e4c98d15d1f3afc786aee7e81b0934c00f9697724",
+      "rms": 0.10865114616340567
     },
     {
       "id": "example.hocap.title.zh",
@@ -1068,13 +1506,20 @@
       "synthesis_text": "这个手部模型帮助我们了解记录中的手物交互。",
       "synthesis_text_sha256": "3d09882b30572588ddfaf9009d6474c6ffac2ea87b5f57474ebc2c9eed56f01c",
       "resource": "RerunXR/Narration/Clips/example.hocap.title.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:11.144901+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "64577949017895628cc51fe31e2f3314d61994dcc4c7eafed2f4180feb78758e",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 148800,
-      "seconds": 6.2,
-      "pcm_sha256": "e574761c9842aad950118cf90b6dfa311291553046b74f31ba4787a6576a0644",
-      "wav_sha256": "df33e7d20635a7a9143fde0dad24a164570a703260c985893562028cac1f2fad",
-      "rms": 0.11943549188452351
+      "frames": 135600,
+      "seconds": 5.65,
+      "pcm_sha256": "864d575b1e0d88f1b6cf1c1f2badc4ce7905270d07af902054fa8ffe8358f46e",
+      "wav_sha256": "cd8957b4774cd7be4221a2639c18e0c3337db87ab324f08d199b8a0c55f92d2a",
+      "rms": 0.11875222076529679
     },
     {
       "id": "example.hocap.transition",
@@ -1085,13 +1530,20 @@
       "synthesis_text": "Explore the measured workbench, camera views, hand joints and object poses.",
       "synthesis_text_sha256": "751edf9023800e9e40f2b36260bc6c1c70f257b0ae9e2ed82a917373ee5d3e0f",
       "resource": "RerunXR/Narration/Clips/example.hocap.transition",
+      "generation": {
+        "created_at": "2026-11-15T09:58:11.631050+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "73179de97db1f0ac4924babc18017a65721e8b62f5fdc857e32aa16632c7c44d",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 124800,
-      "seconds": 5.2,
-      "pcm_sha256": "032d8347be5d614b758bbca7131f3a4428370651e1fd71d17eb236c03f10aed5",
-      "wav_sha256": "8b30ac119559d53dcf930666c2741b60eae0b98985041390f525d4f3200bf777",
-      "rms": 0.08937760239951252
+      "frames": 126000,
+      "seconds": 5.25,
+      "pcm_sha256": "2939083aec81a8cdd8081153849d5e2d395e0a32ec6b0899cf11fcd35e8d367d",
+      "wav_sha256": "53fc68e458ad05694907f32352f7de283bbf7fce93c78a9ce67a519c7c8a3e48",
+      "rms": 0.0946107291273376
     },
     {
       "id": "example.hocap.transition.zh",
@@ -1102,13 +1554,20 @@
       "synthesis_text": "探索测量得到的工作台、相机视图、手部关节和物体位姿。",
       "synthesis_text_sha256": "d7c66fe23e767de7039f1f9e2055627a6d894dc546f030fe6fea459c63cb1bdd",
       "resource": "RerunXR/Narration/Clips/example.hocap.transition.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:12.482188+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "35a5def2e465d536cb7e0457aaa99f8cb7adad9db33ed5cd741d116d0bd18731",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 181200,
-      "seconds": 7.55,
-      "pcm_sha256": "6b139a408320eb6eec177d05da33f04b959db99c3036cf9ad2b67c745d6e5b79",
-      "wav_sha256": "7fd48a44cab1201411ef332a65b1825d71c39f7854dff9ddc5fb7d0aad9eff3d",
-      "rms": 0.11314472324807048
+      "frames": 189600,
+      "seconds": 7.9,
+      "pcm_sha256": "1ad847329d6a4c12ca38908e32bd1e26f7fd91aa1321b449413951a52c4a5f6c",
+      "wav_sha256": "46422a330a3376880e6c24c4da4d6de7b7e3f71f38e2748543c7481e347a0c26",
+      "rms": 0.11585029717881185
     },
     {
       "id": "example.openneuro-mri.title",
@@ -1119,13 +1578,20 @@
       "synthesis_text": "This MRI scanner captures images inside the body.",
       "synthesis_text_sha256": "f8dbb37a21614e9cb0b6a06cc9e84a13cfbcb18c3b12b30dfb67c078ea35eff2",
       "resource": "RerunXR/Narration/Clips/example.openneuro-mri.title",
+      "generation": {
+        "created_at": "2026-11-15T09:58:12.886675+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "3144627051b831a858c1d65027950d9f3b27ea43922f03e3a0ccf7f6006985a4",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 86400,
-      "seconds": 3.6,
-      "pcm_sha256": "883193e6e012ba6baa7efc496543dc1968fdd326ce13c9067c194e1fbfc16bb9",
-      "wav_sha256": "8e65974d86612d65fa5cd4c0ca38c5ee25b6e3a64ed61135d6f8da3104b25ec7",
-      "rms": 0.09859370068511204
+      "frames": 91200,
+      "seconds": 3.8,
+      "pcm_sha256": "6d81b060f1b5ba123dd4eeb63cde4ef2e96b093d7c4db561062ac6a759d06621",
+      "wav_sha256": "f6017c9e6db26cb6d56ccef7372e6730c1ea8d86e3a1bf929a3f0e27805b8401",
+      "rms": 0.1149328217279063
     },
     {
       "id": "example.openneuro-mri.title.zh",
@@ -1136,13 +1602,20 @@
       "synthesis_text": "这台 MRI 扫描仪采集身体内部的图像。",
       "synthesis_text_sha256": "04d76309304e5a24e5c49857b33868ea64d32c1b3fab6a9fe8d74729ba2022ef",
       "resource": "RerunXR/Narration/Clips/example.openneuro-mri.title.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:13.717723+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "039ab1c931c1426a7b5a72343b6113a80f614d6d1368edf0e5482366a2734aae",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 123600,
-      "seconds": 5.15,
-      "pcm_sha256": "85cb3003e0a47788113d25fbfceb7936f34c732c89d5e5a16f63a48977c4609e",
-      "wav_sha256": "07f2583aff752534f4c0da5e25c4f58885fcd4e4792c9e02be8583f7b81f9103",
-      "rms": 0.10661211794307168
+      "frames": 133200,
+      "seconds": 5.55,
+      "pcm_sha256": "2671b4017b646f47c91b85f31d1a859cb756d9aed31d8d77baf3d723663a5270",
+      "wav_sha256": "9abdcdce40644eb5c815aaff83d2d2ea13b2e4e4da04ba0476670503659cd1d4",
+      "rms": 0.11523437784720102
     },
     {
       "id": "example.openneuro-mri.transition",
@@ -1153,13 +1626,20 @@
       "synthesis_text": "Explore three perpendicular slices. Move each cut independently, or adjust their colours and contrast together.",
       "synthesis_text_sha256": "fb4d702afee6dfc63c0079f0d80f1340440d57843b689b3f070ffa609a208aea",
       "resource": "RerunXR/Narration/Clips/example.openneuro-mri.transition",
+      "generation": {
+        "created_at": "2026-11-15T09:58:14.303593+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "8efaa8e53f6966dcd92ea5c7bca066a37d09016ecadf4eaffe36cc6f9980111b",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 182400,
-      "seconds": 7.6,
-      "pcm_sha256": "26097ec7bbe3210f65ecdab699afea4f6c04128c8b3f387b90e2cec71bf49f91",
-      "wav_sha256": "68dc44b3d797ba538f2942f25fbf1c648cbc917f263057963135fbc56d566c10",
-      "rms": 0.10289121747964172
+      "frames": 183600,
+      "seconds": 7.65,
+      "pcm_sha256": "6f5162e78d8b287a1c0290b8ce8e760863344c04050391f7d47fb107d7e86813",
+      "wav_sha256": "c08ecf4100d7aa59ec62bf0d131606c4001aed3cc655b6db975509766e516581",
+      "rms": 0.0925146503107767
     },
     {
       "id": "example.openneuro-mri.transition.zh",
@@ -1170,13 +1650,20 @@
       "synthesis_text": "探索三个相互垂直的切片。独立移动各个切面，或同步调整它们的颜色和对比度。",
       "synthesis_text_sha256": "394c6078b42627f3b3106b8602c36fc6854004507f86db6ef247b8880c003057",
       "resource": "RerunXR/Narration/Clips/example.openneuro-mri.transition.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:15.164641+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "a1316c4b157a00339509deb62df2debb4c5863b2e8e995c10acb2e18de808d1e",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 238800,
-      "seconds": 9.95,
-      "pcm_sha256": "ff9cd57c26338ccf92c41cdf081a0f4bf1cb19e78854d04a622d0490c78ac0ee",
-      "wav_sha256": "96d354d885109c5592626bc3585771c7766021b0d9c0cf1901dbabc26d86443e",
-      "rms": 0.12218166529457299
+      "frames": 202800,
+      "seconds": 8.45,
+      "pcm_sha256": "62253925f296866152888874f26ed9705bf801ed4e035bc23493b77389635c3e",
+      "wav_sha256": "b273f48e401218ef24676f5c06cd302129154b78b3cc4334c85f5a08f505db5b",
+      "rms": 0.10469220900389217
     },
     {
       "id": "example.mast3r-slam.title",
@@ -1187,13 +1674,20 @@
       "synthesis_text": "This recording reconstructs a scene from camera images.",
       "synthesis_text_sha256": "420c3300a77a60feb12cc78d6954fee89021818485721c9c08fd833c9d5533c7",
       "resource": "RerunXR/Narration/Clips/example.mast3r-slam.title",
+      "generation": {
+        "created_at": "2026-11-15T09:58:15.363683+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "45e07fdb6ec4a030abbd6b90da7d4a7b287008b9e94f713fe3929625ac82ac7e",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 93600,
-      "seconds": 3.9,
-      "pcm_sha256": "0b4115ed297419e222ac799490813c07a6b598b495cce1413afad32a533c6b94",
-      "wav_sha256": "95c6414a1d88b78cd86ee90187010fa3087cc3a19fe8935dc6372adf112d65e3",
-      "rms": 0.10587231467178805
+      "frames": 104400,
+      "seconds": 4.35,
+      "pcm_sha256": "33221408d7580ef1818748ef65ce1f053e1bac530cdf111b426623b311b73815",
+      "wav_sha256": "ec01167e8ae30f3df6465f94febc3fc070b2bb145cf03df1098c3bd87f124b5e",
+      "rms": 0.09522088640144763
     },
     {
       "id": "example.mast3r-slam.title.zh",
@@ -1204,13 +1698,20 @@
       "synthesis_text": "这段记录通过相机图像重建场景。",
       "synthesis_text_sha256": "57ad2a62f1d303c81a5ebccca96586f5461957e029d08c8b36ab31578154033c",
       "resource": "RerunXR/Narration/Clips/example.mast3r-slam.title.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:16.358361+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "37d8fd0c7652da3df68ed81660750a3a0d118eb15734c48e2ad7477f41c828be",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 141600,
-      "seconds": 5.9,
-      "pcm_sha256": "ffb43c6e5f190ac563d9907ddf51b67ac9fdf61c0ba7e206eabe73ea32c0d92b",
-      "wav_sha256": "70af68b7ed13616fc359d9ec1f08ccbb600460a612a930403af0e57a23598e4a",
-      "rms": 0.13083975406649057
+      "frames": 98400,
+      "seconds": 4.1,
+      "pcm_sha256": "3442eae3e8b5be5881bb82ac1cbfbb3b1593a5b5f4ae2d7203330fe1368ddf45",
+      "wav_sha256": "8107ccd0a091847c2bca8f16e4839d499e787eda2fb7fd35af8dababbf66fcf6",
+      "rms": 0.1041689564673529
     },
     {
       "id": "example.mast3r-slam.transition",
@@ -1221,13 +1722,20 @@
       "synthesis_text": "Follow the estimated camera motion through the reconstructed room.",
       "synthesis_text_sha256": "24a5b45331bf99dbc35e211f5b313907e9bb90df9abbf1d41bd2640283299bd2",
       "resource": "RerunXR/Narration/Clips/example.mast3r-slam.transition",
+      "generation": {
+        "created_at": "2026-11-15T09:58:16.441841+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "dcb307e3329838373abeae04b806dec9f7185b5db7eb2497c9ef0a6c5c817715",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 100800,
-      "seconds": 4.2,
-      "pcm_sha256": "6c689e550b928785289f8de0b05a3692a33b816c2e0c0b1bf8315ac37cbd962c",
-      "wav_sha256": "a7e8ac85f4345ca3f91e1a8cff3b99879d38f7c6e67893ba9e4ada9a46faf35a",
-      "rms": 0.11282575556193881
+      "frames": 106800,
+      "seconds": 4.45,
+      "pcm_sha256": "7ff7f6627b89a3263c99f88d3e1c12d87f40a9713ef1280fe01611662d34d142",
+      "wav_sha256": "cf18dbb1cac3da90f6438ad888c566ef1c0dbe0bd2dc4ac03f81040689bb438f",
+      "rms": 0.09900951485115458
     },
     {
       "id": "example.mast3r-slam.transition.zh",
@@ -1238,13 +1746,20 @@
       "synthesis_text": "沿着估计的相机运动，探索重建的房间。",
       "synthesis_text_sha256": "0bf722d61085c437ad29da9f4a97089b1b33b5d3dbf9bf64cca7a6bd2ba02dff",
       "resource": "RerunXR/Narration/Clips/example.mast3r-slam.transition.zh",
+      "generation": {
+        "created_at": "2026-11-15T09:58:17.532985+00:00",
+        "provider": "OpenAI",
+        "endpoint": "https://api.openai.com/v1/audio/speech",
+        "request_sha256": "6b8b06f8eac5edcc0c6f1f58f6010ea7f3075f1f7e56f28c5ced2405d710f880",
+        "reference_audio_conditioning": false
+      },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 127200,
-      "seconds": 5.3,
-      "pcm_sha256": "3eca67b235b83bddd0bc66fbefee1e1024e47fc2df4378c86b284744b6d95464",
-      "wav_sha256": "53dd109fe17c4e620b2ad18eeebbe17b6787c632be5230c8cee7eee2a6ff886d",
-      "rms": 0.0963665170627337
+      "frames": 122400,
+      "seconds": 5.1,
+      "pcm_sha256": "b02f7caa4f182c4ac1667db4a21a21deed132b620cd8ea44d6188064305d34ca",
+      "wav_sha256": "9141a7baddf2f2503ba2879425e7109b394d52022a98d59faa15a4a727ad40c0",
+      "rms": 0.11723523421717262
     }
   ]
 }

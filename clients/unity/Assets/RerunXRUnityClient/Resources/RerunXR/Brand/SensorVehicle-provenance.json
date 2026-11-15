@@ -1,15 +1,20 @@
 {
-  "source": "Car Concept by Eric Chadwick and Darmstadt Graphics Group",
-  "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/7d4ba189827916452eeadc82d4b712dbc6280a6f/Models/CarConcept",
-  "source_revision": "7d4ba189827916452eeadc82d4b712dbc6280a6f",
-  "source_sha256": "c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b",
-  "license": "CC-BY-4.0",
-  "license_url": "https://creativecommons.org/licenses/by/4.0/",
-  "changes": "Original exterior body/glass/mirror/light surfaces and smooth normals retained, hidden interior/mechanical parts selectively simplified; illustrative red/metal/rubber palette and opaque smoked glass, smooth normals; logo-bearing licence plates excluded and no source texture decals copied; authored scale and feature anchors, generic vehicle illustration without a fabricated sensor rig",
-  "trademark_policy": "Khronos and 3D Commerce marks and all branded texture decals omitted; no endorsement claimed",
+  "source": "Kenney Car Kit 3.1 compact hatchback (hatchback-sports)",
+  "source_url": "https://kenney.nl/assets/car-kit",
+  "source_download_url": "https://opengameart.org/sites/default/files/kenney_car-kit_3.1.zip",
+  "source_archive_sha256": "fac7dacac5c7874348cf19729af3ef205f3d366493edaf0a827d93f4fdf3d0c4",
+  "source_sha256": "bd5c9d4c3b4bdd254a66b8426563a68b1487ae7a5076df3a2488e6ffed7be64f",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "changes": "Original compact-hatchback mesh and source material colours; display scale, smooth normals and TXR2 encoding. Illustrative substitute, not Renault Zoe geometry or a calibrated sensor rig.",
+  "zoe_download_attempt": {
+    "url": "https://api.sketchfab.com/v3/models/ffa8a5d60a7e4713855bacdea8bb3565/download",
+    "http_status": 401,
+    "reason": "Authentication credentials were not provided."
+  },
   "format": "TXR2",
-  "vertices": 94109,
-  "triangles": 138106,
+  "vertices": 3282,
+  "triangles": 2080,
   "features": {
     "vehicle_body": [
       0,
@@ -22,6 +27,6 @@
       0.18
     ]
   },
-  "output_sha256": "939e5208687a86811f9a4e3006fdec7bdd40fc6eafedaab25cd61980b1660efd",
+  "output_sha256": "e2c3340092da8ea166e20bcc2c3727d89743e25e27a28e01f7c8f7c392d15a5e",
   "presentation": "Licensed illustrative source geometry; authored scale, pose and materials, not recording calibration or verified hardware identity"
 }

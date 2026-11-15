@@ -27,9 +27,11 @@ namespace RerunXR.Spikes.Editor
                     Need(Vector3.Distance(point-last,anchor-priorAnchor)<.00003f,"presented target delta not inherited before render");last=point;priorAnchor=anchor;
                 }
                 placement.BeginManualPlacement();var manual=new Vector3(-1,.4f,1.8f);placement.MoveManualPlacement(manual);placement.EndManualPlacement();
+                var firstManual=placement.Resolve(camera,target,dt,true,1);Need(Vector3.Distance(firstManual,last)<Vector3.Distance(manual,last),"manual drag snapped without presentation smoothing");
+                for(int frame=0;frame<fps;frame++)placement.Resolve(camera,target,dt,true,1);
                 for(int frame=0;frame<fps;frame++)Need(Vector3.Distance(placement.Resolve(camera,target+Vector3.right*frame,dt,true,1),manual)<.00001f,"released manual sphere followed old target");
-                var resumed=placement.Resolve(camera,target,dt,true,2);Need(Vector3.Distance(resumed,manual)>.000001f&&Vector3.Distance(resumed,manual)<.02f,"new voice target failed to release manual position with bounded travel");
-                report[fps+"Hz"]=new JObject{["maximum_travel_speed"]=maximumSpeed,["live_anchor_delta_inherited"]=true,["manual_placement_sticky_until_new_target"]=true,["head_independent"]=true};
+                var resumed=placement.Resolve(camera,target,dt,true,2);Need(Vector3.Distance(resumed,manual)<.00001f,"new voice target stole persistent manual placement");
+                report[fps+"Hz"]=new JObject{["maximum_travel_speed"]=maximumSpeed,["live_anchor_delta_inherited"]=true,["manual_placement_persists_across_new_targets"]=true,["head_independent"]=true};
             }
             VerifyLabelAttachment(camera);report["labels_follow_presented_frame_without_filter"]=true;return report;
             }finally{camera.transform.SetPositionAndRotation(savedPosition,savedRotation);}

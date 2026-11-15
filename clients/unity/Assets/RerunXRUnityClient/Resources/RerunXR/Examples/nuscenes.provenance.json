@@ -1,8 +1,41 @@
 {
-  "source": "Licensed illustrative intro model render",
-  "mesh_resource": "RerunXR/Brand/SensorVehicle",
-  "mesh_sha256": "939e5208687a86811f9a4e3006fdec7bdd40fc6eafedaab25cd61980b1660efd",
-  "mesh_provenance_sha256": "7bbdc98ea6cdba5f690b4a476f8f0e3af1b5fa634696c1a40e12246480727a2f",
-  "output_sha256": "3e96055def0073f2b15219c35a79f3fc55d608e1a973d09bd0e3df981ad6406b",
-  "render": "Same orthographic source-mesh RGB/depth rasterizer as menu relief; no recorded camera image or inferred depth"
+  "schema": 1,
+  "id": "nuscenes",
+  "application_capture": true,
+  "capture_kind": "Unity production runtime 3D data view; framing camera; UI canvases and introductory hero geometry excluded",
+  "camera_position": [
+    0.0,
+    1.65377021,
+    -0.399078369
+  ],
+  "camera_field_of_view": 35,
+  "source_sha256": "92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5",
+  "manifest_sha256": "405dcc164291d586db5d61523e1878711551843b86b7283d5204651f9f2f8a9a",
+  "cursor": "1532402927647951000",
+  "presentation_profile": {
+    "schema": 1,
+    "source_sha256": "92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5",
+    "initial_content_multiplier": 8,
+    "subject_anchor_path": "/world/ego",
+    "default_pin": true,
+    "pin_available": true,
+    "permanent_label": true,
+    "display_aliases": {
+      "/world/go2/body_axes": "Unitree Go2",
+      "/world/lidar/static": "Street surroundings",
+      "/world/lidar/moving": "Moving objects",
+      "/world/ego": "Recording vehicle",
+      "/world/cameras/side/depth": "UR5e arm",
+      "/world/current_camera/pinhole": "Estimated camera pose",
+      "/world/prior_map": "Prior map",
+      "/world/instantaneous_lidar": "Live LiDAR",
+      "/world/go2/authored_wire_box": "Robot proxy"
+    }
+  },
+  "dimensions": [
+    600,
+    400
+  ],
+  "thumbnail_sha256": "265fe8f78503d0d3f2c0a7357f97a405b4ee681cad61122f3b8675c868625edd",
+  "filename": "nuscenes.png"
 }

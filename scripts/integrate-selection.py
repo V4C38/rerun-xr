@@ -355,6 +355,10 @@ def materialize(args):
   entry=dict(id=ident,title=row['title'],description=row['description'],display_order=order,thumbnail_resource='RerunXR/Examples/'+ident,archive_file=a['archive_file'],archive_bytes=a['archive_bytes'],archive_sha256=a['archive_sha256'],unpacked_bytes=sum(f['length'] for f in m['files'])+(package/'manifest.json').stat().st_size,manifest_sha256=verified.identity,source_sha256=verified.source_sha,duration_seconds=duration,preview=not m['complete'],true_size_metres=row['metric'],semantic_manifest_sha256=semantic['semantic_revision'],portable_sha256=semantic['sha256'],required_features=m['required_features'])
   entry.update(development_staged=development,source_reference_qualified=source_reference_qualified,package_equivalence_verified=package_equivalence_verified)
   entry['spatial_fit']=spatial_fit(package,verified.source_sha)
+  if row.get('presentation_profile') is not None:
+   profile=row['presentation_profile']
+   if profile.get('schema')!=1 or profile.get('source_sha256')!=verified.source_sha:raise ValueError('Presentation profile source differs')
+   entry['presentation_profile']=profile
   floor=reviewed_floor_alignment(row,verified.source_sha,args.output)
   if floor is not None:
    if entry['spatial_fit'] is None:raise ValueError('Reviewed floor alignment has no source geometry bounds')

@@ -1,8 +1,41 @@
 {
-  "source": "Licensed illustrative intro model render",
-  "mesh_resource": "RerunXR/Brand/Go2Robot",
-  "mesh_sha256": "f1521406acc82f04e9675ce28a5a91e5551aa075bde2ca981a69994cb95b3f00",
-  "mesh_provenance_sha256": "f640ca51b30f777ef3b6c80a7e21b3d1e16a904f8515aacdf30d6726926973c7",
-  "output_sha256": "4c05e15a1507fa66b64e3fbebffa8c8ccf040e4a66833a06b67cf18248be5936",
-  "render": "Same orthographic source-mesh RGB/depth rasterizer as menu relief; no recorded camera image or inferred depth"
+  "schema": 1,
+  "id": "go2-moving",
+  "application_capture": true,
+  "capture_kind": "Unity production runtime 3D data view; framing camera; UI canvases and introductory hero geometry excluded",
+  "camera_position": [
+    0.0,
+    1.65377021,
+    -0.3990785
+  ],
+  "camera_field_of_view": 35,
+  "source_sha256": "efba185b5e3f49c20a4f464c68c629553ce24e167420b72b79bd9b6b71bee614",
+  "manifest_sha256": "2940d1f916d4137593c7ad0844c40c95ca3fad5067a93f01201ca8ffe2bb9a85",
+  "cursor": "1778055579624232192",
+  "presentation_profile": {
+    "schema": 1,
+    "source_sha256": "efba185b5e3f49c20a4f464c68c629553ce24e167420b72b79bd9b6b71bee614",
+    "initial_content_multiplier": 8,
+    "subject_anchor_path": "/world/go2/body_axes",
+    "default_pin": true,
+    "pin_available": true,
+    "permanent_label": true,
+    "display_aliases": {
+      "/world/go2/body_axes": "Unitree Go2",
+      "/world/lidar/static": "Street surroundings",
+      "/world/lidar/moving": "Moving objects",
+      "/world/ego": "Recording vehicle",
+      "/world/cameras/side/depth": "UR5e arm",
+      "/world/current_camera/pinhole": "Estimated camera pose",
+      "/world/prior_map": "Prior map",
+      "/world/instantaneous_lidar": "Live LiDAR",
+      "/world/go2/authored_wire_box": "Robot wire-box proxy"
+    }
+  },
+  "dimensions": [
+    600,
+    400
+  ],
+  "thumbnail_sha256": "5d8711b8edb1ba324d125519c2a7da6539e19f5333682a9cf86b4f40cbeb4e74",
+  "filename": "go2-moving.png"
 }

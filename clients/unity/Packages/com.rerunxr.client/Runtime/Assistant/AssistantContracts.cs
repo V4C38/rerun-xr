@@ -12,7 +12,7 @@ namespace RerunXR.Client.Assistant
     public enum AssistantTargetKind { Entity, Region, ImageRegion, VoxelRegion, Signal, Interval, Ui, Idle }
     public enum AssistantPositionSpace { World, Source, ViewLocal }
     public enum NarrationSource { PurpleScreenLine, HighlightLabel, AgentResponse }
-    public enum PresentationStatus { Accepted, Preparing, Presented, Failed, Canceled, Superseded }
+    public enum PresentationStatus { Accepted, Preparing, Presented, Failed, Canceled, Superseded, Applied }
     public enum AttentionModality { Gaze, Pointing, Selection, HeadDirection, AssistantUi }
 
     public readonly struct AssistantVector3 : IEquatable<AssistantVector3>
@@ -130,7 +130,7 @@ namespace RerunXR.Client.Assistant
             Stamp=stamp;Status=status;Reason=reason==null?null:AssistantValidation.Text(reason,2048,nameof(reason));
             if(evidence!=null&&evidence.ToString(Newtonsoft.Json.Formatting.None).Length>16384)throw new ArgumentException("Presentation evidence exceeds bound");this.evidence=evidence==null?null:(JObject)evidence.DeepClone();
         }
-        public bool Terminal=>Status==PresentationStatus.Presented||Status==PresentationStatus.Failed||Status==PresentationStatus.Canceled||Status==PresentationStatus.Superseded;
+        public bool Terminal=>Status==PresentationStatus.Applied||Status==PresentationStatus.Presented||Status==PresentationStatus.Failed||Status==PresentationStatus.Canceled||Status==PresentationStatus.Superseded;
     }
 
     internal static class AssistantValidation

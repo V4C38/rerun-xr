@@ -17,8 +17,8 @@ namespace RerunXR.Presentation
         internal const string HoCapSource="f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a";
         internal static IReadOnlyList<RecordedLabelTarget> ForSource(string source){
             switch(source){
-                case "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992":return new[]{new RecordedLabelTarget("/world/go2/body_axes","Unitree Go2","宇树 Go2",true,1778055579617328896,1778055669577433088)};
-                case "2e6d40ac15c80e6ceb3ae78788f34df10ea159c5608669b9c08410bb90c60ec0":return new[]{new RecordedLabelTarget("/world/cameras/side/depth","RGB-D workbench","RGB-D 工作台")};
+                case "efba185b5e3f49c20a4f464c68c629553ce24e167420b72b79bd9b6b71bee614":return new[]{new RecordedLabelTarget("/world/go2/body_axes","Unitree Go2","宇树 Go2",true,1778055579617328896,1778055639578562560)};
+                case "2e6d40ac15c80e6ceb3ae78788f34df10ea159c5608669b9c08410bb90c60ec0":return new[]{new RecordedLabelTarget("/world/cameras/side/depth","UR5e arm","UR5e 机械臂")};
                 case "92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5":return new[]{new RecordedLabelTarget("/world/ego","Recording vehicle","采集车辆",true,1532402927647951000,1532402946797517000)};
                 case HoCapSource:return new[]{
                     new RecordedLabelTarget("/world/workbench/annotations/hands/right/joints","Right hand","右手",false,0,790,compact:false),
@@ -30,6 +30,16 @@ namespace RerunXR.Presentation
         }
         public string Text=>UiLocalization.SpeechLanguage=="zh"?Chinese:English;
         public bool Contains(long time)=>(!Start.HasValue||time>=Start.Value)&&(!End.HasValue||time<=End.Value);
+        public static bool TryAnchor(bool origin,JToken transform,Matrix4x4 scene,Func<Bounds?> worldBounds,out Vector3 point){
+            point=default;
+            if(origin){
+                if(!TryOrigin(transform,out var local))return false;
+                point=scene.MultiplyPoint3x4(local);
+            }else{
+                var bounds=worldBounds();if(!bounds.HasValue)return false;point=bounds.Value.center;
+            }
+            return float.IsFinite(point.x)&&float.IsFinite(point.y)&&float.IsFinite(point.z);
+        }
         public static bool TryOrigin(JToken token,out Vector3 origin){
             origin=default;if(!(token is JArray values)||values.Count!=12)return false;
             for(int i=0;i<12;i++){if(values[i].Type!=JTokenType.Float&&values[i].Type!=JTokenType.Integer)return false;double value=values[i].Value<double>();if(double.IsNaN(value)||double.IsInfinity(value)||Math.Abs(value)>float.MaxValue)return false;}
@@ -58,11 +68,27 @@ namespace RerunXR.Presentation
     public sealed partial class WorkspacePresenter
     {
         string labelManifestIdentity,labelSourceIdentity;
+        string subjectPinIdentity;
+        internal void ResetRecordedSubjectPinInitialization()=>subjectPinIdentity=null;
+        internal void UpdateRecordedSubjectPin(){
+            var spatial=motion?.SpatialPresentation;
+            var profile=ActivePresentationProfile;
+            if(spatial?.Initialized!=true||profile?.PinAvailable!=true||string.IsNullOrEmpty(profile.SubjectAnchorPath))return;
+            // The source-bound profile chooses the subject independently of which
+            // permanent labels happen to be visible or in what order they appear.
+            var anchor=RecordedLabels.FirstOrDefault(label=>label.Path==profile.SubjectAnchorPath)??new RecordedLabelTarget(profile.SubjectAnchorPath,"","",true);
+            if(!TryRecordedLabelAnchor(anchor,out var world,out _))return;
+            string identity=LocalPackageIdentity+"|"+Session.SourceGeneration;
+            bool first=subjectPinIdentity!=identity;
+            spatial.SetSubjectAnchor(motion.transform.InverseTransformPoint(world),first?ActivePresentationProfile.DefaultPin:spatial.SubjectPinned);
+            subjectPinIdentity=identity;
+        }
         string RecordedSourceIdentity {
             get {if(labelManifestIdentity!=LocalPackageIdentity){labelManifestIdentity=LocalPackageIdentity;labelSourceIdentity=(string)localPackageStore?.Manifest.Metadata["source_sha256"];}return labelSourceIdentity;}
         }
         public IReadOnlyList<RecordedLabelTarget> RecordedLabels {
             get {
+                if(ActivePresentationProfile?.PermanentLabel==false)return Array.Empty<RecordedLabelTarget>();
                 return RecordedSourceIdentity==RecordedLabelTarget.HoCapSource?HoCapLabelTargets():RecordedLabelTarget.ForSource(RecordedSourceIdentity);
             }
         }
@@ -111,17 +137,26 @@ namespace RerunXR.Presentation
             var targets=RecordedLabels;if(targets.Count>0)return TryRecordedLabelAnchor(targets[0],out center,out sourceView);
             center=default;sourceView=0;return false;
         }
+        public JObject RecordedSubjectDiagnostics {
+            get {
+                if(Session==null)return new JObject{["session_available"]=false};
+                var targets=RecordedLabels;
+                return new JObject{["source_sha256"]=RecordedSourceIdentity,["manifest"]=LocalPackageIdentity,["cached_manifest"]=labelManifestIdentity,["cursor"]=Session?.Scene.Cursor,
+                    ["targets"]=new JArray(targets.Select(target=>new JObject{["path"]=target.Path,["origin"]=target.Origin,["in_lifetime"]=Session?.Scene.Cursor is long cursor&&target.Contains(cursor),
+                        ["representations"]=new JArray(Session.Scene.Representations.Where(entity=>(string)entity.Parameters["entity_path"]==target.Path).Select(entity=>new JObject{
+                            ["view"]=entity.view_id,["kind"]=entity.kind,["allows"]=points?.Allows(entity.view_id),["source_visible"]=WorkspacePanels?.SourceVisible(entity.entity_idx),["view_visible"]=WorkspacePanels?.VisibleViews.Contains(entity.view_id),["root_from_geometry"]=entity.Parameters["root_from_geometry"]?.DeepClone(),["has_bounds"]=TryAssistantSourceBounds(entity.entity_idx,entity.view_id,out _) }))}))};
+            }
+        }
         internal bool TryRecordedLabelAnchor(RecordedLabelTarget target,out Vector3 center,out uint sourceView){
             center=default;sourceView=0;
             if(Session==null||!Ready||localPackageStore==null||LocalPackageIdentity!=labelManifestIdentity||Session.Scene.Cursor==null||!target.Contains(Session.Scene.Cursor.Value))return false;
             if(target.Path=="/world/ego")return TryRecordedPoseAnchor(out center,out sourceView);
             foreach(var entity in Session.Scene.Representations){
                 if((string)entity.Parameters["entity_path"]!=target.Path||!points.Allows(entity.view_id)||WorkspacePanels?.SourceVisible(entity.entity_idx)==false||WorkspacePanels!=null&&!WorkspacePanels.VisibleViews.Contains(entity.view_id))continue;
-                if(!TryAssistantSourceBounds(entity.entity_idx,entity.view_id,out var bounds))continue;
-                if(target.Origin){
-                    if(!RecordedLabelTarget.TryOrigin(entity.Parameters["root_from_geometry"],out var local))continue;
-                    center=points.SceneMatrixFor(entity.view_id).MultiplyPoint3x4(local);
-                }else center=bounds.center;
+                // Pose labels use the source affine directly. Generic draw bounds may
+                // be unavailable during admission or for transform-only representations.
+                if(!RecordedLabelTarget.TryAnchor(target.Origin,entity.Parameters["root_from_geometry"],points.SceneMatrixFor(entity.view_id),
+                    ()=>TryAssistantSourceBounds(entity.entity_idx,entity.view_id,out var bounds)?bounds:(Bounds?)null,out center))continue;
                 sourceView=entity.view_id;return true;
             }
             return false;

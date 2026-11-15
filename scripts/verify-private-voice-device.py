@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Opt-in physical-device voice check of an exact private development APK; never launches an emulator."""
-import argparse,hashlib,json,os,re,subprocess,time,zipfile
+import argparse,hashlib,json,os,re,subprocess,time,zipfile,uuid
 from pathlib import Path
 
 
@@ -8,10 +8,27 @@ def command(serial,*args,check=True):
     return subprocess.run(['adb','-s',serial,*args],capture_output=True,text=True,check=check,timeout=90)
 
 
+def qualify_runtime(smoke, spoken_capture=False):
+    if smoke.get('result')!='passed':
+        raise RuntimeError('Android voice smoke failed: '+str(smoke.get('stage'))+' '+str(smoke.get('reason')))
+    if not smoke.get('playback_completed') or smoke.get('microphone_samples',0)<=0:
+        raise RuntimeError('Voice smoke lacks microphone/playback evidence')
+    if spoken_capture:
+        required=('spoken_capture_requested','microphone_recording_event','canonical_capture_path_admitted',
+                  'capture_configuration_generation_owned','captured_wav_validated')
+        if not all(smoke.get(key) is True for key in required) or smoke.get('api_chain',{}).get('captured_wav_transcribed') is not True:
+            raise RuntimeError('Spoken capture lacks canonical WAV/transcription evidence')
+    return True
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial',required=True);parser.add_argument('--apk',type=Path,required=True);parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--spoken-capture',action='store_true',help='Require an eight-second human microphone capture, canonical WAV admission and actual capture transcription')
+    parser.add_argument('--existing-install',action='store_true',help='Verify the exact installed APK hash without reinstalling it')
     args=parser.parse_args();result={'result':'failed','scope':'Installed private development APK, physical microphone samples and generated-utterance live API/playback check','hardware_verified':False}
+    result['spoken_capture_requested']=args.spoken_capture
+    if args.spoken_capture:result['scope']='Physical headset spoken WAV through canonical admission, production transcription, model response and PCM playback; user speech required'
     started=False;package=None
     try:
         marker=b'rerun-xr-private-openai/1';private=False
@@ -36,7 +53,9 @@ def main():
         package=match.group(1);result['package']=package
         with args.apk.open('rb') as source:apk_hash=hashlib.file_digest(source,'sha256').hexdigest()
         result['apk_sha256']=apk_hash
-        command(args.serial,'install','-r',str(args.apk))
+        if not args.existing_install:
+            subprocess.run(['pico-cli','app','install',str(args.apk),'--device',args.serial,'--replace'],capture_output=True,text=True,check=True,timeout=180)
+        result['installation_tool']='existing exact hash verified' if args.existing_install else 'PICO CLI'
         paths=command(args.serial,'shell','pm','path',package).stdout.strip().splitlines()
         base=next((line[len('package:'):] for line in paths if line.endswith('/base.apk')),None)
         if base is None or not re.fullmatch(r'/[A-Za-z0-9_./=+\-]+',base):raise RuntimeError('Installed base APK path unavailable')
@@ -49,18 +68,25 @@ def main():
         report=f'/sdcard/Android/data/{package}/files/private-voice-smoke.json'
         command(args.serial,'shell','am','force-stop',package)
         command(args.serial,'shell','run-as',package,'rm','-f',report,check=False)
-        command(args.serial,'shell','am','start','-W','-n',component,'--ez','rerun_xr_verify_private_voice','true');started=True
+        run_id=uuid.uuid4().hex;result['run_id']=run_id
+        extras=['--ez','rerun_xr_verify_private_voice','true','--es','rerun_xr_private_voice_run_id',run_id]
+        if args.spoken_capture:extras+=['--ez','rerun_xr_verify_spoken_capture','true']
+        command(args.serial,'shell','am','start','-W','-n',component,*extras);started=True
+        announced_speech=False
         deadline=time.monotonic()+420
         while time.monotonic()<deadline:
             read=command(args.serial,'shell','run-as',package,'cat',report,check=False)
             if read.returncode==0:
                 try:smoke=json.loads(read.stdout)
                 except json.JSONDecodeError:smoke={}
+                if smoke.get('run_id')!=run_id:
+                    time.sleep(2);continue
+                if args.spoken_capture and smoke.get('stage')=='awaiting_spoken_capture' and not announced_speech:
+                    print('Headset microphone is listening: speak now for the eight-second capture.',flush=True);announced_speech=True
                 if smoke.get('result') in ('passed','failed'):
                     result['runtime']=smoke
-                    if smoke['result']!='passed':raise RuntimeError('Android voice smoke failed: '+str(smoke.get('stage'))+' '+str(smoke.get('reason')))
-                    if not smoke.get('playback_completed') or smoke.get('microphone_samples',0)<=0:raise RuntimeError('Voice smoke lacks microphone/playback evidence')
-                    result['result']='passed';result['hardware_verified']=True;break
+                    qualify_runtime(smoke,args.spoken_capture)
+                    result['result']='passed';result['hardware_verified']=args.spoken_capture;result['android_runtime_verified']=True;break
             time.sleep(2)
         else:raise RuntimeError('Android voice check timed out; microphone permission may require approval on the headset')
     except (OSError,KeyError,RuntimeError,subprocess.SubprocessError) as error:

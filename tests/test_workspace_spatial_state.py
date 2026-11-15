@@ -10,6 +10,8 @@ namespace UnityEngine {
   public static Vector3 zero=>new(0,0,0);public static Vector3 up=>new(0,1,0);
   public float sqrMagnitude=>x*x+y*y+z*z;
   public static Vector3 operator+(Vector3 a,Vector3 b)=>new(a.x+b.x,a.y+b.y,a.z+b.z);
+  public static Vector3 operator-(Vector3 a)=>new(-a.x,-a.y,-a.z);
+  public static Vector3 Lerp(Vector3 a,Vector3 b,float t)=>a+(b-a)*Math.Clamp(t,0,1);
   public static Vector3 operator-(Vector3 a,Vector3 b)=>new(a.x-b.x,a.y-b.y,a.z-b.z);
   public static Vector3 operator*(Vector3 a,float b)=>new(a.x*b,a.y*b,a.z*b);
   public static bool operator==(Vector3 a,Vector3 b)=>(a-b).sqrMagnitude<1e-10f;
@@ -19,6 +21,7 @@ namespace UnityEngine {
  }
  public struct Quaternion {
   System.Numerics.Quaternion q; Quaternion(System.Numerics.Quaternion v){q=v;}
+  public static Quaternion Inverse(Quaternion a)=>new(System.Numerics.Quaternion.Inverse(a.q));
   public static Quaternion identity=>new(System.Numerics.Quaternion.Identity);
   public static Quaternion Euler(float x,float y,float z)=>new(System.Numerics.Quaternion.CreateFromYawPitchRoll(y*MathF.PI/180,x*MathF.PI/180,z*MathF.PI/180));
   public static Quaternion operator*(Quaternion a,Quaternion b)=>new(a.q*b.q);
@@ -27,6 +30,7 @@ namespace UnityEngine {
  public static class Mathf {
   public static float Max(float a,float b)=>MathF.Max(a,b);public static float Abs(float a)=>MathF.Abs(a);public static float Exp(float a)=>MathF.Exp(a);
   public static float Clamp(float v,float a,float b)=>Math.Clamp(v,a,b);public static float Lerp(float a,float b,float t)=>a+(b-a)*Clamp(t,0,1);
+  public static float LerpAngle(float a,float b,float t)=>a+((b-a+540)%360-180)*Clamp(t,0,1);
   public static float MoveTowards(float v,float goal,float step)=>Abs(goal-v)<=step?goal:v+MathF.Sign(goal-v)*step;
  }
 }
@@ -61,6 +65,42 @@ class Program {
   s.SetRadiusMultiplier(0);Need(MathF.Abs(s.DefaultRadius*s.RadiusMultiplier-.01f)<1e-6f,"existing radius floor changed");
   s.RestoreDefaultSizes();Need(s.RadiusMultiplier==1&&s.ContentScale==1&&s.PlatformCenter==c,"size reset changed room placement");
   s.Evaluate(c,rotation,1,1,true,false,.0625f,out pos,out yaw,out size);Need(!s.PresentedClip.Enabled,"hidden clip enabled");
+  s.SetContentScale(.0000000001f);Need(s.ContentScale==.0000000001f,"positive small scale clamped");
+  s.SetContentScale(1000000);Need(s.ContentScale==1000000,"positive large scale clamped");
+  s.SetContentScale(float.NaN);s.SetContentScale(float.PositiveInfinity);s.SetContentScale(0);s.SetContentScale(-2);
+  Need(s.ContentScale==1000000,"invalid scale corrupted current value");
+  s.SetSubjectAnchor(new Vector3(4,0,0),false);s.SetContentScale(float.MaxValue);Need(s.ContentScale==1000000,"overflowing transform accepted");
+  s.Initialize(c,0,.3f,pivot,1);s.SetSubjectAnchor(new UnityEngine.Vector3(.4f,.1f,.2f),true);
+  s.SetContentScale(8);s.Evaluate(c,Quaternion.identity,2,.016f,false,true,0,out pos,out yaw,out size);
+  var subject=pos+yaw*(new UnityEngine.Vector3(.4f,.1f,.2f)*size);
+  Near(Vector3.ProjectOnPlane(subject-c,Vector3.up),Vector3.zero,"subject pin drifted during scale smoothing");
+  s.SetSubjectPin(false);s.SetContentPose(new Vector3(1,0,0),90);
+  s.Evaluate(c,Quaternion.identity,2,.016f,false,true,0,out pos,out yaw,out size);
+  var smoothed=pos+yaw*(pivot*size)-c;
+  Need(smoothed.x<1&&smoothed.x>-.4f,"data offset did not smooth");
+  var tilted=new RerunXR.Presentation.WorkspaceCircleClipSnapshot(c,Quaternion.Euler(60,0,0)*Vector3.up,.3f,true,1);
+  Need(tilted.ContainsWorldPoint(c+new Vector3(.2f,100,0))&&!tilted.ContainsWorldPoint(c+new Vector3(.4f,0,0)),"tilted platform changed world-up cylinder");
+  var extreme=new RerunXR.Presentation.WorkspaceSpatialPresentation();
+  extreme.Initialize(Vector3.zero,0,.3f,new Vector3(.9f,0,.9f),1);
+  extreme.SetContentScale(float.MaxValue*.8f);var acceptedExtreme=extreme.ContentScale;
+  extreme.SetContentPose(Vector3.zero,45);
+  Need(extreme.ContentYaw==0,"rotated bottom overflow mutated yaw");
+  extreme.SetContentPose(new Vector3(float.MaxValue,0,0),0);
+  var acceptedOffset=extreme.ContentOffset;extreme.SetPlatformPose(new Vector3(float.MaxValue,0,0),0);
+  Need(extreme.PlatformCenter==Vector3.zero&&extreme.ContentOffset==acceptedOffset,"combined world origin overflow mutated pose");
+  extreme.Initialize(Vector3.zero,0,.3f,Vector3.zero,1);
+  extreme.SetSubjectAnchor(new Vector3(.9f,0,.9f),true);extreme.SetContentPose(Vector3.zero,45);
+  extreme.SetContentScale(float.MaxValue);
+  Need(extreme.ContentScale==1&&extreme.SubjectPinned,"rotated pin overflow partially accepted scale");
+  var pinnedOffset=extreme.ContentOffset;var pinnedYaw=extreme.ContentYaw;
+  Need(!extreme.TrySetContentPoseAndPin(new Vector3(float.PositiveInfinity,0,0),90,false)&&extreme.SubjectPinned&&extreme.ContentOffset==pinnedOffset&&extreme.ContentYaw==pinnedYaw,"rejected atomic move released pin or changed pose");
+
+  extreme.SetSubjectAnchor(new Vector3(float.MaxValue,0,float.MaxValue),true);
+  Need(extreme.ContentScale==1&&extreme.SubjectPinned,"invalid pin update corrupted scale");
+  extreme.Initialize(Vector3.zero,0,.3f,Vector3.zero,float.MaxValue);
+  extreme.SetPreview(RerunXR.Presentation.WorkspaceGrabRegion.Center,.08f);
+  extreme.Evaluate(Vector3.zero,Quaternion.identity,float.MaxValue,1,true,true,1,out pos,out yaw,out size);
+  Need(!float.IsInfinity(size)&&size==float.MaxValue&&!float.IsNaN(pos.x),"preview overflow corrupted presentation");
   s.Reset();Need(!s.Initialized&&!s.PresentedClip.Enabled,"source reset retained spatial state");
   Console.WriteLine("PASS actual workspace spatial owner: independent scales, cap, stable clip revision, bottom anchor, planar data, previews, reset");
  }

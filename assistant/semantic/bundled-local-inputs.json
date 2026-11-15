@@ -2,30 +2,18 @@
   "format": "rerun-xr-bundled-local-inputs/1",
   "recordings": [
     {
-      "recording_id": "rec-207d4d699c053fdae255b16f1fa3516c",
+      "recording_id": "rec-2940d1f916d4137593c7ad0844c40c95",
       "binding": {
-        "source_sha256": "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992",
-        "replay_manifest_sha256": "207d4d699c053fdae255b16f1fa3516c117702d9d1ce657ade8e1a3152843e70",
+        "source_sha256": "efba185b5e3f49c20a4f464c68c629553ce24e167420b72b79bd9b6b71bee614",
+        "replay_manifest_sha256": "2940d1f916d4137593c7ad0844c40c95ca3fad5067a93f01201ca8ffe2bb9a85",
         "store_id": "Recording:rerun-xr-hongkong-authentic-source:c93e8c74a54340e9a525285262cec3b1"
       },
-      "semantic_revision": "e6d09be50116197eafc98d638dc29141475a51fd8738423cf6e629f533cc5f87",
-      "sha256": "1afeb7c155d10049aad2747665cef6eee019c0327a367c531b77733da556fb7a",
-      "bytes": 1250640,
-      "derivation": {
-        "format": "rerun-xr-portable-snapshot-derivation/1",
-        "snapshot_sha256": "a15ea36fc6c7393ee38ff68c878b6f8323dbf7c0474f1dbf161daf8fcb002b8b",
-        "previous_semantic_revision": "ae9dd370715ace5facb903024131e8d357ab07122f9b7ff30738bfa210931efe",
-        "replay_manifest_sha256": "207d4d699c053fdae255b16f1fa3516c117702d9d1ce657ade8e1a3152843e70",
-        "facts_sha256": "5ac29e7c42e8a616d1437d2acfa3ae975fe0f8fbd8d6f82eb7e179cd196e9c61"
-      },
+      "semantic_revision": "100d2fee1cb687cd03e7d11b17a21fe2e8dc1cf28e33d95b5308fcab03589cdf",
+      "sha256": "f3c6a7d3aa0bea4ac5c9c311ced8f55a58aaf90855e408efd9a80f6d791e4eb9",
+      "bytes": 841563,
       "example_id": "go2-moving",
-      "playback_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/current-packages/go2-moving",
-      "portable_snapshot_derivative": {
-        "snapshot": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/knowledge/go2-moving.json",
-        "old_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/packages/go2-moving",
-        "artifact": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/portable-derived/go2-moving.json",
-        "expected_snapshot_sha256": "a15ea36fc6c7393ee38ff68c878b6f8323dbf7c0474f1dbf161daf8fcb002b8b"
-      }
+      "semantic_bundle": "recording-corrections/hongkong/semantic60",
+      "playback_package": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/packages/go2-moving"
     },
     {
       "recording_id": "rec-2bff207210c35a978c04e75073de0bfb",

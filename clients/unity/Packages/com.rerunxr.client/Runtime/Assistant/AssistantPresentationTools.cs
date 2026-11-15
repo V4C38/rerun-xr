@@ -10,7 +10,7 @@ using Newtonsoft.Json.Linq;
 
 namespace RerunXR.Client.Assistant
 {
-    public enum AssistantPresentationKind { FocusSource, HighlightSource, Seek, SetPlayback, ShowPath, ShowPlot, HighlightGroup, HighlightRegion, ClearHighlights }
+    public enum AssistantPresentationKind { FocusSource, HighlightSource, Seek, SetPlayback, ShowPath, ShowPlot, HighlightGroup, HighlightRegion, ClearHighlights, SetSourceVisibility }
     public sealed class AssistantPresentationRequest
     {
         public string ActionId { get; }
@@ -18,9 +18,10 @@ namespace RerunXR.Client.Assistant
         public string? Reference { get; }
         public IReadOnlyList<string> References { get; }
         public bool? Playing { get; }
+        public bool? Visible { get; }
         public double? Speed { get; }
-        internal AssistantPresentationRequest(string actionId,AssistantPresentationKind kind,string? reference=null,bool? playing=null,double? speed=null,IEnumerable<string>? references=null)
-        {ActionId=actionId;Kind=kind;Reference=reference;References=Array.AsReadOnly(references?.ToArray()??Array.Empty<string>());Playing=playing;Speed=speed;}
+        internal AssistantPresentationRequest(string actionId,AssistantPresentationKind kind,string? reference=null,bool? playing=null,double? speed=null,IEnumerable<string>? references=null,bool? visible=null)
+        {ActionId=actionId;Kind=kind;Reference=reference;References=Array.AsReadOnly(references?.ToArray()??Array.Empty<string>());Playing=playing;Speed=speed;Visible=visible;}
         public static AssistantPresentationRequest Focus(string actionId,string reference)=>new AssistantPresentationRequest(AssistantValidation.Text(actionId,256,nameof(actionId)),AssistantPresentationKind.FocusSource,AssistantValidation.Text(reference,256,nameof(reference)));
     }
     /// <summary>Trusted application adapter: resolve handles, optionally context.TryFocus, register ActionId, then
@@ -42,7 +43,7 @@ namespace RerunXR.Client.Assistant
                     string? reference=(string?)args["ref"];
                     string[]? references=(args["refs"] as JArray)?.Values<string>().Select(v=>v!).ToArray();
                     if(references!=null&&references.Distinct(StringComparer.Ordinal).Count()!=references.Length)throw new ArgumentException("Highlight group cannot contain duplicate references");
-                    var request=new AssistantPresentationRequest(id,kind,reference,(bool?)args["playing"],(double?)args["speed"],references);
+                    var request=new AssistantPresentationRequest(id,kind,reference,(bool?)args["playing"],(double?)args["speed"],references,(bool?)args["visible"]);
                     PresentationReceipt receipt;
                     try{receipt=await actions.ExecuteAsync(context,request,cancellation);}
                     catch(OperationCanceledException){if(context.IsCurrent&&context.Snapshot.Actions.ContainsKey(id))context.TryReceipt(id,PresentationStatus.Canceled);throw;}
@@ -55,6 +56,7 @@ namespace RerunXR.Client.Assistant
                 });
             }
             var reference=AssistantToolCatalog.ObjectSchema(("ref",AssistantToolCatalog.StringSchema(256)));
+            Add("xr_set_source_visibility","Show or hide one canonical source reference through the same owner as the entity browser. Hidden actionable sources remain available. Does not restore separately closed views; visibility_applied alone does not prove rendered content. Require source_content_presented and a Presented receipt before claiming shown.",AssistantPresentationKind.SetSourceVisibility,AssistantToolCatalog.ObjectSchema(("ref",AssistantToolCatalog.StringSchema(256)),("visible",new JObject{["type"]="boolean"})));
             Add("xr_focus_source","Focus an existing recording semantic source reference, without inventing geometry or changing the user's head pose.",AssistantPresentationKind.FocusSource,reference);
             Add("xr_highlight_source","Highlight an existing visible source or semantic region; success requires actual presented highlight evidence.",AssistantPresentationKind.HighlightSource,reference);
             Add("xr_highlight_region","Show a registered source-bound inferred region surface artifact. This is approximate, unreviewed model inference; include that qualifier when describing it.",AssistantPresentationKind.HighlightRegion,reference);

@@ -34,7 +34,7 @@ def fixture(directory):
  terms='Object(c.jsxs)("div",{children:['+','.join(json.dumps(v) for v in required)+']})'
  evidence.mkdir();(evidence/'nuscenes-terms.js').write_text(terms);(evidence/'CarConcept-metadata.json').write_text('{"artist":"Original artist"}')
  hero.mkdir();(hero/'Hand.ply').mkdir();(hero/'Hand.ply/license.txt').write_text('Original archive BY3 notice')
- for name in ('camera-source.html','CarConcept-LICENSE.md','CarConcept-trademark.txt'):(hero/name).write_text('Original publisher evidence: '+name)
+ for name in ('camera-source.html','kenney-car-kit-source-page.html'):(hero/name).write_text('Original publisher evidence: '+name)
  brand=repo/'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand';brand.mkdir(parents=True)
  for model in ('Go2Robot','BimanualRig','SensorVehicle','HandCaptureRig','MriScanner','ReconstructionCamera'):
   path=brand/(model+'.bytes');path.write_bytes(b'fixture geometry '+model.encode())

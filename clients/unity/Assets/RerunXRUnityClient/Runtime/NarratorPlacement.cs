@@ -1,4 +1,5 @@
 using UnityEngine;
+using RerunXR.Client;
 
 namespace RerunXR.Presentation
 {
@@ -7,7 +8,8 @@ namespace RerunXR.Presentation
     {
         public const float ProjectionDepth=1.25f;
         public const float CalmMaximumSpeed=.16f,CalmMaximumAcceleration=.35f;
-        Vector3 position,velocity,anchor,initialRight,initialUp;
+        Vector3 position,velocity,anchor,initialRight,initialUp,manualTarget;
+        readonly Spring manualX=new Spring(),manualY=new Spring(),manualZ=new Spring();
         bool initialized,hadSubject,manual;
         long identity=-1;
         public bool LastPlacementClear=>float.IsFinite(position.sqrMagnitude);
@@ -17,14 +19,14 @@ namespace RerunXR.Presentation
         public Vector3 TravelVelocity=>velocity;
         public void Reset(){initialized=hadSubject=manual=false;velocity=Vector3.zero;identity=-1;}
         public bool ManuallyPlaced=>manual;
-        public void BeginManualPlacement(){manual=true;velocity=Vector3.zero;}
-        public void MoveManualPlacement(Vector3 world){if(manual&&float.IsFinite(world.sqrMagnitude))position=world;}
-        public void EndManualPlacement(){velocity=Vector3.zero;}
+        public void BeginManualPlacement(){manual=true;manualTarget=position;velocity=Vector3.zero;manualX.Value=manualX.Target=position.x;manualY.Value=manualY.Target=position.y;manualZ.Value=manualZ.Target=position.z;manualX.Velocity=manualY.Velocity=manualZ.Velocity=0;}
+        public void MoveManualPlacement(Vector3 world){if(manual&&float.IsFinite(world.sqrMagnitude))manualTarget=world;}
+        public void EndManualPlacement(){}
         Vector3 Desired(Vector3 subject,bool exact)=>exact?subject:subject+initialRight*.12f+initialUp*.10f;
         public Vector3 Recompose(Vector3? subject,bool exact,long targetIdentity)
         {
             if(!initialized)return position;
-            if(identity!=targetIdentity){identity=targetIdentity;manual=false;hadSubject=false;}
+            if(identity!=targetIdentity){identity=targetIdentity;hadSubject=false;}
             if(manual)return position;
             if(subject.HasValue){var next=Desired(subject.Value,exact);if(hadSubject)position+=next-anchor;anchor=next;}
             else if(hadSubject)velocity=Vector3.zero;
@@ -32,9 +34,10 @@ namespace RerunXR.Presentation
         }
         public Vector3 Resolve(Camera camera,Vector3? subject,float dt,bool exact=false,long targetIdentity=0)
         {
-            if(!initialized){initialRight=camera.transform.right;initialUp=camera.transform.up;position=camera.transform.TransformPoint(new Vector3(-.42f,-.13f,ProjectionDepth));initialized=true;}
+            if(!initialized){initialRight=camera.transform.right;initialUp=Vector3.up;position=camera.transform.TransformPoint(new Vector3(-.42f,-.13f,ProjectionDepth));initialized=true;}
             Recompose(subject,exact,targetIdentity);
-            if(manual||!hadSubject)return position;
+            if(manual){manualX.Target=manualTarget.x;manualY.Target=manualTarget.y;manualZ.Target=manualTarget.z;manualX.Step(dt,.12);manualY.Step(dt,.12);manualZ.Step(dt,.12);position=new Vector3((float)manualX.Value,(float)manualY.Value,(float)manualZ.Value);velocity=new Vector3((float)manualX.Velocity,(float)manualY.Velocity,(float)manualZ.Velocity);return position;}
+            if(!hadSubject)return position;
             float maximumSpeed=exact?.65f:CalmMaximumSpeed,maximumAcceleration=exact?2.5f:CalmMaximumAcceleration;
             for(float remaining=Mathf.Clamp(dt,0,.08f);remaining>0;){float step=Mathf.Min(.01f,remaining);remaining-=step;
                 var acceleration=Vector3.ClampMagnitude((anchor-position)*(exact?64:16)-velocity*(exact?16:8),maximumAcceleration);

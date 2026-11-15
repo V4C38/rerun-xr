@@ -67,7 +67,7 @@ namespace RerunXR.Presentation
         internal RoundedPanelGraphic DepthWell=>dataWell;
         RerunTheme theme;RectTransform headerRoot;
         RoundedPanelGraphic rim,titleSurface,panelSurface,dataWell;
-        Image titleIcon; Rect fullTitleRect; public bool TitleVisible{get;private set;}=true;
+        Rect fullTitleRect; public bool TitleVisible{get;private set;}=true;
         public Text Title {get;private set;}
         public Text Metadata {get;private set;}
         public Vector2 PanelSize {get;private set;}
@@ -75,7 +75,7 @@ namespace RerunXR.Presentation
         public Rect TitleRect {get;private set;}
         // Grabbing remains available when a recorded blueprint hides visual chrome.
         public Rect GrabRect=>fullTitleRect;
-        public int ChromeNodeCount=>7;
+        public int ChromeNodeCount=>6;
         public bool Hovered {get;private set;}
         public bool Selected {get;private set;}
         public void Initialize(RerunTheme colors,PanelIcon icon,string title,Vector2 size)
@@ -88,10 +88,9 @@ namespace RerunXR.Presentation
             TitleRect=new Rect(rect.x+1,rect.yMax-theme.titleBarHeight-1,rect.width-2,theme.titleBarHeight);
             fullTitleRect=TitleRect;
             titleSurface=Surface(transform,"Title row",TitleRect,theme.title,theme.radiusPanel-1);
-            titleIcon=Icon(transform,icon,new Rect(rect.x+theme.viewPadding,TitleRect.center.y-7,14,14),theme.text);
-            Title=Label(transform,title,new Rect(rect.x+theme.viewPadding+22,TitleRect.y,rect.width-190,TitleRect.height),theme,20);
+            Title=Label(transform,title,new Rect(rect.x+theme.viewPadding,TitleRect.y,rect.width-190,TitleRect.height),theme,20);
             Metadata=Label(transform,"",new Rect(rect.xMax-150,TitleRect.y,138,TitleRect.height),theme,theme.smallSize,true);Metadata.alignment=TextAnchor.MiddleRight;Metadata.color=theme.textSubdued;
-            if(headerRoot==null){var header=new GameObject("Full-height title",typeof(RectTransform));header.transform.SetParent(transform,false);headerRoot=header.GetComponent<RectTransform>();foreach(var graphic in new Graphic[]{titleSurface,titleIcon,Title,Metadata})graphic.transform.SetParent(headerRoot,false);}
+            if(headerRoot==null){var header=new GameObject("Full-height title",typeof(RectTransform));header.transform.SetParent(transform,false);headerRoot=header.GetComponent<RectTransform>();foreach(var graphic in new Graphic[]{titleSurface,Title,Metadata})graphic.transform.SetParent(headerRoot,false);}
             headerRoot.sizeDelta=size;
             ContentRect=new Rect(rect.x+theme.viewPadding,rect.y+theme.viewPadding,rect.width-2*theme.viewPadding,rect.height-theme.titleBarHeight-2*theme.viewPadding);
             dataWell=Surface(transform,"Data well",ContentRect,theme.dataWell,theme.radiusWell);
@@ -105,12 +104,12 @@ namespace RerunXR.Presentation
             void Place(Graphic graphic,Rect area){graphic.rectTransform.anchoredPosition=area.center;graphic.rectTransform.sizeDelta=area.size;}
             Place(rim,rect);Place(panelSurface,Inset(rect,theme.hairline));
             fullTitleRect=new Rect(rect.x+1,rect.yMax-theme.titleBarHeight-1,rect.width-2,theme.titleBarHeight);TitleRect=TitleVisible?fullTitleRect:Rect.zero;
-            Place(titleSurface,fullTitleRect);Place(titleIcon,new Rect(rect.x+theme.viewPadding,fullTitleRect.center.y-7,14,14));
-            Place(Title,new Rect(rect.x+theme.viewPadding+22,fullTitleRect.y,rect.width-190,fullTitleRect.height));Place(Metadata,new Rect(rect.xMax-150,fullTitleRect.y,138,fullTitleRect.height));
+            Place(titleSurface,fullTitleRect);
+            Place(Title,new Rect(rect.x+theme.viewPadding,fullTitleRect.y,rect.width-190,fullTitleRect.height));Place(Metadata,new Rect(rect.xMax-150,fullTitleRect.y,138,fullTitleRect.height));
             ContentRect=new Rect(rect.x+theme.viewPadding,rect.y+theme.viewPadding,rect.width-2*theme.viewPadding,rect.height-theme.titleBarHeight-2*theme.viewPadding);Place(dataWell,ContentRect);
         }
-        public void LiftTitle(float amount){fullTitleRect.y+=amount;if(TitleVisible)TitleRect=fullTitleRect;foreach(var graphic in new Graphic[]{titleSurface,titleIcon,Title,Metadata})if(graphic!=null)graphic.rectTransform.anchoredPosition+=Vector2.up*amount;}
-        public void SetTitleVisible(bool visible){if(TitleVisible==visible)return;TitleVisible=visible;TitleRect=visible?fullTitleRect:Rect.zero;titleSurface?.gameObject.SetActive(visible);titleIcon?.gameObject.SetActive(visible);Title?.gameObject.SetActive(visible);Metadata?.gameObject.SetActive(visible);}
+        public void LiftTitle(float amount){fullTitleRect.y+=amount;if(TitleVisible)TitleRect=fullTitleRect;foreach(var graphic in new Graphic[]{titleSurface,Title,Metadata})if(graphic!=null)graphic.rectTransform.anchoredPosition+=Vector2.up*amount;}
+        public void SetTitleVisible(bool visible){if(TitleVisible==visible)return;TitleVisible=visible;TitleRect=visible?fullTitleRect:Rect.zero;titleSurface?.gameObject.SetActive(visible);Title?.gameObject.SetActive(visible);Metadata?.gameObject.SetActive(visible);}
         public void SetState(bool hover,bool selected)
         {
             Hovered=hover;Selected=selected;

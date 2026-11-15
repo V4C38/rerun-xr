@@ -33,6 +33,18 @@ namespace RerunXR.Client.Assistant
             var decoded=new AssistantPcmStreamBuffer();var receipt=await speech.SpeakAsync(answer,decoded.Append,cancellation).ConfigureAwait(false);decoded.Complete(receipt);
             return new Result(answer,new JObject{["scope"]="Generated spoken fixture through uncached production TTS, STT, Responses and TTS; not human microphone speech",["result"]="passed",["fixture_frames"]=fixtureReceipt.Frames,["transcript_present"]=true,["response_marker_preserved"]=true,["answer_frames"]=receipt.Frames,["answer_pcm_sha256"]=receipt.Sha256,["authored_or_disk_cache_used"]=false});
         }
+        public static async Task<Result> RunCapturedAsync(OpenAiSpeechClient speech,IAssistantModelClient model,byte[] wav,CancellationToken cancellation)
+        {
+            OpenAiSpeechClient.ValidateCapture(wav);
+            string transcript=await speech.TranscribeAsync(wav,cancellation).ConfigureAwait(false);
+            if(string.IsNullOrWhiteSpace(transcript))throw new InvalidDataException("Human capture produced no transcript");
+            var response=await model.CompleteAsync(new AssistantStamp(1,1,1,0),new JArray(
+                new JObject{["role"]="system",["content"]="You are checking a headset voice connection. Reply to the user's recognized speech in one brief sentence, at most 50 words. Do not invoke tools."},
+                new JObject{["role"]="user",["content"]=transcript}),new JArray(),cancellation).ConfigureAwait(false);
+            string answer=string.Join(" ",((JArray?)response["output"]??new JArray()).OfType<JObject>().Where(x=>(string?)x["type"]=="message").SelectMany(x=>(x["content"] as JArray??new JArray()).OfType<JObject>()).Where(x=>(string?)x["type"]=="output_text").Select(x=>(string?)x["text"]??""));
+            if(string.IsNullOrWhiteSpace(answer)||answer.Length>2048)throw new InvalidDataException("Human voice response is outside bounds");
+            return new Result(answer,new JObject{["scope"]="Physical microphone WAV through production STT and Responses; answer continues through production PCM playback",["result"]="passed",["captured_wav_transcribed"]=true,["transcript_present"]=true,["response_present"]=true,["utterance_recorded"]=false,["authored_or_disk_cache_used"]=false});
+        }
         public static byte[] CaptureWave(byte[] pcm)
         {
             if(pcm==null||pcm.Length<4||pcm.Length%2!=0)throw new InvalidDataException("Invalid live fixture PCM");

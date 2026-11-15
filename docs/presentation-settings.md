@@ -32,10 +32,28 @@ available. UI capture and tracking loss release/block background manipulation.
 
 Room position is never saved. Reopening places the workspace in front of the user. Reset changes scale and arc offsets without moving the current room position or changing the source cursor. A saved playback preference is restored only on initial paused, non-navigation playback. Restoring or resetting local preferences never changes a linked group's shared playback clock; follow-live is left alone.
 
-Storage retains up to 16 applications, 128 panel moves per application and eight canonical HTTPS origins. Least recently used entries are evicted. Per-application and panel identities are SHA-256 hashes, not plaintext source/application names. Offsets and scales must be finite and are clamped to current presentation limits. Storage is two checksum-validated JSON slots of at most 512 KiB each, with strict schema/count/depth validation and backup/default recovery. Changes apply in memory if device storage fails; the preferences page displays the storage diagnostic. Reset and forget operations write both slots so a valid old backup does not resurrect forgotten state. Reset also blocks migration from old keys.
+Storage retains up to 16 applications, 128 panel moves per application and eight canonical HTTPS origins. Least recently used entries are evicted. Per-application and panel identities are SHA-256 hashes, not plaintext source/application names. Offsets and scales must be finite. Data scale accepts every positive finite value whose resulting transform remains representable; the circle retains its independent 250% limit, and panel resizing retains its existing bounds. Valid extreme data scales round-trip through the settings journal. Storage is two checksum-validated JSON slots of at most 512 KiB each, with strict schema/count/depth validation and backup/default recovery. Changes apply in memory if device storage fails; the preferences page displays the storage diagnostic. Reset and forget operations write both slots so a valid old backup does not resurrect forgotten state. Reset also blocks migration from old keys.
 
 Recent hosts contain only an HTTPS origin, including an optional port. User information, source paths, query strings, fragments, PINs, authentication tokens and certificates are never stored. Pairing credentials remain in memory. Forget one origin or all origins from Preferences. The old raw endpoint key is removed on startup. Existing legacy scalar/panel values migrate lazily only when their exact known key is visited and validates; reset tombstones prevent their resurrection. Legacy keys cannot be enumerated portably and are not used for new writes.
 
 Reduced motion and handedness are device-wide boolean preferences. Reset application settings leaves these choices and recent hosts intact; hosts have separate explicit forget controls.
 
 Verification combines independent managed malformed-input/reopen/storage-bound tests with `RerunXR.Spikes.Editor.PreferenceReplayVerification.Run`. The Editor helper replays the authentic Go2 source, saves through real title grabs and map-scale release callbacks, creates a fresh repository from isolated real PlayerPrefs, reconnects to fresh runtime panels, and exercises preferences through pointer target 20. It checks source identity/cursor invariance and room-position behavior. Its recent-origin entry is an explicitly synthetic UI fixture and does not perform a network connection. Physical input and device storage remain hardware checks until executed on the headset.
+
+Bundled source presentation is declared in each catalogue entry's source-bound
+`presentation_profile`: initial content multiplier, canonical subject anchor,
+pin availability/default, permanent-label policy and friendly display aliases.
+Go2 and nuScenes start at eight times their normal fit scale with the same
+circle radius. Their subject pin starts enabled; MASt3R offers pinning initially
+disabled. Data dragging releases pinning while circle dragging preserves it.
+Aliases only change display text, leaving source identities and assistant
+references intact. MRI has no permanent subject label.
+
+Library thumbnails are actual Unity production runtime data views, captured by
+`RerunXR.Spikes.Editor.RuntimeRecordingThumbnails.Run` with the final six-package
+root in `RERUN_XR_UI_EXAMPLE_ROOT`. Capture output goes to
+`$RERUN_XR_BUILDS/runtime-thumbnails`; `scripts/materialize-runtime-thumbnails.py`
+checks source, manifest, profile and image hashes before installing all six.
+Introductory hero art remains separate. Credits show one concise page per
+recording; full licences and modification notices remain in the packaged
+notice files and source-bound credits catalogue.

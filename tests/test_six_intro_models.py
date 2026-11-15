@@ -18,7 +18,7 @@ class OriginalIntroModelTests(unittest.TestCase):
    vertices=list(struct.iter_unpack('<3f',raw[16:16+12*n]));self.assertTrue(all(abs(v)<1 for p in vertices for v in p))
    normals=list(struct.iter_unpack('<3f',raw[16+12*n:16+24*n]));self.assertTrue(all(abs(sum(c*c for c in normal)-1)<.001 for normal in normals))
    indices=struct.unpack_from('<'+'I'*count,raw,16+28*n);self.assertLess(max(indices),n)
-   provenance=json.loads((folder/(name+'-provenance.json')).read_text());self.assertEqual(provenance['output_sha256'],hashlib.sha256(raw).hexdigest());self.assertIn('source_sha256',provenance);self.assertEqual(provenance['license'],{'BimanualRig':'BSD-3-Clause AND BSD-2-Clause','HandCaptureRig':'CC-BY-3.0','ReconstructionCamera':'CC0-1.0','SensorVehicle':'CC-BY-4.0'}[name]);self.assertNotIn('Original authored geometry',provenance['source']);self.assertTrue((folder/(name+'-LICENSE.txt')).is_file())
+   provenance=json.loads((folder/(name+'-provenance.json')).read_text());self.assertEqual(provenance['output_sha256'],hashlib.sha256(raw).hexdigest());self.assertIn('source_sha256',provenance);self.assertEqual(provenance['license'],{'BimanualRig':'BSD-3-Clause AND BSD-2-Clause','HandCaptureRig':'CC-BY-3.0','ReconstructionCamera':'CC0-1.0','SensorVehicle':'CC0-1.0'}[name]);self.assertNotIn('Original authored geometry',provenance['source']);self.assertTrue((folder/(name+'-LICENSE.txt')).is_file())
    self.assertEqual(provenance['vertices'],n);self.assertEqual(provenance['triangles'],count//3)
  def test_six_profiles_have_matching_narration_in_both_languages(self):
   source=(ROOT/'clients/unity/Assets/RerunXRUnityClient/Runtime/ExampleIntroduction.cs').read_text()

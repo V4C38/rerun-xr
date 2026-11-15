@@ -1,8 +1,41 @@
 {
-  "source": "Licensed illustrative intro model render",
-  "mesh_resource": "RerunXR/Brand/ReconstructionCamera",
-  "mesh_sha256": "0f4695e2695debf6a70ea577c9f12939a05f2b923124154ab3a03d8763e5b894",
-  "mesh_provenance_sha256": "ece92d0dc851da318fd86433fd886d44e9feaadd4c8d05e06542722047459665",
-  "output_sha256": "391e183c623785caf9e18bdecf5420ba0131ac15589cb7f2be3db6130deb87a6",
-  "render": "Same orthographic source-mesh RGB/depth rasterizer as menu relief; no recorded camera image or inferred depth"
+  "schema": 1,
+  "id": "mast3r-slam",
+  "application_capture": true,
+  "capture_kind": "Unity production runtime 3D data view; framing camera; UI canvases and introductory hero geometry excluded",
+  "camera_position": [
+    0.0,
+    1.65377021,
+    -0.3990785
+  ],
+  "camera_field_of_view": 35,
+  "source_sha256": "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52",
+  "manifest_sha256": "a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09",
+  "cursor": "1200",
+  "presentation_profile": {
+    "schema": 1,
+    "source_sha256": "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52",
+    "initial_content_multiplier": 1,
+    "subject_anchor_path": "/world/current_camera/pinhole",
+    "default_pin": false,
+    "pin_available": true,
+    "permanent_label": true,
+    "display_aliases": {
+      "/world/go2/body_axes": "Unitree Go2",
+      "/world/lidar/static": "Street surroundings",
+      "/world/lidar/moving": "Moving objects",
+      "/world/ego": "Recording vehicle",
+      "/world/cameras/side/depth": "UR5e arm",
+      "/world/current_camera/pinhole": "Estimated camera pose",
+      "/world/prior_map": "Prior map",
+      "/world/instantaneous_lidar": "Live LiDAR",
+      "/world/go2/authored_wire_box": "Robot proxy"
+    }
+  },
+  "dimensions": [
+    600,
+    400
+  ],
+  "thumbnail_sha256": "71201b346356e3fcc2486ce55f5e2238ba86333a30fb6ad6f1382440575e14af",
+  "filename": "mast3r-slam.png"
 }

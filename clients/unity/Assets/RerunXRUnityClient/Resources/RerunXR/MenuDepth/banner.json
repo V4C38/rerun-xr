@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "images": [
+    {
+      "source_resource": "RerunXR/Brand/MenuHero",
+      "source_sha256": "95acc5832b5ec42ce8ca3e8250ef509b69ea7f5c0518e10b181730b78cd7e504",
+      "presentation_resource": "RerunXR/Brand/MenuHero",
+      "presentation_sha256": "95acc5832b5ec42ce8ca3e8250ef509b69ea7f5c0518e10b181730b78cd7e504",
+      "depth_resource": "RerunXR/MenuDepth/banner",
+      "depth_sha256": "a8a60cf7cb0a77cc611e879231709475a391935efc74df79d35ee94782547efb",
+      "max_depth_metres": 0.035,
+      "depth_semantics": "Relative inferred illustrative relief; not measured robot geometry",
+      "model": "Depth Anything V2 Small",
+      "model_sha256": "715fade13be8f229f8a70cc02066f656f2423a59effd0579197bbf57860e1378",
+      "model_license": "Apache-2.0",
+      "source_size": [
+        1000,
+        562
+      ],
+      "depth_size": [
+        512,
+        288
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "source": "Licensed illustrative intro model render",
+  "mesh_resource": "RerunXR/Brand/SensorVehicle",
+  "mesh_sha256": "e2c3340092da8ea166e20bcc2c3727d89743e25e27a28e01f7c8f7c392d15a5e",
+  "mesh_provenance_sha256": "024f3a97f64bca3ab9964831f93b304efa8fd42c2abf184a9b89f8caa2bcd961",
+  "output_sha256": "0b8ca5fa28d9fa22ab5985a4b920da7a0eb720625e316bc59abf0198b9f696e1",
+  "render": "Same orthographic source-mesh RGB/depth rasterizer as menu relief; no recorded camera image or inferred depth"
+}

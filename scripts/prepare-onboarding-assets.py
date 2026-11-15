@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 # Independent source qualification pins; nuScenes remains closed until source fidelity passes.
-SOURCE_PINS={'go2-moving':'0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992',
+SOURCE_PINS={'go2-moving':'efba185b5e3f49c20a4f464c68c629553ce24e167420b72b79bd9b6b71bee614',
              'nuscenes':'92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5'}
 
 def branding(output):
@@ -108,7 +108,7 @@ def excerpt(root,name,output,package=None):
     manifest_sha=hashlib.sha256((source.path/'manifest.json').read_bytes()).hexdigest()
     provenance=dict(source=name,source_manifest_sha256=manifest_sha,source_rrd_sha256=SOURCE_PINS[name],source_package=str(source.path),
         coordinate_conversion='Original prepared root transform then source XYZ -> Unity(-X,Z,Y); no synthetic geometry',
-        rights='HK recording-specific redistribution unresolved; local development only' if name=='go2-moving' else 'nuScenes CC BY-NC-SA 4.0 plus publisher Dataset Terms (Motional AD Inc. and affiliates); source excerpt/presentation adaptation remains CC BY-NC-SA 4.0, separate from MIT application code; retain Dataset Terms privacy, no-endorsement/association and third-party exceptions')
+        rights='DimOS Hong Kong recording: Apache-2.0; retain source-specific licence and attribution from DataCredits' if name=='go2-moving' else 'nuScenes CC BY-NC-SA 4.0 plus publisher Dataset Terms (Motional AD Inc. and affiliates); source excerpt/presentation adaptation remains CC BY-NC-SA 4.0, separate from MIT application code; retain Dataset Terms privacy, no-endorsement/association and third-party exceptions')
     if name=='nuscenes':
         target=(first+last)//2;paths=['/world/lidar/static','/world/lidar/moving'];scene=source.scene(target)
         samples=[source.points(scene,path) for path in paths]
@@ -173,7 +173,7 @@ def excerpt(root,name,output,package=None):
     (output/'StartupPoints-provenance.json').write_text(json.dumps(dict(source='DimOS Hong Kong Go2; source-bound prior map/current scan samples',source_manifest_sha256=manifest_sha,
         source_excerpt_sha256=provenance['output_sha256'],point_buffer_sha256=hashlib.sha256((output/'StartupPoints.bytes').read_bytes()).hexdigest(),
         illustration_sha256=hashlib.sha256((output/'StartupLidar.png').read_bytes()).hexdigest(),points=1280,
-        rights='local/private development only; recording-specific rights unresolved'),indent=2)+'\n')
+        rights='DimOS Hong Kong recording: Apache-2.0; retain source-specific licence and attribution from DataCredits'),indent=2)+'\n')
     return provenance
 
 

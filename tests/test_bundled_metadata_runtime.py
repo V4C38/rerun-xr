@@ -29,7 +29,7 @@ class BundledMetadataRuntimeTests(unittest.TestCase):
             catalogues=[fixture_path]
             if catalogue.is_file():catalogues.append(catalogue)
             harness=r'''
-using System;using System.IO;using System.Linq;using System.Collections.Generic;using Newtonsoft.Json.Linq;
+using System;using System.IO;using System.Linq;using System.Collections.Generic;using Newtonsoft.Json.Linq;using RerunXR.Presentation;
 public struct Vector3 { public float x,y,z;public Vector3(float a,float b,float c){x=a;y=b;z=c;}public float sqrMagnitude=>x*x+y*y+z*z;public static Vector3 operator +(Vector3 a,Vector3 b)=>new(a.x+b.x,a.y+b.y,a.z+b.z);public static Vector3 operator -(Vector3 a,Vector3 b)=>new(a.x-b.x,a.y-b.y,a.z-b.z);public static Vector3 operator /(Vector3 a,float b)=>new(a.x/b,a.y/b,a.z/b); }
 public struct Bounds {public Bounds(Vector3 c,Vector3 s){} }
 class SourceFloorFit {public static SourceFloorFit Read(JToken t,string source)=>null;}
@@ -47,7 +47,7 @@ class Program {static void Main(string[] args){
  foreach(var path in args){
  var actual=File.ReadAllText(path);Resources.Text=actual;
  if(new Presenter().BundledRecordings.Count!=6)throw new Exception("actual catalogue failed admission");
- foreach(var field in new[]{"spatial_fit","runtime_qualification"}){
+ foreach(var field in new[]{"spatial_fit","runtime_qualification","presentation_profile"}){
   foreach(bool explicitNull in new[]{false,true}){
    var root=JObject.Parse(actual);foreach(JObject entry in root["recordings"]){if(explicitNull)entry[field]=JValue.CreateNull();else entry.Remove(field);entry["initial_cursor"]=JValue.CreateNull();}
    Resources.Text=root.ToString();if(new Presenter().BundledRecordings.Count!=6)throw new Exception("optional null/missing rejected");
@@ -64,7 +64,8 @@ class Program {static void Main(string[] args){
             harness=harness.replace('/*INFO*/',info).replace('/*GETTER*/',getter).replace('/*OPTIONAL*/',optional).replace('/*HASH*/',hash_method)
             (folder/'Program.cs').write_text(harness)
             project=ROOT/'clients/dotnet/RerunXRClient/RerunXRClient.csproj'
-            (folder/'Harness.csproj').write_text(f'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net9.0</TargetFramework></PropertyGroup><ItemGroup><ProjectReference Include="{project}" /></ItemGroup></Project>')
+            profile=RUNTIME/'RecordingPresentationProfile.cs'
+            (folder/'Harness.csproj').write_text(f'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net9.0</TargetFramework></PropertyGroup><ItemGroup><ProjectReference Include="{project}" /><Compile Include="{profile}" /></ItemGroup></Project>')
             result=subprocess.run(['dotnet','run','--project',str(folder/'Harness.csproj'),'--artifacts-path',str(folder/'artifacts'),'--',*[str(path) for path in catalogues]],capture_output=True,text=True,timeout=120)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             print(result.stdout)

@@ -65,7 +65,18 @@ namespace RerunXR.Presentation
         {
             if(!context.IsCurrent)throw new OperationCanceledException(cancellation);
             bool shown=false;JObject evidence=null;
-            if(request.Kind==AssistantPresentationKind.ClearHighlights)
+            if(request.Kind==AssistantPresentationKind.SetSourceVisibility)
+            {
+                if(request.Reference==null||!request.Visible.HasValue||!sources.TryGetValue(request.Reference,out var source)||!owner.AssistantCanSetSourceVisibility(source.Entity))throw new NotSupportedException("Source is not an actionable member of the active recording");
+                if(!context.TryRegisterAction(request.ActionId))throw new OperationCanceledException(cancellation);
+                bool wanted=request.Visible.Value;owner.WorkspacePanels.SetSourceVisible(source.Entity,wanted);
+                bool applied=owner.WorkspacePanels.SourceVisible(source.Entity)==wanted;
+                if(!applied)throw new InvalidOperationException("Source visibility owner did not admit the change");
+                if(!wanted||owner.AssistantSourceVisibilityPresented(source.Entity,true))shown=await owner.AssistantWaitForFrame(()=>owner.AssistantSourceVisibilityPresented(source.Entity,wanted),()=>context.IsCurrent&&owner.AssistantCanSetSourceVisibility(source.Entity)&&owner.WorkspacePanels.SourceVisible(source.Entity)==wanted,cancellation);
+                evidence=new JObject{["source_ref"]=request.Reference,["visibility_requested"]=wanted,["visibility_applied"]=applied,["source_content_presented"]=wanted&&shown,["separately_closed_views_preserved"]=true,["rendering_note"]=shown?null:"Visibility filter applied; source rendering is not confirmed in the current view",["recording"]=context.Snapshot.Recording?.ToJson()};
+                return new PresentationReceipt(request.ActionId,context.Stamp,shown?PresentationStatus.Presented:PresentationStatus.Applied,evidence:evidence);
+            }
+            else if(request.Kind==AssistantPresentationKind.ClearHighlights)
             {
                 if(!context.TryFocus(new AssistantFocus("idle","Narrator",AssistantTargetKind.Idle))||!context.TryRegisterAction(request.ActionId))throw new OperationCanceledException(cancellation);
                 memory.InvalidateCurrentGroup();pendingGroups.Clear();regionViews.Clear();displayedRegions.Clear();sourceGroupMemoryId=null;pathArtifactRef=pathViewId=null;

@@ -20,9 +20,11 @@ namespace RerunXR.Presentation
             // A wrist surface has no floating-window chrome or persistence.
             var window=go.GetComponent<PanelWindowController>();if(window!=null)Destroy(window);
         }
+        public bool EligibleForPresentation=>owner!=null&&owner.Ready&&owner.ConnectionWizard?.PresentationOpen!=true&&owner.motion!=null&&owner.motion.ContentReady&&owner.motion.requested&&!owner.motion.MenuSuspended&&owner.motion.MenuVisibility>=.999f;
         void LateUpdate()
         {
             if(Panel==null||owner.view==null)return;
+            if(!EligibleForPresentation){HideImmediately();return;}
             SubsystemManager.GetSubsystems(systems);var system=systems.Find(s=>s.running);
             bool Pose(XRHand hand,out Pose pose){pose=default;return hand.isTracked&&hand.GetJoint(XRHandJointID.Wrist).TryGetPose(out pose);}
             var origin=owner.view.transform.parent;

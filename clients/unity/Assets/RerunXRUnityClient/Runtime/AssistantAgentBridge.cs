@@ -75,7 +75,7 @@ namespace RerunXR.Presentation
         void ConfigureTools(){
             if(queries==null||app==null)return;
             tools=new AssistantToolCatalog();tools.RegisterDefaultQueries(queries,()=>recordingId);AssistantPresentationTools.Register(tools,presentation);
-            AssistantNarrationTools.Register(tools,new AssistantNarrationAdapter(presentation,narrator));AssistantAppTools.Register(tools,app);
+            AssistantNarrationTools.Register(tools,new AssistantNarrationAdapter(presentation,narrator));AssistantAppTools.Register(tools,app);AssistantWorkspaceTools.Register(tools,new AssistantWorkspaceActions(owner));
             tools.Register("xr_resolve_reference","Resolve a displayed number, color or name from the last acknowledged highlight group. Ask a short clarification when ambiguous.",AssistantToolCatalog.ObjectSchema(("alias",AssistantToolCatalog.StringSchema(256))),(context,args,ct)=>{var found=memory.ResolveCurrentGroup((string)args["alias"]);return Task.FromResult<JToken>(found==null?new JObject{["ambiguous_or_missing"]=true}:new JObject{["target"]=found.ToJson()});});
             tools.Register("xr_reference_times","Read registered seek references for the frozen utterance frame and original speech. Model-supplied times are not accepted.",AssistantToolCatalog.ObjectSchema(),(context,args,ct)=>Task.FromResult<JToken>(seeks.ReferenceTimes(context.Stamp)));
             tools.ResultDecorator=presentation.DecorateResult;var provider=privateModel??(IAssistantModelClient)service;model=provider==null?null:new AssistantModelTurnLoop(provider,tools,applicationFacts:app.Context);

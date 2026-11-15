@@ -10,8 +10,8 @@
       "license": "Apache-2.0",
       "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
       "original_notice_text": "                                 Apache License\n                           Version 2.0, January 2004\n                        http://www.apache.org/licenses/\n\n   Copyright 2025 Dimensional Inc.\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n       http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n\n\n                              Apache License\n                        Version 2.0, January 2004\n                     http://www.apache.org/licenses/\n\nTERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION\n\n1. Definitions.\n\n   \"License\" shall mean the terms and conditions for use, reproduction,\n   and distribution as defined by Sections 1 through 9 of this document.\n\n   \"Licensor\" shall mean the copyright owner or entity authorized by\n   the copyright owner that is granting the License.\n\n   \"Legal Entity\" shall mean the union of the acting entity and all\n   other entities that control, are controlled by, or are under common\n   control with that entity. For the purposes of this definition,\n   \"control\" means (i) the power, direct or indirect, to cause the\n   direction or management of such entity, whether by contract or\n   otherwise, or (ii) ownership of fifty percent (50%) or more of the\n   outstanding shares, or (iii) beneficial ownership of such entity.\n\n   \"You\" (or \"Your\") shall mean an individual or Legal Entity\n   exercising permissions granted by this License.\n\n   \"Source\" form shall mean the preferred form for making modifications,\n   including but not limited to software source code, documentation\n   source, and configuration files.\n\n   \"Object\" form shall mean any form resulting from mechanical\n   transformation or translation of a Source form, including but\n   not limited to compiled object code, generated documentation,\n   and conversions to other media types.\n\n   \"Work\" shall mean the work of authorship, whether in Source or\n   Object form, made available under the License, as indicated by a\n   copyright notice that is included in or attached to the work\n   (an example is provided in the Appendix below).\n\n   \"Derivative Works\" shall mean any work, whether in Source or Object\n   form, that is based on (or derived from) the Work and for which the\n   editorial revisions, annotations, elaborations, or other modifications\n   represent, as a whole, an original work of authorship. For the purposes\n   of this License, Derivative Works shall not include works that remain\n   separable from, or merely link (or bind by name) to the interfaces of,\n   the Work and Derivative Works thereof.\n\n   \"Contribution\" shall mean any work of authorship, including\n   the original version of the Work and any modifications or additions\n   to that Work or Derivative Works thereof, that is intentionally\n   submitted to Licensor for inclusion in the Work by the copyright owner\n   or by an individual or Legal Entity authorized to submit on behalf of\n   the copyright owner. For the purposes of this definition, \"submitted\"\n   means any form of electronic, verbal, or written communication sent\n   to the Licensor or its representatives, including but not limited to\n   communication on electronic mailing lists, source code control systems,\n   and issue tracking systems that are managed by, or on behalf of, the\n   Licensor for the purpose of discussing and improving the Work, but\n   excluding communication that is conspicuously marked or otherwise\n   designated in writing by the copyright owner as \"Not a Contribution.\"\n\n   \"Contributor\" shall mean Licensor and any individual or Legal Entity\n   on behalf of whom a Contribution has been received by Licensor and\n   subsequently incorporated within the Work.\n\n2. Grant of Copyright License. Subject to the terms and conditions of\n   this License, each Contributor hereby grants to You a perpetual,\n   worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n   copyright license to reproduce, prepare Derivative Works of,\n   publicly display, publicly perform, sublicense, and distribute the\n   Work and such Derivative Works in Source or Object form.\n\n3. Grant of Patent License. Subject to the terms and conditions of\n   this License, each Contributor hereby grants to You a perpetual,\n   worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n   (except as stated in this section) patent license to make, have made,\n   use, offer to sell, sell, import, and otherwise transfer the Work,\n   where such license applies only to those patent claims licensable\n   by such Contributor that are necessarily infringed by their\n   Contribution(s) alone or by combination of their Contribution(s)\n   with the Work to which such Contribution(s) was submitted. If You\n   institute patent litigation against any entity (including a\n   cross-claim or counterclaim in a lawsuit) alleging that the Work\n   or a Contribution incorporated within the Work constitutes direct\n   or contributory patent infringement, then any patent licenses\n   granted to You under this License for that Work shall terminate\n   as of the date such litigation is filed.\n\n4. Redistribution. You may reproduce and distribute copies of the\n   Work or Derivative Works thereof in any medium, with or without\n   modifications, and in Source or Object form, provided that You\n   meet the following conditions:\n\n   (a) You must give any other recipients of the Work or\n       Derivative Works a copy of this License; and\n\n   (b) You must cause any modified files to carry prominent notices\n       stating that You changed the files; and\n\n   (c) You must retain, in the Source form of any Derivative Works\n       that You distribute, all copyright, patent, trademark, and\n       attribution notices from the Source form of the Work,\n       excluding those notices that do not pertain to any part of\n       the Derivative Works; and\n\n   (d) If the Work includes a \"NOTICE\" text file as part of its\n       distribution, then any Derivative Works that You distribute must\n       include a readable copy of the attribution notices contained\n       within such NOTICE file, excluding those notices that do not\n       pertain to any part of the Derivative Works, in at least one\n       of the following places: within a NOTICE text file distributed\n       as part of the Derivative Works; within the Source form or\n       documentation, if provided along with the Derivative Works; or,\n       within a display generated by the Derivative Works, if and\n       wherever such third-party notices normally appear. The contents\n       of the NOTICE file are for informational purposes only and\n       do not modify the License. You may add Your own attribution\n       notices within Derivative Works that You distribute, alongside\n       or as an addendum to the NOTICE text from the Work, provided\n       that such additional attribution notices cannot be construed\n       as modifying the License.\n\n   You may add Your own copyright statement to Your modifications and\n   may provide additional or different license terms and conditions\n   for use, reproduction, or distribution of Your modifications, or\n   for any such Derivative Works as a whole, provided Your use,\n   reproduction, and distribution of the Work otherwise complies with\n   the conditions stated in this License.\n\n5. Submission of Contributions. Unless You explicitly state otherwise,\n   any Contribution intentionally submitted for inclusion in the Work\n   by You to the Licensor shall be under the terms and conditions of\n   this License, without any additional terms or conditions.\n   Notwithstanding the above, nothing herein shall supersede or modify\n   the terms of any separate license agreement you may have executed\n   with Licensor regarding such Contributions.\n\n6. Trademarks. This License does not grant permission to use the trade\n   names, trademarks, service marks, or product names of the Licensor,\n   except as required for reasonable and customary use in describing the\n   origin of the Work and reproducing the content of the NOTICE file.\n\n7. Disclaimer of Warranty. Unless required by applicable law or\n   agreed to in writing, Licensor provides the Work (and each\n   Contributor provides its Contributions) on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or\n   implied, including, without limitation, any warranties or conditions\n   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A\n   PARTICULAR PURPOSE. You are solely responsible for determining the\n   appropriateness of using or redistributing the Work and assume any\n   risks associated with Your exercise of permissions under this License.\n\n8. Limitation of Liability. In no event and under no legal theory,\n   whether in tort (including negligence), contract, or otherwise,\n   unless required by applicable law (such as deliberate and grossly\n   negligent acts) or agreed to in writing, shall any Contributor be\n   liable to You for damages, including any direct, indirect, special,\n   incidental, or consequential damages of any character arising as a\n   result of this License or out of the use or inability to use the\n   Work (including but not limited to damages for loss of goodwill,\n   work stoppage, computer failure or malfunction, or any and all\n   other commercial damages or losses), even if such Contributor\n   has been advised of the possibility of such damages.\n\n9. Accepting Warranty or Additional Liability. While redistributing\n   the Work or Derivative Works thereof, You may choose to offer,\n   and charge a fee for, acceptance of support, warranty, indemnity,\n   or other liability obligations and/or rights consistent with this\n   License. However, in accepting such obligations, You may act only\n   on Your own behalf and on Your sole responsibility, not on behalf\n   of any other Contributor, and only if You agree to indemnify,\n   defend, and hold each Contributor harmless for any liability\n   incurred by, or claims asserted against, such Contributor by reason\n   of your accepting any such warranty or additional liability.\n\nEND OF TERMS AND CONDITIONS\n\nAPPENDIX: How to apply the Apache License to your work.\n\n   To apply the Apache License to your work, attach the following\n   boilerplate notice, with the fields enclosed by brackets \"[]\"\n   replaced with your own identifying information. (Don't include\n   the brackets!)  The text should be enclosed in the appropriate\n   comment syntax for the file format. We also recommend that a\n   file or class name and description of purpose be included on the\n   same \"printed page\" as the copyright notice for easier\n   identification within third-party archives.\n\nCopyright [yyyy] [name of copyright owner]\n\nLicensed under the Apache License, Version 2.0 (the \"License\");\nyou may not use this file except in compliance with the License.\nYou may obtain a copy of the License at\n\n    http://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software\ndistributed under the License is distributed on an \"AS IS\" BASIS,\nWITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\nSee the License for the specific language governing permissions and\nlimitations under the License.\n",
-      "source_sha256": "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992",
-      "changes": "Late 449–539 second source excerpt; 400,000-point prior-only map at 5 cm voxels and original live LiDAR with one stable source-height Turbo range; original RGB follows recorded optical poses on an authored 1.8 m image plane with 931 px display focal length, not verified camera–LiDAR calibration. Source-derived startup/tutorial point excerpts and display fitting are authored presentation. Lossless bounded-checkpoint re-encoding for app replay.",
+      "source_sha256": "efba185b5e3f49c20a4f464c68c629553ce24e167420b72b79bd9b6b71bee614",
+      "changes": "60-second 449–509 source excerpt; 400,000-point prior-only map at 5 cm voxels in fixed grayscale, original live LiDAR in a stable source-height Turbo range, excerpt-only trajectory limited to source-floor coverage at 10 cm cells with at most 30 cm gap closing, and an explicitly authored wire-box robot proxy following recorded poses; original RGB follows recorded optical poses on an authored 1.8 m image plane with 931 px display focal length, not verified camera–LiDAR calibration. Source-derived startup/tutorial point excerpts and display fitting are authored presentation. Lossless bounded-checkpoint re-encoding for app replay.",
       "rights": {
         "copyright_license_identified": true,
         "distribution_cleared": true,
@@ -27,8 +27,8 @@
         "license_basis": "Normal repository licence coverage of the actual versioned Git LFS recording. GitHub Terms of Service A.6 includes data/images in Content; D.6 licenses contributed Content under the repository notice unless a different agreement applies. No selected-asset exception was found. Private CLA acceptance evidence is not imposed as an extra requirement. This is ordinary open-source reliance, not a separate signed recording-only grant or a guarantee about all third-party rights.",
         "source_revision": "85935339895e254088ff359e19d9e6713c9a9d9f",
         "source_archive_sha256": "d1bb7de9a090b4053ba1ee4f36d776e439d970cba08ebb489f9311f26946f56c",
-        "source_sha256": "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992",
-        "replay_manifest_sha256": "207d4d699c053fdae255b16f1fa3516c117702d9d1ce657ade8e1a3152843e70",
+        "source_sha256": "efba185b5e3f49c20a4f464c68c629553ce24e167420b72b79bd9b6b71bee614",
+        "replay_manifest_sha256": "2940d1f916d4137593c7ad0844c40c95ca3fad5067a93f01201ca8ffe2bb9a85",
         "binding_status": "source_and_package_bound",
         "notice_file": "hongkong/data-notice.json",
         "evidence_sha256": "f6151f8a19482e58f4119ccdb2e54bbdc4890aaef01b359752a0dcffc0e0649a",
@@ -296,15 +296,15 @@
       "asset_credits": [
         {
           "id": "hero-car",
-          "title": "Car Concept",
-          "creator": "Eric Chadwick; Darmstadt Graphics Group GmbH",
-          "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/7d4ba189827916452eeadc82d4b712dbc6280a6f/Models/CarConcept",
-          "license": "CC BY 4.0",
-          "license_url": "https://creativecommons.org/licenses/by/4.0/",
-          "changes": "Original exterior body/glass/mirror/light surfaces and smooth normals retained, hidden interior/mechanical parts selectively simplified; illustrative red/metal/rubber palette and opaque smoked glass, smooth normals; logo-bearing licence plates excluded and no source texture decals copied; authored scale and feature anchors, generic vehicle illustration without a fabricated sensor rig",
-          "original_notice_text": "# LICENSE file for the model: Car Concept\n\nAll files in this directory tree are licensed as indicated below.\n\n* All files directly associated with the model including all text, image and binary files:\n\n  * [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/legalcode) [SPDX license identifier: \"CC-BY-4.0\"]\n\n  * [Khronos Trademark or Logo](../../LICENSES/LicenseRef-LegalMark-Khronos.txt)\n\n  * [Khronos Trademark or Logo](../../LICENSES/LicenseRef-LegalMark-Khronos.txt)\n\n* This file and all other metadocumentation files including \"metadata.json\":\n\n  * [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/legalcode) [SPDX license identifier: \"CC-BY-4.0\"]\n\nFull license text of these licenses are available at the links above.\n\nThis license excludes logos and associated trademarks.\n\n<!-- This file is auto-generated by modelmetadata. Do not edit by hand. -->\n\nCar Concept by Eric Chadwick and Darmstadt Graphics Group.\nModified: mesh simplification, authored illustrative materials, no texture decals, source logo-bearing plates removed.\nhttps://github.com/KhronosGroup/glTF-Sample-Assets/tree/7d4ba189827916452eeadc82d4b712dbc6280a6f/Models/CarConcept\n",
-          "source_sha256": "c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b",
-          "output_sha256": "939e5208687a86811f9a4e3006fdec7bdd40fc6eafedaab25cd61980b1660efd",
+          "title": "Car Kit compact hatchback (illustrative substitute)",
+          "creator": "Kenney",
+          "source_url": "https://kenney.nl/assets/car-kit",
+          "license": "CC0-1.0",
+          "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "changes": "Original compact-hatchback mesh and source material colours; display scale, smooth normals and TXR2 encoding. Illustrative substitute, not Renault Zoe geometry or a calibrated sensor rig.",
+          "original_notice_text": "\t\n\n\tCar Kit (3.1)\n\n\tCreated/distributed by Kenney (www.kenney.nl)\n\tCreation date: 02-04-2026 14:03\n\t\n\t\t\t------------------------------\n\n\tLicense: (Creative Commons Zero, CC0)\n\thttp://creativecommons.org/publicdomain/zero/1.0/\n\n\tYou can use this content for personal, educational, and commercial purposes.\n\n\tSupport by crediting 'Kenney' or 'www.kenney.nl' (this is not a requirement)\n\n\t\t\t------------------------------\n\n\t• Website : www.kenney.nl\n\t• Donate  : www.kenney.nl/donate\n\n\t• Patreon : patreon.com/kenney\n\t\n\tFollow on social media for updates:\n\n\t• Twitter:\t twitter.com/KenneyNL\n\t• BlueSky:\t kenney.bsky.social\n\t• Instagram: instagram.com/kenney_nl",
+          "source_sha256": "bd5c9d4c3b4bdd254a66b8426563a68b1487ae7a5076df3a2488e6ffed7be64f",
+          "output_sha256": "e2c3340092da8ea166e20bcc2c3727d89743e25e27a28e01f7c8f7c392d15a5e",
           "resource": "RerunXR/Brand/SensorVehicle",
           "recording_ids": [
             "nuscenes"
@@ -315,35 +315,27 @@
             "recording_ids": [
               "nuscenes"
             ],
-            "source_sha256": "c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b",
-            "output_sha256": "939e5208687a86811f9a4e3006fdec7bdd40fc6eafedaab25cd61980b1660efd",
-            "source_archive_sha256": null,
+            "source_sha256": "bd5c9d4c3b4bdd254a66b8426563a68b1487ae7a5076df3a2488e6ffed7be64f",
+            "output_sha256": "e2c3340092da8ea166e20bcc2c3727d89743e25e27a28e01f7c8f7c392d15a5e",
+            "source_archive_sha256": "fac7dacac5c7874348cf19729af3ef205f3d366493edaf0a827d93f4fdf3d0c4",
             "source_files_sha256": null,
             "copyright_license_identified": true,
             "distribution_cleared": true,
-            "source_license": "CC BY 4.0",
+            "source_license": "CC0-1.0",
             "notice_file": "assets/hero-car/data-notice.json",
-            "evidence_sha256": "99d230c6ef3fd8dd67e5ca15fb185231a47f1c8d5ebc45954240d7d9ae454cfe",
+            "evidence_sha256": "f1263bcec3ee4229fe3809d27fa83e99c51145e0287fcdb4319c5b9a0c52f4ab",
             "publisher_evidence": [
               {
                 "file": "assets/hero-car/source-provenance.json",
-                "sha256": "7bbdc98ea6cdba5f690b4a476f8f0e3af1b5fa634696c1a40e12246480727a2f"
+                "sha256": "024f3a97f64bca3ab9964831f93b304efa8fd42c2abf184a9b89f8caa2bcd961"
               },
               {
                 "file": "assets/hero-car/source-license.txt",
-                "sha256": "d5b3c7204bc0e0647e10887d1eb942d147fbfd0621a83a8ac6d24cbdf72775ac"
+                "sha256": "c33b7f6453d134deae7b1b8493717d9ccfa754c25ab97f6de89b88f8fda19b00"
               },
               {
-                "file": "assets/hero-car/CarConcept-LICENSE.md",
-                "sha256": "e11477f29eab33d1a5c9fc8534f931556faeb2e11a7fee9e4723d917fcfaee50"
-              },
-              {
-                "file": "assets/hero-car/CarConcept-trademark.txt",
-                "sha256": "2ea9821de870cf8d3faaa115ffc47f56632bf9f98d54d2ac1ce61592040b765c"
-              },
-              {
-                "file": "assets/hero-car/original-metadata.json",
-                "sha256": "89555a6cb9dc0a4f300abe3cc6476c2d8d77c6f3f2cbde9bf790c1bd320027ed"
+                "file": "assets/hero-car/official-source-page.html",
+                "sha256": "e0ad02477ad42f6f5097d0a4f201d373fea7c3f95f9fafb0ff36177310c574f3"
               }
             ],
             "conditions": [
@@ -355,9 +347,7 @@
             "notices/hero-car/data-notice.json",
             "notices/hero-car/source-provenance.json",
             "notices/hero-car/source-license.txt",
-            "notices/hero-car/CarConcept-LICENSE.md",
-            "notices/hero-car/CarConcept-trademark.txt",
-            "notices/hero-car/original-metadata.json"
+            "notices/hero-car/official-source-page.html"
           ]
         }
       ]
@@ -783,15 +773,15 @@
     },
     {
       "id": "hero-car",
-      "title": "Car Concept",
-      "creator": "Eric Chadwick; Darmstadt Graphics Group GmbH",
-      "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/7d4ba189827916452eeadc82d4b712dbc6280a6f/Models/CarConcept",
-      "license": "CC BY 4.0",
-      "license_url": "https://creativecommons.org/licenses/by/4.0/",
-      "changes": "Original exterior body/glass/mirror/light surfaces and smooth normals retained, hidden interior/mechanical parts selectively simplified; illustrative red/metal/rubber palette and opaque smoked glass, smooth normals; logo-bearing licence plates excluded and no source texture decals copied; authored scale and feature anchors, generic vehicle illustration without a fabricated sensor rig",
-      "original_notice_text": "# LICENSE file for the model: Car Concept\n\nAll files in this directory tree are licensed as indicated below.\n\n* All files directly associated with the model including all text, image and binary files:\n\n  * [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/legalcode) [SPDX license identifier: \"CC-BY-4.0\"]\n\n  * [Khronos Trademark or Logo](../../LICENSES/LicenseRef-LegalMark-Khronos.txt)\n\n  * [Khronos Trademark or Logo](../../LICENSES/LicenseRef-LegalMark-Khronos.txt)\n\n* This file and all other metadocumentation files including \"metadata.json\":\n\n  * [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/legalcode) [SPDX license identifier: \"CC-BY-4.0\"]\n\nFull license text of these licenses are available at the links above.\n\nThis license excludes logos and associated trademarks.\n\n<!-- This file is auto-generated by modelmetadata. Do not edit by hand. -->\n\nCar Concept by Eric Chadwick and Darmstadt Graphics Group.\nModified: mesh simplification, authored illustrative materials, no texture decals, source logo-bearing plates removed.\nhttps://github.com/KhronosGroup/glTF-Sample-Assets/tree/7d4ba189827916452eeadc82d4b712dbc6280a6f/Models/CarConcept\n",
-      "source_sha256": "c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b",
-      "output_sha256": "939e5208687a86811f9a4e3006fdec7bdd40fc6eafedaab25cd61980b1660efd",
+      "title": "Car Kit compact hatchback (illustrative substitute)",
+      "creator": "Kenney",
+      "source_url": "https://kenney.nl/assets/car-kit",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "changes": "Original compact-hatchback mesh and source material colours; display scale, smooth normals and TXR2 encoding. Illustrative substitute, not Renault Zoe geometry or a calibrated sensor rig.",
+      "original_notice_text": "\t\n\n\tCar Kit (3.1)\n\n\tCreated/distributed by Kenney (www.kenney.nl)\n\tCreation date: 02-04-2026 14:03\n\t\n\t\t\t------------------------------\n\n\tLicense: (Creative Commons Zero, CC0)\n\thttp://creativecommons.org/publicdomain/zero/1.0/\n\n\tYou can use this content for personal, educational, and commercial purposes.\n\n\tSupport by crediting 'Kenney' or 'www.kenney.nl' (this is not a requirement)\n\n\t\t\t------------------------------\n\n\t• Website : www.kenney.nl\n\t• Donate  : www.kenney.nl/donate\n\n\t• Patreon : patreon.com/kenney\n\t\n\tFollow on social media for updates:\n\n\t• Twitter:\t twitter.com/KenneyNL\n\t• BlueSky:\t kenney.bsky.social\n\t• Instagram: instagram.com/kenney_nl",
+      "source_sha256": "bd5c9d4c3b4bdd254a66b8426563a68b1487ae7a5076df3a2488e6ffed7be64f",
+      "output_sha256": "e2c3340092da8ea166e20bcc2c3727d89743e25e27a28e01f7c8f7c392d15a5e",
       "resource": "RerunXR/Brand/SensorVehicle",
       "recording_ids": [
         "nuscenes"
@@ -802,35 +792,27 @@
         "recording_ids": [
           "nuscenes"
         ],
-        "source_sha256": "c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b",
-        "output_sha256": "939e5208687a86811f9a4e3006fdec7bdd40fc6eafedaab25cd61980b1660efd",
-        "source_archive_sha256": null,
+        "source_sha256": "bd5c9d4c3b4bdd254a66b8426563a68b1487ae7a5076df3a2488e6ffed7be64f",
+        "output_sha256": "e2c3340092da8ea166e20bcc2c3727d89743e25e27a28e01f7c8f7c392d15a5e",
+        "source_archive_sha256": "fac7dacac5c7874348cf19729af3ef205f3d366493edaf0a827d93f4fdf3d0c4",
         "source_files_sha256": null,
         "copyright_license_identified": true,
         "distribution_cleared": true,
-        "source_license": "CC BY 4.0",
+        "source_license": "CC0-1.0",
         "notice_file": "assets/hero-car/data-notice.json",
-        "evidence_sha256": "99d230c6ef3fd8dd67e5ca15fb185231a47f1c8d5ebc45954240d7d9ae454cfe",
+        "evidence_sha256": "f1263bcec3ee4229fe3809d27fa83e99c51145e0287fcdb4319c5b9a0c52f4ab",
         "publisher_evidence": [
           {
             "file": "assets/hero-car/source-provenance.json",
-            "sha256": "7bbdc98ea6cdba5f690b4a476f8f0e3af1b5fa634696c1a40e12246480727a2f"
+            "sha256": "024f3a97f64bca3ab9964831f93b304efa8fd42c2abf184a9b89f8caa2bcd961"
           },
           {
             "file": "assets/hero-car/source-license.txt",
-            "sha256": "d5b3c7204bc0e0647e10887d1eb942d147fbfd0621a83a8ac6d24cbdf72775ac"
+            "sha256": "c33b7f6453d134deae7b1b8493717d9ccfa754c25ab97f6de89b88f8fda19b00"
           },
           {
-            "file": "assets/hero-car/CarConcept-LICENSE.md",
-            "sha256": "e11477f29eab33d1a5c9fc8534f931556faeb2e11a7fee9e4723d917fcfaee50"
-          },
-          {
-            "file": "assets/hero-car/CarConcept-trademark.txt",
-            "sha256": "2ea9821de870cf8d3faaa115ffc47f56632bf9f98d54d2ac1ce61592040b765c"
-          },
-          {
-            "file": "assets/hero-car/original-metadata.json",
-            "sha256": "89555a6cb9dc0a4f300abe3cc6476c2d8d77c6f3f2cbde9bf790c1bd320027ed"
+            "file": "assets/hero-car/official-source-page.html",
+            "sha256": "e0ad02477ad42f6f5097d0a4f201d373fea7c3f95f9fafb0ff36177310c574f3"
           }
         ],
         "conditions": [
@@ -842,9 +824,7 @@
         "notices/hero-car/data-notice.json",
         "notices/hero-car/source-provenance.json",
         "notices/hero-car/source-license.txt",
-        "notices/hero-car/CarConcept-LICENSE.md",
-        "notices/hero-car/CarConcept-trademark.txt",
-        "notices/hero-car/original-metadata.json"
+        "notices/hero-car/official-source-page.html"
       ]
     },
     {
@@ -1149,33 +1129,23 @@
     },
     {
       "path": "notices/hero-car/data-notice.json",
-      "bytes": 2411,
-      "sha256": "99d230c6ef3fd8dd67e5ca15fb185231a47f1c8d5ebc45954240d7d9ae454cfe"
+      "bytes": 1483,
+      "sha256": "f1263bcec3ee4229fe3809d27fa83e99c51145e0287fcdb4319c5b9a0c52f4ab"
     },
     {
       "path": "notices/hero-car/source-provenance.json",
-      "bytes": 1413,
-      "sha256": "7bbdc98ea6cdba5f690b4a476f8f0e3af1b5fa634696c1a40e12246480727a2f"
+      "bytes": 1349,
+      "sha256": "024f3a97f64bca3ab9964831f93b304efa8fd42c2abf184a9b89f8caa2bcd961"
     },
     {
       "path": "notices/hero-car/source-license.txt",
-      "bytes": 1237,
-      "sha256": "d5b3c7204bc0e0647e10887d1eb942d147fbfd0621a83a8ac6d24cbdf72775ac"
+      "bytes": 696,
+      "sha256": "c33b7f6453d134deae7b1b8493717d9ccfa754c25ab97f6de89b88f8fda19b00"
     },
     {
-      "path": "notices/hero-car/CarConcept-LICENSE.md",
-      "bytes": 943,
-      "sha256": "e11477f29eab33d1a5c9fc8534f931556faeb2e11a7fee9e4723d917fcfaee50"
-    },
-    {
-      "path": "notices/hero-car/CarConcept-trademark.txt",
-      "bytes": 589,
-      "sha256": "2ea9821de870cf8d3faaa115ffc47f56632bf9f98d54d2ac1ce61592040b765c"
-    },
-    {
-      "path": "notices/hero-car/original-metadata.json",
-      "bytes": 1334,
-      "sha256": "89555a6cb9dc0a4f300abe3cc6476c2d8d77c6f3f2cbde9bf790c1bd320027ed"
+      "path": "notices/hero-car/official-source-page.html",
+      "bytes": 22899,
+      "sha256": "e0ad02477ad42f6f5097d0a4f201d373fea7c3f95f9fafb0ff36177310c574f3"
     },
     {
       "path": "notices/hero-hand/data-notice.json",

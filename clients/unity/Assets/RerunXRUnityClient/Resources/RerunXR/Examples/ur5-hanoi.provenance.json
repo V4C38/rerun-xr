@@ -1,8 +1,41 @@
 {
-  "source": "Licensed illustrative intro model render",
-  "mesh_resource": "RerunXR/Brand/BimanualRig",
-  "mesh_sha256": "21bb90a9bb34f1e19c2e491e5c37c10a619102b01ce4829dd57dcc55a3dbdce4",
-  "mesh_provenance_sha256": "f0c1953d491cbf57e981cceeaf57b5547a97a2b7c93c6985bd411c91d24e1e0e",
-  "output_sha256": "ab873a8a196bfa8352e6919736662eef1ba87de9682ba66395144b8dd31668f8",
-  "render": "Same orthographic source-mesh RGB/depth rasterizer as menu relief; no recorded camera image or inferred depth"
+  "schema": 1,
+  "id": "ur5-hanoi",
+  "application_capture": true,
+  "capture_kind": "Unity production runtime 3D data view; framing camera; UI canvases and introductory hero geometry excluded",
+  "camera_position": [
+    0.0,
+    1.65377021,
+    -0.3990785
+  ],
+  "camera_field_of_view": 35,
+  "source_sha256": "2e6d40ac15c80e6ceb3ae78788f34df10ea159c5608669b9c08410bb90c60ec0",
+  "manifest_sha256": "2bff207210c35a978c04e75073de0bfbcf6c958aed5b1894662b3a9191ebc719",
+  "cursor": "0",
+  "presentation_profile": {
+    "schema": 1,
+    "source_sha256": "2e6d40ac15c80e6ceb3ae78788f34df10ea159c5608669b9c08410bb90c60ec0",
+    "initial_content_multiplier": 1,
+    "subject_anchor_path": "",
+    "default_pin": false,
+    "pin_available": false,
+    "permanent_label": true,
+    "display_aliases": {
+      "/world/go2/body_axes": "Unitree Go2",
+      "/world/lidar/static": "Street surroundings",
+      "/world/lidar/moving": "Moving objects",
+      "/world/ego": "Recording vehicle",
+      "/world/cameras/side/depth": "UR5e arm",
+      "/world/current_camera/pinhole": "Estimated camera pose",
+      "/world/prior_map": "Prior map",
+      "/world/instantaneous_lidar": "Live LiDAR",
+      "/world/go2/authored_wire_box": "Robot proxy"
+    }
+  },
+  "dimensions": [
+    600,
+    400
+  ],
+  "thumbnail_sha256": "3b8529bed74b73f82b42600ff430239ab7fcb7f0a55c5d1d5710b03681433c4d",
+  "filename": "ur5-hanoi.png"
 }

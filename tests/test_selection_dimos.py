@@ -45,6 +45,34 @@ class SelectionDimosTests(unittest.TestCase):
         self.assertEqual(len(set(map(tuple,ramp))),5)
         self.assertGreater(int(ramp.max())-int(ramp.min()),180)
 
+    @unittest.skipUnless(importlib.util.find_spec('numpy'), 'numpy is an export-only dependency')
+    def test_prior_grayscale_is_fixed_and_live_remains_colored(self):
+        import numpy as np
+        points=np.array([[0,0,z] for z in [-.5,0,.5,1,1.5]])
+        gray=m.height_grayscale(points)
+        self.assertTrue(np.all(gray[:,0]==gray[:,1]))
+        self.assertTrue(np.all(gray[:,1]==gray[:,2]))
+        self.assertTrue(np.all(np.diff(gray[:,0].astype(int))>0))
+        self.assertFalse(np.array_equal(gray,m.height_turbo(points)))
+
+    @unittest.skipUnless(importlib.util.find_spec('numpy'), 'numpy is an export-only dependency')
+    def test_floor_coverage_closes_only_bounded_gaps_and_breaks_trajectory(self):
+        # A short supported gap closes; the larger central space stays empty.
+        points=[[x+.01,.01,-.1] for x in [0,.2,.6,.7]]
+        points += [[.41,.01,1.0]]  # A wall/ceiling return cannot admit floor.
+        coverage=m.FloorCoverage(points)
+        self.assertIn((1,0),coverage.cells)
+        self.assertNotIn((4,0),coverage.cells)
+        motion=[[i,x,.01,.3] for i,x in enumerate([.01,.11,.21,.41,.61,.71])]
+        strips=coverage.strips(motion)
+        self.assertEqual([len(s) for s in strips],[3,2])
+        # Even two admitted endpoints cannot bridge unsupported middle cells.
+        self.assertFalse(coverage.supports_segment([.21,.01,.3],[.61,.01,.3]))
+        with self.assertRaises(ValueError):m.FloorCoverage(points,max_gap_m=.31)
+        corner=m.FloorCoverage([[.01,.01,-.1],[.11,.11,-.1]],max_gap_m=0)
+        self.assertFalse(corner.supports_segment([.099,.01,.3],[.101,.199,.3]))
+
+
     def test_inventory_preserves_bytes_and_creates_no_sidecars(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / 'source.db'

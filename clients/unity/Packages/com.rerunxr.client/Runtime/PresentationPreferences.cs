@@ -22,7 +22,7 @@ namespace RerunXR.Client
             prefix="rerunxr.app."+text+".";
         }
         static bool Positive(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value)&&value>0;
-        public float MapScale(float fallback)=>MapScale(fallback,float.Epsilon,1);
+        public float MapScale(float fallback)=>MapScale(fallback,float.Epsilon,float.MaxValue);
         public float MapScale(float fallback,float minimum,float maximum)
         {
             if(!Positive(fallback)||!Positive(minimum)||!Positive(maximum)||minimum>maximum)throw new ArgumentOutOfRangeException(nameof(fallback));
@@ -32,16 +32,16 @@ namespace RerunXR.Client
                 if(!preferences.TryMapScale(application,out value))
                 {
                     value=preferences.CanMigrateLegacy(application)?store.GetFloat(prefix+"mapScale",float.NaN):float.NaN;
-                    if(Positive(value)&&value<=1000)preferences.SaveMapScale(application,value);
+                    if(Positive(value))preferences.SaveMapScale(application,value);
                 }
             }
             else value=store.GetFloat(prefix+"mapScale",float.NaN);
-            if(!Positive(value)||value>1000)value=fallback;
-            return Math.Max(minimum,Math.Min(maximum,value));
+            if(!Positive(value))value=fallback;
+            return value;
         }
         public void SaveMapScale(float value)
         {
-            if(!Positive(value)||value>1000)throw new ArgumentOutOfRangeException(nameof(value));
+            if(!Positive(value))throw new ArgumentOutOfRangeException(nameof(value));
             if(preferences!=null)preferences.SaveMapScale(application,value);else store.SetFloat(prefix+"mapScale",value);
         }
         public float PlaybackSpeed(float fallback=1)

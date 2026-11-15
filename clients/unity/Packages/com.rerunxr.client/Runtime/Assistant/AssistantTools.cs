@@ -148,6 +148,7 @@ namespace RerunXR.Client.Assistant
         {
             RegisterQueryTool("xr_recordings","List explicitly registered recording identifiers.","recordings",ObjectSchema(),service,recordingId);
             RegisterQueryTool("xr_catalog","Inspect the active recording's semantic objects, binding and available features.","catalog",ObjectSchema(),service,recordingId);
+            RegisterQueryTool("xr_recording_guide","Get source-bound interesting exploration topics, evidence references and visualization recipes for this recording. Suggestions are not event conclusions; inspect/query cited sources before narrating.","exploration_guide",ObjectSchema(),service,recordingId);
             RegisterQueryTool("xr_coverage","Retrieve known capabilities and unsupported interpretations for this recording.","coverage",ObjectSchema(),service,recordingId);
             RegisterQueryTool("xr_search","Search objects and evidence using everyday English or Mandarin descriptions.","search",ObjectSchema(("query",StringSchema(1024)),("limit",NullableSchema(new JObject{["type"]="integer",["minimum"]=1,["maximum"]=32}))),service,recordingId);
             RegisterQueryTool("xr_inspect","Read a semantic reference returned by a previous query.","inspect",ObjectSchema(("ref",StringSchema(256))),service,recordingId);

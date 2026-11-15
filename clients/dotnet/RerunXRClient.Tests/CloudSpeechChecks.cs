@@ -29,6 +29,14 @@ static class CloudSpeechChecks
             return Task.FromResult(new JObject{["output"]=new JArray(new JObject{["type"]="message",["content"]=new JArray(new JObject{["type"]="output_text",["text"]=answer})})});
         }
     }
+    sealed class CapturedModel:IAssistantModelClient
+    {
+        public string Received="";
+        public Task<JObject> CompleteAsync(AssistantStamp stamp,JArray input,JArray tools,CancellationToken cancellation){
+            Received=(string)input[1]!["content"]!;
+            return Task.FromResult(new JObject{["output"]=new JArray(new JObject{["type"]="message",["content"]=new JArray(new JObject{["type"]="output_text",["text"]="The headset heard your question."})})});
+        }
+    }
     static byte[] Wave(bool silence=false)
     {
         using var buffer=new MemoryStream();using var writer=new BinaryWriter(buffer);int frames=3200;
@@ -82,6 +90,12 @@ static class CloudSpeechChecks
         var probeModel=new ProbeModel();var probe=await AssistantVoiceLiveProbe.RunAsync(client,probeModel,default);
         Need(probeModel.Calls==1&&calls.SequenceEqual(new[]{"/v1/audio/speech","/v1/audio/transcriptions","/v1/audio/speech"}),"live qualification bypassed a production endpoint");
         Need((bool?)probe.Evidence["authored_or_disk_cache_used"]==false&&(string?)probe.Evidence["result"]=="passed","live qualification accepted a cached/incomplete chain");
+        calls.Clear();string humanWords="Where is the robot? Private spoken fixture.";
+        handler.Reply=(request,_)=>{calls.Add(request.RequestUri!.AbsolutePath);return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(new JObject{["text"]=humanWords}.ToString())});};
+        var capturedModel=new CapturedModel();var capturedProbe=await AssistantVoiceLiveProbe.RunCapturedAsync(client,capturedModel,Wave(),default);
+        Need(capturedModel.Received==humanWords&&calls.SequenceEqual(new[]{"/v1/audio/transcriptions"}),"spoken qualification replaced real capture with generated speech");
+        Need((bool?)capturedProbe.Evidence["captured_wav_transcribed"]==true&&!capturedProbe.Evidence.ToString().Contains(humanWords),"spoken qualification leaked utterance or omitted actual transcription evidence");
+        before=handler.Calls;try{await AssistantVoiceLiveProbe.RunCapturedAsync(client,capturedModel,Wave(true),default);throw new Exception("Silent human capture accepted");}catch(AssistantProviderException error){Need(error.Code=="input_empty"&&handler.Calls==before,"spoken qualification synthesized or sent silent input");}
         Console.WriteLine("CLOUD_SPEECH_PASS assertions="+assertions+" transport=recorded-not-live empty=no-api pcm=actual-hash cancellation=fenced");
     }
 }

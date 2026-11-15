@@ -13,7 +13,7 @@ namespace RerunXR.Presentation
     {
         public static readonly string[] Ids={"go2-moving","ur5-hanoi","nuscenes","hocap","openneuro-mri","mast3r-slam"};
         static readonly Dictionary<string,string> SourcePins=new Dictionary<string,string>{
-            {"go2-moving","0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992"},
+            {"go2-moving","efba185b5e3f49c20a4f464c68c629553ce24e167420b72b79bd9b6b71bee614"},
             {"ur5-hanoi","2e6d40ac15c80e6ceb3ae78788f34df10ea159c5608669b9c08410bb90c60ec0"},
             {"nuscenes","92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5"},
             {"hocap","f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a"},
@@ -21,7 +21,7 @@ namespace RerunXR.Presentation
             {"mast3r-slam","70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52"},
         };
         static readonly Dictionary<string,string> ManifestPins=new Dictionary<string,string>{
-            {"go2-moving","207d4d699c053fdae255b16f1fa3516c117702d9d1ce657ade8e1a3152843e70"},
+            {"go2-moving","2940d1f916d4137593c7ad0844c40c95ca3fad5067a93f01201ca8ffe2bb9a85"},
             {"ur5-hanoi","2bff207210c35a978c04e75073de0bfbcf6c958aed5b1894662b3a9191ebc719"},
             {"nuscenes","405dcc164291d586db5d61523e1878711551843b86b7283d5204651f9f2f8a9a"},
             {"hocap","9b7568323c6616ab0bf7a0118dd7c208513d17f4054375c333aef2279ea77da8"},

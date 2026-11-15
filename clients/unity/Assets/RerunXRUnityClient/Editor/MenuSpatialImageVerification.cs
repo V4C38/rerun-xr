@@ -38,7 +38,7 @@ namespace RerunXR.Spikes.Editor
                 var maskObject=new GameObject("Aperture",typeof(RectTransform),typeof(RectMask2D));maskObject.layer=28;maskObject.transform.SetParent(root.transform,false);maskObject.GetComponent<RectTransform>().sizeDelta=new Vector2(700,340);
                 var imageObject=new GameObject("Spatial image",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));imageObject.layer=28;imageObject.transform.SetParent(maskObject.transform,false);
                 var image=imageObject.GetComponent<RawImage>();image.rectTransform.sizeDelta=new Vector2(600,300);image.raycastTarget=false;
-                bool reduced=false;image.texture=Resources.Load<Texture2D>("RerunXR/Examples/go2-moving");MenuSpatialImage.Attach(image,()=>reduced);var effect=image.GetComponent<MenuSpatialImage>();Need(effect!=null,"curated example not admitted");
+                bool reduced=false;image.texture=Resources.Load<Texture2D>("RerunXR/MenuIllustrations/go2-moving");MenuSpatialImage.Attach(image,()=>reduced);var effect=image.GetComponent<MenuSpatialImage>();Need(effect!=null,"curated example not admitted");
                 var material=image.material;MenuOverlay.Apply(root.transform);Need(image.material==material,"overlay replaced custom material");
                 float depthScale=1;
                 depthOverride=(context,renderingCamera)=>{if(renderingCamera==camera)material.SetFloat("_Depth",material.GetFloat("_Depth")*depthScale);};
@@ -60,7 +60,7 @@ namespace RerunXR.Spikes.Editor
                 maskObject.GetComponent<RectTransform>().sizeDelta=new Vector2(200,340);Render("synthetic-clipped");Need(Sample(.8f,.5f).r<.01f,"RectMask2D leaked");maskObject.GetComponent<RectTransform>().sizeDelta=new Vector2(700,340);
                 var uncurated=new GameObject("Uncurated",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));uncurated.transform.SetParent(root.transform,false);uncurated.GetComponent<RawImage>().texture=Texture2D.whiteTexture;MenuSpatialImage.Attach(uncurated.GetComponent<RawImage>());Need(uncurated.GetComponent<MenuSpatialImage>()==null,"unknown thumbnail admitted");uncurated.SetActive(false);
                 foreach(var name in SixRecordingProof.Ids){
-                    var source=Resources.Load<Texture2D>("RerunXR/Examples/"+name);Need(source!=null,"source missing "+name);
+                    var source=Resources.Load<Texture2D>("RerunXR/MenuIllustrations/"+name);Need(source!=null,"source missing "+name);
                     var expectedPresentation=Resources.Load<Texture2D>("RerunXR/MenuIllustrations/"+name);
                     var expectedDepth=Resources.Load<Texture2D>("RerunXR/MenuDepth/"+name);
                     Need(expectedPresentation!=null&&expectedDepth!=null,"typed presentation/depth resource missing "+name);
@@ -70,6 +70,10 @@ namespace RerunXR.Spikes.Editor
                     var importer=(TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(Resources.Load<Texture2D>("RerunXR/MenuDepth/"+name)));Need(importer!=null&&!importer.sRGBTexture,"depth imported as colour "+name);
                     camera.transform.position=Vector3.zero;effect.ResetReference();Render(name+"-neutral");camera.transform.position=Vector3.right*.08f;Render(name+"-right");
                 }
+                image.texture=Resources.Load<Texture2D>("RerunXR/Brand/MenuHero");var banner=image.texture;MenuSpatialImage.Attach(image,()=>reduced);effect=image.GetComponent<MenuSpatialImage>();
+                Need(image.texture==banner&&effect.MaximumDepthMetres>0&&effect.MaximumDepthMetres<=.04f,"original banner relief missing or replaced RGB");
+                Need(image.material.GetTexture("_DepthTex")==Resources.Load<Texture2D>("RerunXR/MenuDepth/banner"),"banner depth profile differs");
+                camera.transform.position=Vector3.zero;effect.ResetReference();Render("banner-neutral");camera.transform.position=Vector3.right*.08f;Render("banner-right");
                 foreach(var message in ShaderUtil.GetShaderMessages(shader))Need(message.severity!=UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error,message.message);
                 var home=CheckHome(output);
                 File.WriteAllText(Path.Combine(output,"verification.json"),new JObject{["passed"]=true,["reference_view_preserved"]=true,["depth_disparity_sign"]=true,["old_depth_disparity"]=oldDisparity,["strong_depth_disparity"]=strongDisparity,["disparity_gain"]=strongDisparity/Mathf.Max(oldDisparity,.00001f),["actual_home"]=home,["rect_mask"]=true,["canvas_fade"]=true,["reduced_motion"]=true,["overlay_material_preserved"]=true,["curated_images"]=6,["original_brand_hero_preserved"]=true,["hardware_verified"]=false}.ToString());
@@ -93,9 +97,10 @@ namespace RerunXR.Spikes.Editor
                 MenuOverlay.Apply(root.transform);var effects=root.GetComponentsInChildren<MenuSpatialImage>();
                 var imageAudit=new JArray(root.GetComponentsInChildren<RawImage>(true).Select(raw=>new JObject{["name"]=raw.name,["active"]=raw.gameObject.activeInHierarchy,["texture"]=raw.texture==null?null:AssetDatabase.GetAssetPath(raw.texture),["effect"]=raw.GetComponent<MenuSpatialImage>()!=null,["max_depth"]=raw.GetComponent<MenuSpatialImage>()?.MaximumDepthMetres}));
                 var hero=root.GetComponentsInChildren<RawImage>(true).Single(raw=>raw.name=="Rerun hero");var originalHero=Resources.Load<Texture2D>("RerunXR/Brand/MenuHero");
-                Need(originalHero!=null&&hero.texture==originalHero&&hero.GetComponent<MenuSpatialImage>()==null,"actual Home replaced original brand artwork with a generated mesh/depth presentation");
+                Need(originalHero!=null&&hero.texture==originalHero&&hero.GetComponent<MenuSpatialImage>()!=null,"actual Home changed original brand RGB or lost banner depth");
                 File.WriteAllText(Path.Combine(output,"home-image-admission.json"),new JObject{["expected"]=examples.Length,["actual"]=effects.Length,["original_brand_hero_preserved"]=true,["images"]=imageAudit}.ToString());
-                Need(effects.Length==examples.Length,"actual Home did not attach all six curated examples: expected "+examples.Length+" actual "+effects.Length+"; "+imageAudit.ToString());
+                Need(effects.Length==1&&effects[0].gameObject==hero.gameObject,"actual Home must attach relief only to banner, retaining source-view thumbnails: "+imageAudit.ToString());
+                foreach(var raw in root.GetComponentsInChildren<RawImage>(true))if(raw.texture!=null&&AssetDatabase.GetAssetPath(raw.texture).Contains("/Examples/"))Need(raw.GetComponent<MenuSpatialImage>()==null,"runtime recording thumbnail replaced by illustration: "+raw.name);
                 foreach(var effect in effects){var image=effect.GetComponent<RawImage>();var size=image.rectTransform.rect.size;var uv=image.uvRect;float sampled=image.texture.width*uv.width/(image.texture.height*uv.height);Need(Mathf.Abs(sampled-size.x/size.y)<.0001f,"substituted gallery illustration crop changed its aspect ratio: "+image.name);}
                 bool oldDepth=false;baselineOverride=(context,renderingCamera)=>{if(renderingCamera!=camera||!oldDepth)return;foreach(var effect in effects){var m=effect.GetComponent<RawImage>().material;m.SetFloat("_Depth",m.GetFloat("_Depth")*(effect.MaximumDepthMetres>.1f?.020f/.150f:.008f/.080f));}};
                 RenderPipelineManager.beginCameraRendering+=baselineOverride;
@@ -108,7 +113,7 @@ namespace RerunXR.Spikes.Editor
                 double oldDelta=Difference(old,flat),strongDelta=Difference(strong,flat);
                 Need(strongDelta>.05&&strongDelta>oldDelta*2,"production Home crop did not gain visible parallax");
                 typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(wizard,new object[]{"local-library"});
-                foreach(var effect in root.GetComponentsInChildren<MenuSpatialImage>()){effect.PrepareForCamera(camera);Need(Mathf.Abs(effect.MaximumDepthMetres-.15f)<.00001f,"menu images use inconsistent depth profiles");Need(Mathf.Abs(effect.GetComponent<RawImage>().material.GetFloat("_Depth")*effect.transform.localScale.z*wizard.ContentFrame.localScale.z-250)<.1f,"page-body scale changed image relief");}
+                Need(root.GetComponentsInChildren<MenuSpatialImage>().Length==0,"runtime library thumbnails gained illustrative depth");
                 typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(wizard,new object[]{"home"});effects=root.GetComponentsInChildren<MenuSpatialImage>();foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=27;MenuOverlay.Apply(root.transform);
                 var reopened=Render("home-reopened-right");Need(Difference(strong,reopened)<.05,"reopening Home changed its depth reference or appearance");
                 camera.transform.position=Vector3.left*.08f;Render("home-strong-left");

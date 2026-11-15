@@ -140,6 +140,7 @@ namespace RerunXR.Presentation
         Transform ContactFrame(Ray ray)
         {
             if(presenter.AssistantNarrator?.Raycast(ray,out var sphereDistance)==true&&sphereDistance<=NearestUiDistance(ray)+.0001f)return null;
+            if(FeatureAnnotation.TryPinHit(ray,out var label,out var labelDistance)&&labelDistance<=NearestUiDistance(ray)+.0001f)return label.LabelRect;
             var tourFrame=presenter.Onboarding?.ContactFrame(ray);if(tourFrame!=null)return tourFrame;
             var nav=presenter.NavigationMenu?.ContactFrame(ray);if(nav!=null)return nav;
             var wrist=GetComponent<WristTimeline>()?.Panel;if(wrist!=null&&wrist.RaycastDistance(ray,out _))return wrist.transform;
@@ -163,6 +164,7 @@ namespace RerunXR.Presentation
                 if(window==null||window.Closed||window.Minimized||window.Target==null)continue;
                 var target=window.Target;var rect=target.GetComponent<RectTransform>();if(rect!=null)Consider(target,rect.rect,target.GetComponent<Canvas>());
             }
+            foreach(var button in FeatureAnnotation.VisiblePinButtons)Consider(button,button.rect,button.GetComponentInParent<Canvas>());
             var wrist=GetComponent<WristTimeline>()?.Panel;if(wrist!=null)Consider(wrist.transform,wrist.EffectiveRect,wrist.GetComponent<Canvas>());
             ray=best;distance=nearest;return !float.IsPositiveInfinity(nearest);
         }
@@ -319,6 +321,7 @@ namespace RerunXR.Presentation
         {
             var wrist=GetComponent<WristTimeline>()?.Panel;
             float result=float.PositiveInfinity;if(presenter.AssistantNarrator?.Raycast(ray,out var narratorDistance)==true)result=narratorDistance;var overview=GetComponent<WorkspaceOverview>();if(overview!=null&&overview.RaycastDistance(ray,out var overviewDistance))result=overviewDistance;
+            if(FeatureAnnotation.TryPinHit(ray,out _,out var labelDistance))result=Mathf.Min(result,labelDistance);
             if(presenter.Onboarding?.ExtraRaycast(ray,out var tutorialDistance)==true)result=Mathf.Min(result,tutorialDistance);
             if(wrist!=null&&wrist.RaycastDistance(ray,out var wristDistance))result=Mathf.Min(result,wristDistance);
             void Hit(bool found,float distance){if(found&&distance>=0&&distance<result)result=distance;}
@@ -357,6 +360,7 @@ namespace RerunXR.Presentation
                 requireInputRelease=false;previousHeld=false;
             }
             if(held&&!previousHeld&&ButtonActivationGuard.Blocks(ray,NearestUiDistance(ray))){RequireInputRelease();return;}
+            if(FeatureAnnotation.TryPinHit(ray,out var pinLabel,out var pinDistance)&&pinDistance<=NearestUiDistance(ray)+.0001f){if(held&&!previousHeld)pinLabel.ActivatePin();previousHeld=held;LastTargetKind=28;return;}
             if(RouteSphere(ray,held,sampledSeconds??Time.realtimeSinceStartupAsDouble)){LastTargetKind=27;previousHeld=held;return;}
             if(held&&!previousHeld&&presenter.Onboarding?.Running!=true)presenter.AssistantNarrator?.UserInteraction();
             var recovery=presenter.NavigationMenu;

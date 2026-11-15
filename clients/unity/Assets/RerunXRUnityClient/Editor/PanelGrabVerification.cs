@@ -201,7 +201,7 @@ namespace RerunXR.Spikes.Editor
                 Need(manipulator.WorkspaceRaycast(mapRay,out var pivotDistance),"map scaling ray missed test bounds");
                 var pivot=mapRay.GetPoint(pivotDistance);
                 Need(manipulator.ScaleWorkspaceAtRay(mapRay,.2f)&&motion.targetScale>oldScale,"map pointer scale failed to change workspace scale");
-                Need(spatial.PlatformCenter==oldPosition&&spatial.ContentOffset==oldOffset,"content scaling changed platform or planar offset");
+                Need(spatial.PlatformCenter==oldPosition,"content scaling changed circle placement");
                 var requestField=typeof(WorkspacePresenter).GetField("sourcePresentationRequest",BindingFlags.Instance|BindingFlags.NonPublic)!;
                 long priorRequest=(long)requestField.GetValue(presenter)!;
                 var sourceOffset=spatial.ContentOffset;

@@ -53,7 +53,7 @@ namespace RerunXR.Presentation
         bool acknowledging;
         LocalSpeechTranscriptTiming receivedTranscriptTiming;
         bool initialized,speechDirty,permissionPending;
-        string presentedFocus,presentedCue;long presentationRevision;
+        string presentedFocus,presentedCue;long presentationRevision;bool menuFollowing,go2Following;
         readonly ConcurrentQueue<(AssistantStamp Stamp,string CueId)> speechCancellations=new ConcurrentQueue<(AssistantStamp,string)>();
         int ownerThreadId;
         bool CurrentPlayback=>Coordinator.IsCurrent(speechStamp)&&(activeCue==null||Coordinator.State.ActiveSpeech?.Id==activeCue);
@@ -74,10 +74,11 @@ namespace RerunXR.Presentation
                 TranscriptReady?.Invoke(text,stamp);
             };
             speech.PlaybackStarted+=()=>{if(!CurrentPlayback)return;if(activeCue!=null){Coordinator.TrySpeechPlaybackStarted(speechStamp,activeCue);if(currentScreen!=null&&activeCue==ScreenCue(currentScreen,currentScreenRevision))currentScreen.BeginNarrationReveal(currentScreenRevision);}};
-            // Spoken narration has no subtitles; labels/screens remain the authored UI.
-            speech.PlaybackPaused+=()=>{if(!CurrentPlayback)return;if(activeCue!=null)Coordinator.TrySpeechPlaybackPaused(speechStamp,activeCue);ClearCaption();};
-            speech.Completed+=()=>{if(!CurrentPlayback)return;if(acknowledging){acknowledging=false;ClearCaption();UpdateRecordingGain(Coordinator.State);return;}var cue=activeCue;if(cue!=null){Coordinator.TryFinishSpeech(speechStamp,cue);activeCue=null;ClearCaption();}};
-            speech.Failed+=reason=>{if(!CurrentPlayback)return;if(acknowledging){acknowledging=false;ClearCaption();UpdateRecordingGain(Coordinator.State);return;}activeCue=null;Coordinator.TryFail(speechStamp,reason);ReportFailure(reason);};
+            // Authored narration uses its screen/label; live answers share the single transcript area.
+            speech.PlaybackSegmentStarted+=text=>{if(CurrentPlayback&&Coordinator.State.ActiveSpeech?.Source==NarrationSource.AgentResponse){captions.Show(Language=="zh"?"正在回答":"Speaking",120);captions.ShowTranscript(Coordinator.State.ActiveSpeech.Text);}};
+            speech.PlaybackPaused+=()=>{if(!CurrentPlayback)return;if(activeCue!=null)Coordinator.TrySpeechPlaybackPaused(speechStamp,activeCue);};
+            speech.Completed+=()=>{if(!CurrentPlayback)return;if(acknowledging){acknowledging=false;UpdateRecordingGain(Coordinator.State);return;}var cue=activeCue;if(cue!=null){Coordinator.TryFinishSpeech(speechStamp,cue);activeCue=null;ClearCaption();}};
+            speech.Failed+=reason=>{if(!CurrentPlayback)return;if(acknowledging){acknowledging=false;UpdateRecordingGain(Coordinator.State);return;}activeCue=null;Coordinator.TryFail(speechStamp,reason);ReportFailure(reason);};
             Coordinator.Changed+=state=>{speechDirty=true;if(state.ActiveSpeech==null&&activeCue!=null)ClearCaption();UpdateRecordingGain(state);};
             speech.CaptureStopped+=()=>{UpdateRecordingGain(Coordinator.State);if(speech.Transcribing&&Coordinator.State.Listening)ShowStatus(Language=="zh"?"正在识别… 点击可取消。":UiLocalization.Text("Transcribing… Tap to cancel."),30);};
             NarrativeScreen.PrimaryPresented+=ScreenPresented;NarrativeScreen.Retired+=ScreenRetired;
@@ -86,7 +87,7 @@ namespace RerunXR.Presentation
             owner.InitializeAssistantAgent();
         }
         public void ShowStatus(string text,float seconds=8){captions?.Show(text,seconds);}
-        public void ShowTranscript(string text)=>ClearCaption();
+        public void ShowTranscript(string text){captions?.ShowTranscript(text);ShowStatus(Language=="zh"?"正在思考…":"Thinking…",120);}
         void ClearCaption()=>captions?.Clear();
         void ReportFailure(string reason){ShowStatus(reason);Failed?.Invoke(reason);}
         public void UserInteraction(AssistantFocus focus=null,float fadeSeconds=.15f){if(!initialized)return;acknowledging=false;receivedTranscriptTiming=null;permissionPending=false;pendingScreenText=null;Coordinator.UserInteraction(focus);activeCue=null;speechStamp=Coordinator.Stamp;speechDirty=false;speech.Cancel(fadeSeconds);UpdateRecordingGain(Coordinator.State);ClearCaption();}
@@ -230,6 +231,8 @@ namespace RerunXR.Presentation
         void ResolvePresentedTarget(out Vector3? target,out bool reading)
         {
             var focus=Coordinator.CurrentFocus;var cue=Coordinator.State.ActiveSpeech?.Id;
+            bool menuOpen=owner.ConnectionWizard?.PresentationOpen==true,selectingGo2=menuOpen&&owner.Onboarding?.Step==TutorialStep.Go2;
+            if(menuFollowing!=menuOpen||go2Following!=selectingGo2){menuFollowing=menuOpen;go2Following=selectingGo2;presentationRevision++;}
             if(presentedFocus!=focus?.Id||cue!=null&&presentedCue!=cue){presentationRevision++;presentedFocus=focus?.Id;presentedCue=cue;}
             target=null;
             if(focus!=null&&anchors.TryGetValue(focus.Id,out var resolver)){try{target=resolver();}catch(MissingReferenceException){anchors.Remove(focus.Id);}}
@@ -238,16 +241,22 @@ namespace RerunXR.Presentation
             bool introducingAssistant=owner.Onboarding?.Step==TutorialStep.Assistant&&focus?.Id==owner.Onboarding.AssistantNarrationCueId;
             if(introducingAssistant){target=null;reading=false;}
             else if(reading&&currentScreen.TryReadingPosition(!owner.ReducedMotion?(Coordinator.State.SpeechPlaying?VoicePlaybackProgress:Coordinator.State.SpokenCueIds.Contains(ScreenCue(currentScreen,currentScreenRevision))?1:0):0,out var readingPoint))target=readingPoint;
+            if(menuOpen){
+                var menu=owner.ConnectionWizard.transform;var rect=menu as RectTransform;
+                var bounds=rect!=null?rect.rect:new Rect(-320,-285,640,570);
+                target=menu.TransformPoint(new Vector3(bounds.xMin,selectingGo2?bounds.center.y:bounds.yMax,0))-menu.right*.11f+(selectingGo2?Vector3.zero:Vector3.up*.05f);
+                reading=true;
+            }
         }
         /// <summary>Integrate once per presentation frame; BeforeRender only recomposes attachment to the latest target.</summary>
         public void AdvanceVisuals(float deltaTime,float speechEnvelope)
         {
             if(!initialized||owner?.view==null)return;
-            captions.Advance(owner.view,Coordinator.State.SpeechPlaying);
             ResolvePresentedTarget(out var target,out var reading);
             var state=Coordinator.Phase;bool selected=state==AssistantPhase.Listening||state==AssistantPhase.Thinking||state==AssistantPhase.Presenting||state==AssistantPhase.PreparingSpeech||state==AssistantPhase.Speaking;
             orb.EntranceScale=owner.Onboarding?.Step==TutorialStep.Boot?Mathf.SmoothStep(0,1,owner.Onboarding.StepSeconds/2f):1;
             orb.Advance(owner.view,target,deltaTime,speechEnvelope,owner.ReducedMotion,selected,Hovered,reading,presentationRevision);
+            captions.Advance(owner.view,Coordinator.State.SpeechPlaying,SpherePosition);
         }
         void OnApplicationPause(bool paused){if(paused)Suspend();}
         void OnApplicationFocus(bool focus){if(!focus)Suspend();}

@@ -34,7 +34,7 @@ namespace RerunXR.Presentation
         readonly AudioSource output;readonly float[] envelope=new float[256];readonly Queue<string> segments=new Queue<string>();
         OpenAiSpeechClient cloud;CancellationTokenSource operation;Task<string> transcription;Task producer;AssistantPcmStreamBuffer stream;
         AudioClip ownedClip;long generation;bool generating,playing,disposed,playbackReported,buffering,resumePending;int writtenFrames;double playbackDeadline,playbackDspStart;
-        string cacheRoot,currentSegment;bool listenAfterFade;float fadeRemaining,fadeDuration,fadeStartVolume,unfadedVolume;long fadeGeneration;
+        string cacheRoot,captureIdentity,currentSegment;double captureDeadline,transcriptionDeadline;bool listenAfterFade;float fadeRemaining,fadeDuration,fadeStartVolume,unfadedVolume;long fadeGeneration;
         const int PrebufferFrames=4800;
 #if UNITY_ANDROID && !UNITY_EDITOR
         AndroidJavaObject bridge;
@@ -54,14 +54,14 @@ namespace RerunXR.Presentation
                 if(settings==null||privateConfiguration==null){Status=UiLocalization.Text("Voice is not configured in this build");return;}
                 cloud=OpenAiSpeechClient.FromPrivateConfiguration(privateConfiguration.text,OpenAiVoiceSettings.Parse(settings.text));
 #if UNITY_ANDROID && !UNITY_EDITOR
-                EnsureBridge();bridge.Call("configure");
+                EnsureBridge();bridge.Call("configure");cacheRoot=bridge.Call<string>("captureRoot");captureIdentity=bridge.Call<string>("captureIdentity");
 #endif
                 Ready=true;Status=UiLocalization.Text("Voice ready");
             }catch(Exception){cloud?.Dispose();cloud=null;Status=UiLocalization.Text("Voice configuration is unavailable");}
         }
         public void StartListening()
         {
-            if(!Ready){Error(Status);return;}if(FadingOut){listenAfterFade=true;return;}Cancel();operation=new CancellationTokenSource();Listening=true;PartialTranscript="";Status=UiLocalization.Text("Listening");
+            if(!Ready){Error(Status);return;}if(FadingOut){listenAfterFade=true;return;}Cancel();operation=new CancellationTokenSource();Listening=true;captureDeadline=Time.realtimeSinceStartupAsDouble+35;PartialTranscript="";Status=UiLocalization.Text("Listening");
 #if UNITY_ANDROID && !UNITY_EDITOR
             try{EnsureBridge();bridge.Call("listen",generation);}catch(Exception){Error(UiLocalization.Text("The microphone is unavailable"));}
 #else
@@ -106,10 +106,17 @@ namespace RerunXR.Presentation
                 else{fadeRemaining=Mathf.Max(0,fadeRemaining-Mathf.Max(0,dt));output.volume=fadeStartVolume*Mathf.SmoothStep(0,1,fadeRemaining/fadeDuration);if(fadeRemaining<=0||!output.isPlaying){bool startCapture=listenAfterFade;listenAfterFade=false;StopCanceledOutput();if(startCapture)StartListening();}}
             }
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if(bridge!=null)for(int i=0;i<8;i++){var value=bridge.Call<string>("poll");if(string.IsNullOrEmpty(value))break;try{Receive(JObject.Parse(value));}catch(Exception){Error("Invalid microphone result");}}
+            if(bridge!=null)for(int i=0;i<8;i++){
+                string value;try{value=bridge.Call<string>("poll");}catch(Exception){Error("Microphone capture transport failed");break;}
+                if(string.IsNullOrEmpty(value))break;
+                JObject decoded;try{decoded=DecodeCaptureEvent(value);}catch(Exception){Error("Microphone result decoding failed");break;}
+                try{Receive(decoded);}catch(InvalidDataException){Error("Microphone capture admission failed");}catch(Exception){Error("Microphone result callback failed");}
+            }
 #endif
+            if(Listening&&Time.realtimeSinceStartupAsDouble>captureDeadline)Error("Microphone capture timed out");
+            if(Transcribing&&Time.realtimeSinceStartupAsDouble>transcriptionDeadline)Error("Speech recognition timed out");
             if(transcription!=null&&transcription.IsCompleted){var work=transcription;transcription=null;Transcribing=false;
-                if(work.IsFaulted)Error(ProviderMessage(work.Exception));else if(work.IsCanceled)Error("Speech recognition was canceled");else if(string.IsNullOrWhiteSpace(work.Result))Error(UiLocalization.Text("No speech was heard. Click the sphere to try again."));else{PartialTranscript=work.Result;LastTranscriptTiming=null;Transcript?.Invoke(work.Result);}}
+                if(work.IsFaulted)Error(ProviderMessage(work.Exception));else if(work.IsCanceled)Error("Speech recognition was canceled");else if(string.IsNullOrWhiteSpace(work.Result))Error(UiLocalization.Text("No speech was heard. Click the sphere to try again."));else{PartialTranscript=work.Result;LastTranscriptTiming=null;try{Transcript?.Invoke(work.Result);}catch(Exception){Error("Speech transcript callback failed");}}}
             if(stream!=null)PumpStream();else PumpAuthored();
             float level=0;if(output.isPlaying){output.GetOutputData(envelope,0);foreach(float sample in envelope)level+=sample*sample;level=Mathf.Clamp01(Mathf.Sqrt(level/envelope.Length)*5);}
             Envelope=Mathf.Lerp(Envelope,level,1-Mathf.Exp(-Mathf.Max(0,dt)*20));
@@ -174,40 +181,58 @@ namespace RerunXR.Presentation
         void EnsureBridge()
         {
             if(bridge!=null)return;using var unity=new AndroidJavaClass("com.unity3d.player.UnityPlayer");using var activity=unity.GetStatic<AndroidJavaObject>("currentActivity");bridge=new AndroidJavaObject("io.rerun.xr.assistant.SpeechBridge",activity);
-            using var cache=activity.Call<AndroidJavaObject>("getCacheDir");cacheRoot=Path.Combine(cache.Call<string>("getCanonicalPath"),"assistant-speech");
+            cacheRoot=bridge.Call<string>("captureRoot");captureIdentity=bridge.Call<string>("captureIdentity");
         }
 #endif
+        static JObject DecodeCaptureEvent(string text)
+        {
+            if(string.IsNullOrEmpty(text)||text.Length>4096)throw new InvalidDataException("Microphone event exceeds bounds");
+            var value=JObject.Parse(text);
+            if(value["type"]?.Type!=JTokenType.String||((string)value["type"]).Length>48||value["generation"]?.Type!=JTokenType.Integer)throw new InvalidDataException("Microphone event schema is invalid");
+            return value;
+        }
         void Receive(JObject value)
         {
             string type=(string)value["type"];long id=(long?)value["generation"]??-1;
             if(type=="ready")return;
             if(type=="unavailable"||type=="configuration_error"){Status=UiLocalization.Text("The microphone is unavailable");if(Listening)Error(Status);return;}
-            if(id!=generation){if(type=="recording")DeleteCapture((string)value["path"]);return;}
+            if(id!=generation){if(type=="recording")DeleteCapture((string)value["path"],id);return;}
             if(type=="error"){Error(UiLocalization.Text("The microphone is unavailable"));return;}
             if(type=="input_empty"){Listening=false;CaptureStopped?.Invoke();Error(UiLocalization.Text("No speech was heard. Click the sphere to try again."));return;}
             if(type=="recording"){
                 if(!Listening||Transcribing)return;
-                string path=CheckedCapture((string)value["path"]);Listening=false;
+                long samples=(long?)value["samples"]??-1,voiced=(long?)value["speech_frames"]??-1;
+                if(value["sample_rate"]?.Type!=JTokenType.Integer||value["samples"]?.Type!=JTokenType.Integer||value["speech_frames"]?.Type!=JTokenType.Integer||value["has_speech"]?.Type!=JTokenType.Boolean||(int?)value["sample_rate"]!=16000||samples<1600||samples>480000||voiced<0||voiced>samples)throw new InvalidDataException("Capture metadata is outside bounds");
+                string path=CheckedCapture((string)value["path"],id);Listening=false;
                 if((bool?)value["has_speech"]!=true||(long?)value["speech_frames"]<1600){DeleteCapture(path);CaptureStopped?.Invoke();Error(UiLocalization.Text("No speech was heard. Click the sphere to try again."));return;}
-                Transcribing=true;Status=UiLocalization.Text("Understanding your question");long expected=generation;CaptureStopped?.Invoke();if(expected!=generation||disposed){DeleteCapture(path);return;}
-                transcription=TranscribeCapture(cloud,path,operation.Token);
+                Transcribing=true;transcriptionDeadline=Time.realtimeSinceStartupAsDouble+90;Status=UiLocalization.Text("Understanding your question");long expected=generation;try{CaptureStopped?.Invoke();}catch(Exception){DeleteCapture(path,expected);throw;}if(expected!=generation||disposed){DeleteCapture(path,expected);return;}
+                transcription=TranscribeCapture(cloud,path,expected,operation.Token);
             }
         }
-        async Task<string> TranscribeCapture(OpenAiSpeechClient provider,string path,CancellationToken cancellation)
+        async Task<string> TranscribeCapture(OpenAiSpeechClient provider,string path,long captureGeneration,CancellationToken cancellation)
         {
-            try{var bytes=await Task.Run(()=>ReadCapture(path),cancellation);cancellation.ThrowIfCancellationRequested();return await provider.TranscribeAsync(bytes,cancellation).ConfigureAwait(false);}finally{DeleteCapture(path);}
+            try{var bytes=await Task.Run(()=>ReadCapture(path),cancellation).ConfigureAwait(false);cancellation.ThrowIfCancellationRequested();return await provider.TranscribeAsync(bytes,cancellation).ConfigureAwait(false);}finally{DeleteCapture(path,captureGeneration);}
         }
-        static byte[] ReadCapture(string path)
+        internal static byte[] ReadCapture(string path)
         {
             var info=new FileInfo(path);if(!info.Exists||info.Length<44||info.Length>OpenAiSpeechClient.MaximumCaptureBytes)throw new InvalidDataException("Capture exceeds its bounds");
             var bytes=File.ReadAllBytes(path);OpenAiSpeechClient.ValidateCapture(bytes);return bytes;
         }
-        string CheckedCapture(string path){if(string.IsNullOrEmpty(cacheRoot)||string.IsNullOrEmpty(path)||!Path.GetFullPath(path).StartsWith(Path.GetFullPath(cacheRoot)+Path.DirectorySeparatorChar,StringComparison.Ordinal)||Path.GetExtension(path)!=".wav")throw new InvalidDataException("Capture escaped its cache");return path;}
-        void DeleteCapture(string path){try{File.Delete(CheckedCapture(path));}catch(Exception){}}
+        string CheckedCapture(string path,long captureGeneration)=>CheckedCapturePath(cacheRoot,captureIdentity,path,captureGeneration);
+        internal static string CheckedCapturePath(string cacheRoot,string captureIdentity,string path,long captureGeneration)
+        {
+            if(captureGeneration<0||string.IsNullOrEmpty(cacheRoot)||string.IsNullOrEmpty(captureIdentity)||string.IsNullOrEmpty(path))throw new InvalidDataException("Capture has no owner");
+            string expected=Path.Combine(cacheRoot,"capture-"+captureIdentity+"-"+captureGeneration+".wav");
+            if(!string.Equals(path,expected,StringComparison.Ordinal)||!string.Equals(Path.GetFullPath(path),expected,StringComparison.Ordinal))throw new InvalidDataException("Capture escaped its owner");
+            var info=new FileInfo(path);if(info.Exists&&(info.Attributes&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("Capture is a link");
+            return path;
+        }
+        void DeleteCapture(string path,long? captureGeneration=null){try{File.Delete(CheckedCapture(path,captureGeneration??generation));}catch(Exception){}}
         static string ProviderMessage(Exception error)
         {
             if(error is AggregateException aggregate)error=aggregate.Flatten().InnerException;
-            if(error is AssistantProviderException provider){if(provider.Code=="authentication_failed")return UiLocalization.Text("Voice access was rejected. Update the private app configuration.");if(provider.Code=="rate_limited")return UiLocalization.Text("The voice service is busy. Please try again shortly.");if(provider.Code=="input_empty")return UiLocalization.Text("No speech was heard. Click the sphere to try again.");}
+            if(error is InvalidDataException||error is IOException)return UiLocalization.Text("Microphone audio content is invalid");
+            if(error is AssistantProviderException provider){if(provider.Code=="invalid_audio")return UiLocalization.Text("Microphone audio content is invalid");if(provider.Code=="authentication_failed")return UiLocalization.Text("Voice access was rejected. Update the private app configuration.");if(provider.Code=="rate_limited")return UiLocalization.Text("The voice service is busy. Please try again shortly.");if(provider.Code=="input_empty")return UiLocalization.Text("No speech was heard. Click the sphere to try again.");}
             return UiLocalization.Text("Cannot reach the voice service. Check your internet connection.");
         }
         static void ObserveFailure(Task task){if(task!=null)_=task.ContinueWith(value=>{_ = value.Exception;},TaskContinuationOptions.OnlyOnFaulted);}
@@ -233,7 +258,7 @@ namespace RerunXR.Presentation
             bridge?.Call("releaseAudioFocus");
 #endif
         }
-        void Error(string reason){Cancel();Status=reason;Failed?.Invoke(Status);}
+        void Error(string reason){Cancel();Status=reason;try{Failed?.Invoke(Status);}catch(Exception){Status="Speech error callback failed";}}
         public void Dispose(){if(disposed)return;Cancel();disposed=true;cloud?.Dispose();cloud=null;
 #if UNITY_ANDROID && !UNITY_EDITOR
             bridge?.Call("dispose");bridge?.Dispose();bridge=null;

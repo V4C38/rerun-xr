@@ -13,6 +13,7 @@ namespace RerunXR.Presentation
         public static void Bind(Graphic value){if(value!=null&&value.GetComponent<ButtonActivationGuard>()==null)value.gameObject.AddComponent<ButtonActivationGuard>();}
         // Input owners supply their canonical hit region when paint is inset within it.
         public static void Bind(Graphic value,Func<Ray,float> hit){Bind(value);if(value!=null)value.GetComponent<ButtonActivationGuard>().hitDistance=hit;}
+        public static void Rearm(Graphic value){Bind(value);if(value!=null)value.GetComponent<ButtonActivationGuard>().visible=false;}
         public static void RearmAll(){foreach(var button in buttons)if(button!=null)button.visible=false;}
         void OnEnable(){graphic=GetComponent<Graphic>();visible=false;buttons.Add(this);}
         void OnDisable(){buttons.Remove(this);visible=false;}

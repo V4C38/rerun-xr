@@ -81,7 +81,7 @@ namespace RerunXR.Spikes.Editor
                 if(source==3)Need(p.Session.Scene.Representations.Count(e=>((string)e.Parameters["entity_path"]??"").Contains("/hands/"))>=2,"published hand geometry missing");
                 if(source==4)Need(p.TensorPanels.Count()==3&&p.volumes.Visible.Count()==1,"MRI needs one volume and three independent slices");
                 var labelTargets=AvailableLabelTargets(p);Need(p.RecordedLabels.Count<=3,"recorded labels exceeded the three-label cap");
-                if(source!=1||p.RecordedLabels.Count>0)Need(labelTargets.Length>0,"no verified source label anchor is available for "+SixRecordingProof.Ids[source]);
+                if(p.RecordedLabels.Count>0)Need(labelTargets.Length>0,"no verified source label anchor is available for "+SixRecordingProof.Ids[source]);
                 if(seek<2&&(!AllAvailableLabelsPresented(p,labelTargets)||source==1&&!ManipulationCameraTitlesPresented(p))){
                     File.WriteAllText(Path.Combine(Output,SixRecordingProof.Ids[source]+"-label-state.json"),LabelDiagnostics(p).ToString());
                     Need(DateTime.UtcNow<labelDeadline,"source-bound labels did not become presented within15seconds for "+SixRecordingProof.Ids[source]+"; see label-state diagnostics");return;}

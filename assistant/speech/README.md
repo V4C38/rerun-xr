@@ -8,7 +8,10 @@ captures never reach the provider. The current transcription response has no
 word timestamps; reference resolution retains the activation gaze/point lock.
 
 The selected voice is **Alloy Round 2**: `gpt-4o-mini-tts`, `alloy`, speed 1.0,
-matching the audition `English-20261111-Round2-Alloy.wav` exactly. The canonical
+using the settings of the approved audition `English-20261111-Round2-Alloy.wav`.
+The v2 profile binds its SHA-256 and retains the original file; the reference is
+provenance, not an audio prompt to the speech API. Authored/live requests use
+identical delivery settings. API synthesis can still vary between requests. The canonical
 `Resources/RerunXR/OpenAIVoice.json` contains these delivery instructions:
 
 > Read the text naturally in English. Rerun XR is pronounced ree-run ex ar; Go2 is pronounced go two.
@@ -23,7 +26,9 @@ voice provisioning or paired computer is required.
 ## Authored narration
 
 All 72 authored clips (36 per language) are bundled PCM assets, generated with the live profile.
-Their original displayed text, profile and PCM hashes are verified:
+Their original displayed text, profile, exact synthesis request and PCM hashes are verified.
+The v2 inventory was regenerated as one batch after the two-hand scale and enable-map
+lesson changes; each clip records its generation time without credentials:
 
 ```sh
 python3 scripts/prepare-authored-narration.py --verify

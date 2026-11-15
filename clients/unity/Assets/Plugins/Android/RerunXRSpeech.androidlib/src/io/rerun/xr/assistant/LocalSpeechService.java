@@ -78,10 +78,10 @@ public final class LocalSpeechService extends Service {
         // The microphone is already released before any terminal event can trigger TTS.
         if(!current(identity,id))return;
         if(!gate.hasSpeech()){send(event(identity,"input_empty",id).put("samples",pcm.size()/2).put("speech_frames",gate.speechFrames()).put("has_speech",false));return;}
-        File directory=new File(getCacheDir(),"assistant-speech");if(!directory.isDirectory()&&!directory.mkdirs())throw new IllegalStateException("Capture cache unavailable");
-        File output=new File(directory,"capture-"+id+".wav");byte[] values=pcm.toByteArray();writeWave(output,values,rate);
+        File directory=new File(getCacheDir(),"assistant-speech").getCanonicalFile();if(!directory.isDirectory()&&!directory.mkdirs())throw new IllegalStateException("Capture cache unavailable");
+        File output=new File(directory,"capture-"+identity+"-"+id+".wav").getCanonicalFile();byte[] values=pcm.toByteArray();writeWave(output,values,rate);
         if(!current(identity,id)){output.delete();return;}
-        JSONObject event=event(identity,"recording",id).put("path",output.getPath()).put("sample_rate",rate).put("samples",values.length/2).put("speech_frames",gate.speechFrames()).put("has_speech",true);
+        JSONObject event=event(identity,"recording",id).put("path",output.getCanonicalPath()).put("sample_rate",rate).put("samples",values.length/2).put("speech_frames",gate.speechFrames()).put("has_speech",true);
         send(event);
     }
     private static void writeWave(File path,byte[] pcm,int rate)throws Exception{

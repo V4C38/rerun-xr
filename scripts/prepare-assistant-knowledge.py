@@ -10,7 +10,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from assistant.semantic.mobile import export_recording
+from assistant.semantic.mobile import export_recording, export_pinned_recording
 
 
 def meta(path, folder=False):
@@ -54,7 +54,7 @@ def main():
         except (ValueError,KeyError,FileNotFoundError):pass
         builds=args.builds or (Path(os.environ['RERUN_XR_BUILDS']) if 'RERUN_XR_BUILDS' in os.environ else None)
         if builds is None:raise ValueError('Set RERUN_XR_BUILDS or --builds to the prepared, pinned cache root')
-        args.recording=[(row['example_id'],builds/row['semantic_bundle'],builds/row['playback_package']) for row in recipe['recordings']]
+        args.recording=[(row['example_id'],None,builds/row['playback_package']) for row in recipe['recordings']]
     args.output.mkdir(parents=True, exist_ok=True)
     meta(args.output, True)
     entries = []
@@ -62,7 +62,10 @@ def main():
         if not identity or any(character not in 'abcdefghijklmnopqrstuvwxyz0123456789-_' for character in identity):
             raise ValueError('Invalid example identifier')
         path = args.output/(identity+'.json')
-        row = export_recording(bundle, package, path, replace=True)
+        if recipe is None:row = export_recording(bundle, package, path, replace=True)
+        else:
+            expected=next(item for item in recipe['recordings'] if item['example_id']==identity)
+            row=export_pinned_recording(expected,builds,package,path,replace=True)
         row['example_id'] = identity
         row['resource'] = 'RerunXR/AssistantKnowledge/' + identity
         if recipe is not None:

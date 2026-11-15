@@ -11,12 +11,12 @@
       "metric": true,
       "changes": "Late 449–539 second source excerpt; 400,000-point prior-only map at 5 cm voxels and original live LiDAR with one stable source-height Turbo range; original RGB follows recorded optical poses on an authored 1.8 m image plane with 931 px display focal length, not verified camera–LiDAR calibration. Source-derived startup/tutorial point excerpts and display fitting are authored presentation.",
       "source_sha256": "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992",
-      "source_manifest_sha256": "4163902a92046b5918ec5cd6d21f415e9b87a189ab5c9ce35587925d00551872",
+      "source_manifest_sha256": "207d4d699c053fdae255b16f1fa3516c117702d9d1ce657ade8e1a3152843e70",
       "source_url": "https://github.com/dimensionalOS/dimos/pull/1991",
       "initial_offset_seconds": 0.04,
       "preparation_status": "development_staged_source_reference_pending",
       "primary_view_id": 2,
-      "native_manifest_sha256": "8c8183c6c4e6f7ca9f765ccc1e1864cb30a6563e570e464ecd6f78530c03d090"
+      "native_manifest_sha256": "afdd2a67368a5f851b44b818df18d952725ce1c63cf0fa8bf9569f1d694b3ff8"
     },
     {
       "id": "ur5-hanoi",
@@ -55,11 +55,11 @@
       "metric": true,
       "changes": "Full original frame range 0–790, every third frame plus the endpoint (265 frames); all eight calibrated camera perspectives retained. Three visible 640×480 RGB streams re-encoded JPEG quality 85, five supplemental hidden RGB-D views use exact source pixels at stride two (320×240) with scaled intrinsics and unchanged camera poses. Calibrated table bounds mask outside depth to zero; retained uint16 depth values use lossless PNG encoding. Publisher hand joints/object poses retained. Presentation cadence is authored; source capture timestamps are unavailable.",
       "source_sha256": "f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a",
-      "source_manifest_sha256": "ced7947b083ba11b1acac77559a9c20bfc1603bcf296565d48a9b3e24f76e832",
+      "source_manifest_sha256": "9b7568323c6616ab0bf7a0118dd7c208513d17f4054375c333aef2279ea77da8",
       "source_url": "https://irvlutd.github.io/HOCap/",
       "preparation_status": "development_staged_source_reference_pending",
       "primary_view_id": 3,
-      "native_manifest_sha256": "429f9bafcdb9af1f50951f6151e62163d779ce6a2450b8aef53a703cbf6c2b56"
+      "native_manifest_sha256": "65922d7b5be513b195d5d9ff763709645b90a0fadf21cfeb7f597f1505ef7d9c"
     },
     {
       "id": "openneuro-mri",
@@ -86,8 +86,8 @@
       "source_manifest_sha256": "a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09",
       "source_url": "https://huggingface.co/datasets/pablovela5620/rrd-examples",
       "preparation_status": "development_staged_source_reference_pending",
-      "floor_alignment_descriptor": "mast3r/floor-alignment.json",
-      "floor_alignment_sha256": "5ad520629a3c4873d8d1f8ccbe6cf073c7451a3938bdb31028c01ba8ee85de87",
+      "floor_alignment_descriptor": "retained-presentation/mast3r-floor-alignment.json",
+      "floor_alignment_sha256": "7ecd8b3b7a411fdc36815f257a891e9d6b5eeb5adca04b76469c2849c235e188",
       "primary_view_id": 2,
       "native_manifest_sha256": "a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09"
     }

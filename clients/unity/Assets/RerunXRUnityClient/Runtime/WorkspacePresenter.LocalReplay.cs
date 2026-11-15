@@ -133,8 +133,7 @@ namespace RerunXR.Presentation
                 {
                     if (localPreparationTask.IsFaulted)
                     {
-                        Status = PresentationError = localPreparationTask.Exception.GetBaseException().Message;
-                        localPresentationFailed = true; return;
+                        FailLocalPresentation(localPreparationTask.Exception.GetBaseException());return;
                     }
                     localPreparationTask = null;
                 }
@@ -184,9 +183,20 @@ namespace RerunXR.Presentation
             }
             catch (Exception error)
             {
-                Status = PresentationError = error.Message;
-                localPresentationFailed = true;
+                FailLocalPresentation(error);
             }
+        }
+
+        void FailLocalPresentation(Exception error)
+        {
+            if(localPresentationFailed)return;
+            localPresentationFailed=true;Ready=false;
+            Status=PresentationError=error.Message;
+            AudioRenderer?.MuteImmediately();
+            // Keep the failed source owned until the normal retirement path drains it,
+            // but release introduction/menu suppression immediately for recovery.
+            Onboarding?.CancelSampleIntroduction();motion.OpeningHeld=false;
+            EnsureConnectionWizard();ConnectionWizard.ReportFailure(error.Message);
         }
 
         async Task StopLocalBeforeCloseAsync(RerunXRSession owner)

@@ -146,6 +146,27 @@ pub(crate) fn sample_time(cursor: i64, cap: u32, source_hz: f64, temporal: bool)
     }
 }
 
+/// Recorded playback closes a final, potentially partial data rate-grid cell.
+/// An independent owner ending later cannot retime this component or driver.
+/// Live scheduling retains its own latest/override semantics as the store grows.
+pub(crate) fn include_recorded_endpoint(
+    recording: &Recording,
+    timeline: TimelineName,
+    cursor: i64,
+    sampled: i64,
+    last_source: Option<i64>,
+) -> i64 {
+    if !is_latest()
+        && recording.db.time_range_for(&timeline).is_some_and(|range| {
+            last_source == Some(range.max().as_i64()) && cursor >= range.max().as_i64()
+        })
+    {
+        cursor
+    } else {
+        sampled
+    }
+}
+
 /// Recorded diagnostics describe the full source; live diagnostics use the trailing two seconds.
 pub(crate) fn source_rate(
     times: &impl crate::source_times::TimeStats,
@@ -250,6 +271,8 @@ pub(crate) fn sample(
     let times = recording.component_times(name, path, component)?;
     let source_hz = source_rate(&times, time, temporal, static_data);
     let mut sample_time = sample_time_for(path, time, class_cap, class, source_hz, temporal)?;
+    sample_time =
+        include_recorded_endpoint(recording, name, time, sample_time, times.last().copied());
     if let Some(&first) = times
         .first()
         .filter(|&&first| first > sample_time && first <= time)
@@ -331,6 +354,210 @@ pub(crate) fn sample(
 #[cfg(test)]
 mod rate_tests {
     use super::*;
+    #[test]
+    fn rate_grid_flushes_irregular_final_source_row_and_zero_depth() -> Result<()> {
+        let (rec, sink) = re_sdk::RecordingStreamBuilder::new("irregular-final-source").memory()?;
+        rec.log_static("/static", &archetypes::Points3D::new([[999., 0., 0.]]))?;
+        rec.log_static(
+            "/camera",
+            &archetypes::Pinhole::from_focal_length_and_resolution([2., 2.], [2., 2.]),
+        )?;
+        for frame in (0..=789).step_by(3).chain(std::iter::once(790)) {
+            rec.set_time_sequence("frame", frame);
+            rec.log(
+                "/points",
+                &archetypes::Points3D::new([[frame as f32, 0., 0.]]),
+            )?;
+            let value = if frame == 790 { 0_u16 } else { 1000_u16 };
+            rec.log(
+                "/camera/depth",
+                &archetypes::DepthImage::from_gray16(value.to_le_bytes().repeat(4), [2, 2])
+                    .with_meter(1000.),
+            )?;
+        }
+        rec.flush_blocking()?;
+        let mut hub = crate::StoreHub::default();
+        for message in sink.take() {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .catalog()
+            .into_iter()
+            .find(|s| s.recording)
+            .unwrap()
+            .store_id;
+        for (cursor, expected) in [
+            (788, 786.),
+            (789, 789.),
+            (790, 790.),
+            (791, 790.),
+            (788, 786.),
+        ] {
+            let (_, points) = hub.points_at(&store, "frame", cursor, 10)?;
+            assert_eq!(
+                points.iter().find(|p| p.path == "/points").unwrap().points[0].position[0],
+                expected
+            );
+            assert_eq!(
+                points.iter().find(|p| p.path == "/static").unwrap().points[0].position[0],
+                999.
+            );
+        }
+        for (cursor, positive) in [(789, true), (790, false), (791, false), (789, true)] {
+            let cameras =
+                hub.cameras_at(&store, "frame", cursor, 10, 76800, &Default::default())?;
+            let depth = cameras
+                .iter()
+                .find_map(|camera| camera.depth.as_ref())
+                .expect("zero endpoint remains a valid depth sample");
+            assert_eq!(depth.tile.values.iter().any(|&v| v > 0), positive);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn unrelated_owner_endpoint_does_not_resample_the_child_source_clock() -> Result<()> {
+        let (rec, sink) = re_sdk::RecordingStreamBuilder::new("independent-owner-tail").memory()?;
+        for frame in [0, 15] {
+            rec.set_time_sequence("frame", frame);
+            rec.log(
+                "/world/points",
+                &archetypes::Points3D::new([[frame as f32, 0., 0.]]),
+            )?;
+        }
+        for frame in 0..30 {
+            rec.set_time_sequence("frame", frame);
+            rec.log(
+                "/world",
+                &archetypes::Transform3D::from_translation([frame as f32, 0., 0.]),
+            )?;
+        }
+        for frame in [0, 29] {
+            rec.set_time_sequence("frame", frame);
+            rec.log(
+                "/world/ending",
+                &archetypes::Points3D::new([[frame as f32, 0., 0.]]),
+            )?;
+        }
+        rec.flush_blocking()?;
+        let mut hub = crate::StoreHub::default();
+        for message in sink.take() {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .catalog()
+            .into_iter()
+            .find(|s| s.recording)
+            .unwrap()
+            .store_id;
+        let (_, points) = hub.points_at(&store, "frame", 29, 1)?;
+        assert_eq!(
+            points
+                .iter()
+                .find(|p| p.path == "/world/points")
+                .unwrap()
+                .sample_time,
+            0,
+            "The independent transform tail must not retime child data"
+        );
+        assert_eq!(
+            points
+                .iter()
+                .find(|p| p.path == "/world/ending")
+                .unwrap()
+                .sample_time,
+            29
+        );
+        let retained = std::collections::BTreeMap::from([(
+            ("/world/ending".to_owned(), "points".to_owned()),
+            0,
+        )]);
+        hub.with_retained_source_rows(&retained, |hub| {
+            let (_, points) = hub.points_at(&store, "frame", 29, 1)?;
+            assert_eq!(
+                points
+                    .iter()
+                    .find(|p| p.path == "/world/ending")
+                    .unwrap()
+                    .sample_time,
+                0,
+                "A terminal row must not override an explicitly retained geometry epoch"
+            );
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    #[test]
+    fn growing_live_source_keeps_its_entity_rate_grid_at_each_current_tail() -> Result<()> {
+        let (rec, sink) = re_sdk::RecordingStreamBuilder::new("growing-live-source").memory()?;
+        let mut hub = crate::StoreHub::default();
+        let caps =
+            std::collections::BTreeMap::from([(("/points".to_owned(), "points".to_owned()), 2)]);
+        for frame in 0..=31_i64 {
+            rec.set_time_sequence("frame", frame);
+            rec.log(
+                "/points",
+                &archetypes::Points3D::new([[frame as f32, 0., 0.]]),
+            )?;
+            rec.flush_blocking()?;
+            for message in sink.take() {
+                hub.ingest(&message)?;
+            }
+            let store = hub
+                .catalog()
+                .into_iter()
+                .find(|s| s.recording)
+                .unwrap()
+                .store_id;
+            let (_, points) = with_entity_rate_overrides(&caps, || {
+                with_latest(|| hub.points_at(&store, "frame", frame, 10))
+            })?;
+            assert_eq!(
+                points[0].points[0].position[0],
+                (frame / 15 * 15) as f32,
+                "A growing source tail must not bypass its live per-entity cap"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn temporal_rate_grid_flushes_final_row_without_advancing_earlier_cursors() -> Result<()> {
+        let (rec, sink) = re_sdk::RecordingStreamBuilder::new("temporal-final-source").memory()?;
+        for frame in 0..=31_u64 {
+            rec.set_time(
+                "sensor",
+                std::time::Duration::from_nanos(frame * 10_000_000),
+            );
+            rec.log(
+                "/points",
+                &archetypes::Points3D::new([[frame as f32, 0., 0.]]),
+            )?;
+        }
+        rec.flush_blocking()?;
+        let mut hub = crate::StoreHub::default();
+        for message in sink.take() {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .catalog()
+            .into_iter()
+            .find(|s| s.recording)
+            .unwrap()
+            .store_id;
+        for (cursor, expected) in [
+            (309_000_000, 30.),
+            (310_000_000, 31.),
+            (320_000_000, 31.),
+            (309_000_000, 30.),
+        ] {
+            let (_, points) = hub.points_at(&store, "sensor", cursor, 10)?;
+            assert_eq!(points[0].points[0].position[0], expected);
+        }
+        Ok(())
+    }
+
     #[test]
     fn live_rate_uses_trailing_two_seconds_and_excludes_future_rows() -> Result<()> {
         let times: BTreeSet<i64> = [

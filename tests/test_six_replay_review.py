@@ -1,5 +1,6 @@
 """Review media must show every replacement introduction with its exact package."""
 import importlib.util
+import re
 from pathlib import Path
 import unittest
 
@@ -18,8 +19,36 @@ class ReplacementReview(unittest.TestCase):
     def test_golden_tutorial_rejects_old_go2_binding(self):
         capture=dict(result='passed',tutorial_completed=True,normal_menu_completed=True,tutorial_steps=review.REQUIRED_TUTORIAL_STEPS,frames=[dict(step=step,menu_stage=-1,example_id='go2-moving',manifest_sha256=review.GOLDEN_GO2_MANIFEST) for step in review.REQUIRED_TUTORIAL_STEPS])
         review.validate_tutorial_capture(capture,False)
-        capture['frames'][review.REQUIRED_TUTORIAL_STEPS.index('LocateRobot')]['manifest_sha256']='a'*64
+        capture['frames'][review.REQUIRED_TUTORIAL_STEPS.index('RobotPlayback')]['manifest_sha256']='a'*64
         with self.assertRaisesRegex(AssertionError,'Hong Kong Go2'):
+            review.validate_tutorial_capture(capture,False)
+
+    def test_review_gate_matches_current_recorded_tour_and_source_proof(self):
+        root=Path(__file__).resolve().parents[1]
+        recorder=(root/'clients/unity/Assets/RerunXRUnityClient/Editor/ReviewWalkthroughCapture.cs').read_text()
+        declared=re.search(r'requiredTutorialSteps=\{([^}]+)\}',recorder).group(1)
+        self.assertEqual(tuple(re.findall(r'TutorialStep\.(\w+)',declared)),review.REQUIRED_TUTORIAL_STEPS)
+        proof=(root/'clients/unity/Assets/RerunXRUnityClient/Editor/SixRecordingProof.cs').read_text()
+        manifest=re.search(r'"go2-moving","([0-9a-f]{64})"',proof.split('ManifestPins=',1)[1]).group(1)
+        self.assertEqual(manifest,review.GOLDEN_GO2_MANIFEST)
+
+    def test_recorder_source_switches_cannot_bypass_production_menu_owner(self):
+        root=Path(__file__).resolve().parents[1]
+        recorder=(root/'clients/unity/Assets/RerunXRUnityClient/Editor/ReviewWalkthroughCapture.cs').read_text()
+        self.assertNotIn('.OpenBundledRecordingAsync(',recorder)
+        route=recorder.split('static bool OpenExampleThroughMenu(',1)[1].split('static bool Back(',1)[0]
+        self.assertIn('p.NavigationMenu.RaycastDistance(ray,out _)',route)
+        self.assertIn('Control(p,"local-library")',route)
+        self.assertIn('Control(p,"local-next")',route)
+        self.assertIn('Control(p,"example-open-"+identity)&&p.ConnectionWizard.OpeningRecording',route)
+        control=recorder.split('static bool Control(',1)[1].split('static bool OpenExampleThroughMenu(',1)[0]
+        self.assertIn('ButtonActivationGuard.Blocks(',control)
+
+    def test_missing_current_playback_lesson_still_fails(self):
+        steps=[step for step in review.REQUIRED_TUTORIAL_STEPS if step!='RobotPlayback']
+        capture=dict(result='passed',tutorial_completed=True,normal_menu_completed=True,tutorial_steps=steps,
+                     frames=[dict(step=step,menu_stage=-1,example_id='go2-moving',manifest_sha256=review.GOLDEN_GO2_MANIFEST) for step in steps])
+        with self.assertRaisesRegex(AssertionError,'RobotPlayback'):
             review.validate_tutorial_capture(capture,False)
 
     def test_all_six_and_translated_titles(self):

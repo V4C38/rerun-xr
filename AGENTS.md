@@ -8,9 +8,13 @@ work without asking for approval again.
 ## Avoid accumulating compiler outputs
 
 - Reuse the configured external `CARGO_TARGET_DIR` (normally
-  `Development/Builds/cargo`) for compatible sequential builds. Cargo already
+  `Development/Caches/cargo-target`) for compatible sequential builds. Cargo already
   reuses and replaces its outputs; do not create a new compiler cache for every
   task, feature, checkpoint, or verification attempt.
+- Install required runnable preparation and host tools under
+  `Development/Toolchains/rerun-xr/bin`, outside disposable `Builds` outputs.
+  Compiler caches are reproducible; installed tools must remain available when
+  build artifacts are removed.
 - Use a separate target directory only when concurrent builds, incompatible
   toolchains/options, or an explicit isolation requirement justify it. Never
   copy or clone a complete existing compiler cache into a new task directory.
@@ -172,3 +176,11 @@ For a milestone or large change, follow this order:
   approval. General implementation or verification requests do not grant that
   approval. Use host tests, compilation and Unity software rendering when emulator
   approval has not been given, and report device runtime qualification separately.
+
+# Button activation
+
+- Every visible application button must reject activation for its first 0.5 seconds.
+  Use the shared button visibility/admission owner; do not add per-screen timers.
+  Hiding and showing a button, or returning from application focus/pause loss,
+  restarts admission. A rejected early press must be released before a new press
+  can activate the button; holding through the delay must never activate it.

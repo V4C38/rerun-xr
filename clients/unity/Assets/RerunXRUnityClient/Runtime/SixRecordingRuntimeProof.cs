@@ -21,10 +21,10 @@ namespace RerunXR.Presentation
             {"mast3r-slam","70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52"},
         };
         static readonly Dictionary<string,string> ManifestPins=new Dictionary<string,string>{
-            {"go2-moving","4163902a92046b5918ec5cd6d21f415e9b87a189ab5c9ce35587925d00551872"},
+            {"go2-moving","207d4d699c053fdae255b16f1fa3516c117702d9d1ce657ade8e1a3152843e70"},
             {"ur5-hanoi","2bff207210c35a978c04e75073de0bfbcf6c958aed5b1894662b3a9191ebc719"},
             {"nuscenes","405dcc164291d586db5d61523e1878711551843b86b7283d5204651f9f2f8a9a"},
-            {"hocap","ced7947b083ba11b1acac77559a9c20bfc1603bcf296565d48a9b3e24f76e832"},
+            {"hocap","9b7568323c6616ab0bf7a0118dd7c208513d17f4054375c333aef2279ea77da8"},
             {"openneuro-mri","7d4c6b073f7e8d8a716ca0d7c656ddf8a1e0381ee6c65ea51e8b9f6c5196b7d5"},
             {"mast3r-slam","a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09"},
         };
@@ -52,7 +52,8 @@ namespace RerunXR.Presentation
             var meaningfulDepth=depths.Where(draw=>Registered(draw)&&ValidDepthPixels(draw)>=256).ToArray();
             long staticHistoryPoints=points.Where(draw=>PathOf(draw)=="/world/lidar/static").GroupBy(draw=>new{draw.BlobId,draw.PoseIndex}).Sum(group=>(long)group.First().Count);
             int paletteColors=id=="go2-moving"||id=="nuscenes"?PaletteColors(points.Where(draw=>PathOf(draw).Contains("lidar")||PathOf(draw)=="/world/prior_map")):0;
-            int rgb=entities.Count(e=>e.kind=="image"&&p.images.TryPresented(e.Key,out _,out var resource,out var shown)&&resource.Texture.IsCreated()&&p.images.PlaneVisible(shown));
+            Canvas.ForceUpdateCanvases();
+            int rgb=entities.Count(e=>e.kind=="image"&&p.images.TryPresented(e.Key,out var imageBlob,out var resource,out var shown)&&resource.Texture.IsCreated()&&(p.images.PlaneVisible(shown)||p.RecordedCanvases.RasterPresented(e.Key,imageBlob,resource.Texture)));
             Need(p.RecordedCanvases.CanvasCount==CameraCount(id),"Wrong independent RGB panel count for "+id);
             if(CameraCount(id)>0){Need(rgb>=CameraCount(id),"Original RGB panels have not reached actual GPU presentation: "+id);Need(entities.Any(e=>e.kind=="image"&&(string)e.Parameters["entity_path"]==CameraPath(id)),"Canonical camera missing: "+id);}
             Func<string,bool> hasPoints=path=>points.Any(draw=>(string)draw.Entity.Parameters["entity_path"]==path);
@@ -92,7 +93,7 @@ namespace RerunXR.Presentation
                             Need(cloud.Projection.source_resolution.SequenceEqual(primary?new[]{640,480}:new[]{320,240}),"HO-Cap depth camera source resolution changed: "+camera);
                             // Only independently witnessed source-zero samples may be absent or
                             // empty-ready. Match original native samples before testing real draws.
-                            Need(cloud.ValidatedResource.PositiveCount==expected,"HO-Cap ready positive rays differ from independent original source witness: "+camera);
+                            Need(cloud.ValidatedResource.PositiveCount==expected,"HO-Cap ready positive rays differ from independent original source witness: "+camera+" cursor="+session.Scene.Cursor+" sample="+cloud.Source.Parameters["sample_time"]+" expected="+expected+" actual="+cloud.ValidatedResource.PositiveCount+" blob="+cloud.Blob);
                             if(expected>0)Need(depths.Any(draw=>PathOf(draw)==path&&draw.BlobId==cloud.Blob&&Registered(draw)&&ValidDepthPixels(draw)>0),"HO-Cap positive camera perspective disappeared: "+camera);
                         }
                     }

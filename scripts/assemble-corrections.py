@@ -411,7 +411,7 @@ def main():
     parser.add_argument('--config', type=Path, default=ROOT / 'preparation/selection-six/assembly.json')
     parser.add_argument('--catalogue', type=Path, default=ROOT / 'preparation/selection-six/catalogue.json')
     parser.add_argument('--output', type=Path, default=Path('/Volumes/M2_EXT_1/Development/Builds/recording-corrections'))
-    parser.add_argument('--recheckpoint', type=Path, default=Path('/Volumes/M2_EXT_1/Development/Builds/cargo/release/examples/recheckpoint'))
+    parser.add_argument('--recheckpoint', type=Path, default=Path('/Volumes/M2_EXT_1/Development/Toolchains/rerun-xr/bin/recheckpoint'))
     parser.add_argument('--copy-reserve-bytes',type=int,default=int(os.environ.get('RERUN_XR_COPY_RESERVE_BYTES',33*1024**3)),help='Free bytes retained by COW/full-copy staging; defaults to 33 GiB including the main APK slot')
     parser.add_argument('--native-tool',type=Path,help='New native CLI used to generate bounded packages')
     parser.add_argument('--verification-tool',type=Path,help='Native CLI identity used by external final qualification receipts')

@@ -1225,14 +1225,15 @@ mod tests {
         );
         let at4 = hub.cameras_at(&id, "frame", 4, 5, 76800, &Default::default())?;
         assert!(!at4.iter().any(|e| e.depth.is_some()));
-        for cursor in [5, 5, 3, 20, 5] {
+        for cursor in [5, 5, 3, 19, 20, 5] {
             let entities = hub.cameras_at(&id, "frame", cursor, 5, 76800, &Default::default())?;
             let cloud = entities.iter().find_map(|e| e.depth.as_ref()).unwrap();
             assert_eq!(
                 cloud.sample_time,
                 match cursor {
                     3 => 0,
-                    20 => 18,
+                    19 => 18,
+                    20 => 20,
                     _ => 5,
                 }
             );

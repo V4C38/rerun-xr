@@ -76,6 +76,13 @@ namespace RerunXR.Spikes.Editor
             Need(narrator.Coordinator.Stamp.Equals(stamp)&&Vector3.Distance(canceled,narrator.SpherePosition)<.00001f,"tracking loss converted drag into a tap");
             input.SubmitRay(At(),true,4,30);input.SubmitRay(At(),true,2,30.1);input.SubmitRay(At(),false,2,30.2);
             Need(narrator.Coordinator.Stamp.Equals(stamp),"input-source switch leaked a pending sphere tap");
+            input.SubmitRay(At(),true,4,40);
+            typeof(TimelinePointerInput).GetMethod("OnApplicationFocus",Fields).Invoke(input,new object[]{false});
+            Need(input.WaitingForInputRelease,"focus loss did not fence pending sphere tap");
+            typeof(TimelinePointerInput).GetMethod("OnApplicationFocus",Fields).Invoke(input,new object[]{true});
+            input.SubmitRay(At(),true,4,41);input.SubmitRay(At(),false,4,41.1);
+            Need(narrator.Coordinator.Stamp.Equals(stamp)&&!input.WaitingForInputRelease,"focus recovery converted interrupted sphere press into voice activation");
+            report["sphere_focus_loss_cancels_without_activation"]=true;
             report["three_second_drag_no_voice_activation_and_cancel_safe"]=true;
         }
         public static void Run()
@@ -117,10 +124,19 @@ namespace RerunXR.Spikes.Editor
                 VerifyActivityContinuity(narrator,camera,report);Advance();
                 var router=root.AddComponent<TimelinePointerInput>();router.presenter=owner;
                 var ray=new Ray(camera.transform.position,(narrator.SpherePosition-camera.transform.position).normalized);
-                Capture("before-hover");double beforeHover=pixels.GetPixels32().Sum(c=>(double)c.r+c.g+c.b);int beforeWhite=pixels.GetPixels32().Count(c=>c.r>180&&Math.Abs(c.r-c.g)<18&&Math.Abs(c.g-c.b)<18);
+                // Measure the sphere's screen region: whole-frame energy is dominated
+                // by the clear color and changes when the qualification camera framing changes.
+                RectInt OrbRegion(){var center=camera.WorldToScreenPoint(narrator.SpherePosition);float radius=(camera.WorldToScreenPoint(narrator.SpherePosition+camera.transform.up*NarratorOrbPresenter.MaximumVisualRadius*1.2f)-center).magnitude+4;return new RectInt(Mathf.Clamp(Mathf.FloorToInt(center.x-radius),0,target.width-1),Mathf.Clamp(Mathf.FloorToInt(center.y-radius),0,target.height-1),Mathf.Min(Mathf.CeilToInt(radius*2),target.width),Mathf.Min(Mathf.CeilToInt(radius*2),target.height));}
+                var hoverRegion=OrbRegion();
+                double RegionEnergy(){double total=0;for(int y=hoverRegion.yMin;y<Mathf.Min(target.height,hoverRegion.yMax);y++)for(int x=hoverRegion.xMin;x<Mathf.Min(target.width,hoverRegion.xMax);x++){var color=pixels.GetPixel(x,y);total+=color.r+color.g+color.b;}return total;}
+                Capture("before-hover");double beforeHover=RegionEnergy();int beforeWhite=pixels.GetPixels32().Count(c=>c.r>180&&Math.Abs(c.r-c.g)<18&&Math.Abs(c.g-c.b)<18);
+                Need(orbParts.All(part=>part.sharedMaterial.GetFloat("_Hover")<.01f),"hover baseline was already highlighted");
                 router.SubmitRay(ray,false,4,0);Advance();Need(Mathf.Abs(narrator.SphereScale-1.08f)<.009f,"hover scale did not settle near108percent with restrained pulse");Capture("hover");
-                Need(pixels.GetPixels32().Sum(c=>(double)c.r+c.g+c.b)>beforeHover*1.02,"hover did not visibly lighten sphere materials and rim");Need(pixels.GetPixels32().Count(c=>c.r>180&&Math.Abs(c.r-c.g)<18&&Math.Abs(c.g-c.b)<18)>beforeWhite,"hover produced no additional soft white rim pixels");router.CancelCapturedInput();
-                VerifySphereDrag(router,narrator,camera,report);
+                double hoverEnergy=RegionEnergy();int hoverWhite=pixels.GetPixels32().Count(c=>c.r>180&&Math.Abs(c.r-c.g)<18&&Math.Abs(c.g-c.b)<18);
+                Need(orbParts.All(part=>part.sharedMaterial.GetFloat("_Hover")>.99f),"hover did not reach every production sphere material");
+                Need(hoverEnergy>beforeHover*1.02,"hover did not visibly lighten sphere materials and rim");Need(hoverWhite>beforeWhite,"hover produced no additional soft white rim pixels");
+                report["hover_region_energy_ratio"]=hoverEnergy/beforeHover;report["hover_white_rim_pixels_before"]=beforeWhite;report["hover_white_rim_pixels_after"]=hoverWhite;router.CancelCapturedInput();
+                VerifySphereDrag(router,narrator,camera,report);router.CancelCapturedInput();
                 narrator.Coordinator.BeginListening();Advance();Need(narrator.SphereScale>1.33f&&narrator.SphereScale<1.37f,"selected135percent baseline pulse escaped its restrained range");Capture("selected-software-state");narrator.Coordinator.Cancel();
                 var cue=new NarrationCue("qualification:audio","Software playback envelope fixture",NarrationSource.AgentResponse);
                 Need(narrator.Coordinator.TryStartSpeech(narrator.Coordinator.Stamp,cue),"speech preparation receipt rejected");Need(narrator.Coordinator.TrySpeechPlaybackStarted(narrator.Coordinator.Stamp,cue.Id),"playback fixture receipt rejected");Advance(.65f);var orb=root.GetComponentsInChildren<MeshRenderer>().Single(r=>r.name=="Assistant narrator");Need(orb.sharedMaterial.GetFloat("_Envelope")>.6f,"speaking envelope was not applied");Capture("speaking-software-envelope");

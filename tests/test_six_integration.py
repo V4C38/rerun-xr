@@ -270,4 +270,37 @@ class DevelopmentArtifactStagingTests(unittest.TestCase):
   for arguments in (dict(runtime_proof=Path('proof.json')),dict(public_release=True)):
    with self.subTest(arguments=arguments),self.assertRaisesRegex(ValueError,'runtime/public qualification'):
     m.materialize(argparse.Namespace(development=True,**arguments))
+
+class ManagedNoticePublicationTests(unittest.TestCase):
+ def setUp(self):
+  self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name);self.assets=self.root/'assets';self.assets.mkdir()
+  self.records=[]
+  for index in range(44):
+   path=self.assets/'notices'/'current'/f'publisher-{index}.txt';path.parent.mkdir(parents=True,exist_ok=True);path.write_text(f'Publisher evidence {index}')
+   self.records.append(dict(path=str(path.relative_to(self.assets)),bytes=path.stat().st_size,sha256=m.digest(path)))
+  self.stale=self.assets/'notices/go2-moving/rights-pending.json';self.stale.parent.mkdir();self.stale.write_text('retired generated notice');self.stale.with_name(self.stale.name+'.meta').write_text('generated sidecar')
+ def publish(self,**kwargs):return m.reconcile_managed_notices(self.root,self.assets,self.records,**kwargs)
+ def test_validated_publication_removes_legacy_files_and_sidecars_retaining_all_publishers(self):
+  result=self.publish();self.assertEqual(result['retained_files'],44);self.assertFalse(self.stale.exists());self.assertFalse(self.stale.with_name(self.stale.name+'.meta').exists())
+  for row in self.records:self.assertEqual(m.digest(self.assets/row['path']),row['sha256'])
+  self.assertEqual(self.publish()['removed'],[])
+ def test_last_replacement_corruption_prevents_any_removal(self):
+  (self.assets/self.records[-1]['path']).write_text('corrupt')
+  with self.assertRaisesRegex(ValueError,'Replacement publisher notice differs'):self.publish()
+  self.assertTrue(self.stale.exists())
+ def test_unknown_notice_preserved_and_prevents_any_removal(self):
+  unknown=self.assets/'notices/current/my-notes.txt';unknown.write_text('keep user material')
+  with self.assertRaisesRegex(ValueError,'Unmanaged notice file'):self.publish()
+  self.assertTrue(self.stale.exists());self.assertEqual(unknown.read_text(),'keep user material')
+ def test_previous_manifest_establishes_ownership_but_changed_old_files_are_preserved(self):
+  old=self.assets/'notices/current/superseded-license.txt';old.write_text('former publisher evidence');previous=[dict(path=str(old.relative_to(self.assets)),bytes=old.stat().st_size,sha256=m.digest(old))]
+  old.write_text('user modified previous file')
+  with self.assertRaisesRegex(ValueError,'Previously managed notice changed'):self.publish(previous=previous)
+  self.assertTrue(self.stale.exists());old.write_text('former publisher evidence');self.publish(previous=previous);self.assertFalse(old.exists())
+ def test_preflight_never_removes_and_linked_input_is_rejected(self):
+  self.publish(dry_run=True);self.assertTrue(self.stale.exists())
+  target=self.root/'original.txt';target.write_text('preserve');link=self.assets/'notices/current/linked.txt';link.symlink_to(target)
+  with self.assertRaisesRegex(ValueError,'Linked managed notice asset'):self.publish()
+  self.assertTrue(self.stale.exists());self.assertEqual(target.read_text(),'preserve')
+
 if __name__=='__main__':unittest.main()

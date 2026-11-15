@@ -1268,7 +1268,7 @@ mod tests {
     #[test]
     fn sampling_clear_reverse_static_and_budgets() -> Result<()> {
         let (mut h, id) = hub()?;
-        for time in [20, 0, 4, 5, 20, 4, 5] {
+        for time in [20, 19, 0, 4, 5, 20, 4, 5] {
             let images = h.images_at(&id, "frame", time, 10, 768, &BTreeSet::new())?;
             assert_eq!(images.len(), if time == 4 { 1 } else { 2 });
             let gray = images.iter().find(|e| e.path == "/images/gray").unwrap();
@@ -1277,20 +1277,22 @@ mod tests {
             assert_eq!(gray.tile.as_ref().unwrap().body[0..4], [32, 32, 32, 255]);
             if time != 4 {
                 let color = images.iter().find(|e| e.path == "/images/color").unwrap();
-                assert_eq!(color.sample_time, if time == 20 { 18 } else { time });
+                assert_eq!(color.sample_time, if time == 19 { 18 } else { time });
                 assert_eq!((color.source_hz, color.delivered_hz), (30., 10.));
                 let tile = color.tile.as_ref().unwrap();
                 assert_eq!((tile.width, tile.height), (32, 24));
                 assert_eq!(&tile.body[..4], &[255, color.sample_time as u8, 0, 255]);
             }
         }
-        let images = h.images_at(&id, "frame", 20, 2, 1, &BTreeSet::new())?;
+        let images = h.images_at(&id, "frame", 19, 2, 1, &BTreeSet::new())?;
         assert!(
             images
                 .iter()
                 .all(|e| e.tile.as_ref().unwrap().body.len() == 4)
         );
         assert_eq!(images[0].sample_time, 15);
+        let final_images = h.images_at(&id, "frame", 20, 2, 1, &BTreeSet::new())?;
+        assert_eq!(final_images[0].sample_time, 20);
         Ok(())
     }
     #[test]
@@ -1359,7 +1361,7 @@ mod tests {
     #[test]
     fn encoded_passthrough_clear_and_reencode() -> Result<()> {
         let (mut h, id) = encoded_hub()?;
-        for time in [20, 0, 4, 5, 20] {
+        for time in [20, 19, 0, 4, 5, 20] {
             let images = h.images_at(&id, "frame", time, 10, 921_600, &BTreeSet::new())?;
             assert_eq!(images.len(), if time == 4 { 3 } else { 4 });
             let png = images.iter().find(|e| e.path == "/images/png").unwrap();
@@ -1376,7 +1378,7 @@ mod tests {
             }));
             if time != 4 {
                 let jpeg = images.iter().find(|e| e.path == "/images/jpeg").unwrap();
-                assert_eq!(jpeg.sample_time, if time == 20 { 18 } else { time });
+                assert_eq!(jpeg.sample_time, if time == 19 { 18 } else { time });
                 assert_eq!((jpeg.source_hz, jpeg.delivered_hz), (30., 10.));
                 assert_eq!(jpeg.density_method, "encoded pass-through");
                 assert_eq!(

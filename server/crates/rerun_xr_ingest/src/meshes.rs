@@ -539,7 +539,7 @@ mod tests {
         assert_eq!(mesh.colours, [[64, 160, 255, 255]; 3]);
         let cleared = hub.auxiliary_at(&id, "frame", 5, &Default::default())?;
         assert!(!cleared.iter().any(|e| e.path == "/world/costmap"));
-        let restored = hub.auxiliary_at(&id, "frame", 20, &Default::default())?;
+        let restored = hub.auxiliary_at(&id, "frame", 19, &Default::default())?;
         assert_eq!(
             restored
                 .iter()
@@ -559,6 +559,13 @@ mod tests {
                 .sample_time,
             15
         );
+        let endpoint = hub.auxiliary_at(&id, "frame", 20, &Default::default())?;
+        let mesh = endpoint
+            .iter()
+            .find(|e| e.path == "/world/costmap")
+            .unwrap();
+        assert_eq!(mesh.sample_time, 20);
+        assert_eq!(mesh.mesh.as_ref().unwrap().positions[2], [14., 20., 35.]);
         let last = hub.auxiliary_at(&id, "frame", 30, &Default::default())?;
         assert_eq!(
             last.iter()

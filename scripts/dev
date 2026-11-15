@@ -78,7 +78,7 @@ def environment(root, mount, unity_version=None):
     paths = {
         "CARGO_HOME": root / "Caches/cargo",
         "RUSTUP_HOME": root / "Toolchains/rustup",
-        "CARGO_TARGET_DIR": root / "Builds/cargo",
+        "CARGO_TARGET_DIR": root / "Caches/cargo-target",
         "GRADLE_USER_HOME": root / "Caches/gradle",
         "NUGET_PACKAGES": root / "Caches/NuGet/packages",
         "NUGET_HTTP_CACHE_PATH": root / "Caches/NuGet/http",

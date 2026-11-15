@@ -24,6 +24,28 @@ namespace RerunXR.Spikes.Editor
         }
         static void Need(bool value,string reason){if(!value)throw new InvalidOperationException("Menu depth: "+reason);}
         static void Evaluate(MotionSystem motion,double start){motion.enabled=false;motion.SetReducedMotion(true);for(int i=0;i<80;i++)motion.EvaluateAt(start+i*.05);}
+        static void CheckWristDepth(AppNavigationPanel navigation,Camera camera)
+        {
+            // Admit a tracked wrist pose, then render the real wrist geometry behind an opaque wall.
+            const System.Reflection.BindingFlags fields=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Public;
+            var surface=typeof(AppNavigationPanel).GetField("left",fields).GetValue(navigation);var type=surface.GetType();
+            var root=(Transform)type.GetField("Root",fields).GetValue(surface);var canvas=root.GetComponent<Canvas>();
+            camera.transform.SetPositionAndRotation(Vector3.zero,Quaternion.identity);camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.black;
+            root.SetPositionAndRotation(Vector3.forward*.3f,Quaternion.identity);root.localScale=Vector3.one*(.024f/90);
+            type.GetField("Visible",fields).SetValue(surface,true);var reveal=(PanelReveal)type.GetField("Reveal",fields).GetValue(surface);reveal.Begin();reveal.Apply(90,1);
+            root.SetPositionAndRotation(Vector3.forward*.3f,Quaternion.identity);root.localScale=Vector3.one*(.024f/90);canvas.enabled=true;canvas.worldCamera=camera;
+            foreach(var hover in root.GetComponentsInChildren<RadialHoverFeedback>())hover.SendMessage("Start");
+            Need(navigation.Interactive,"tracked wrist pose did not admit menu interaction");
+            var wall=GameObject.CreatePrimitive(PrimitiveType.Quad);wall.transform.position=Vector3.forward*.15f;wall.transform.localScale=Vector3.one;
+            var material=new Material(Shader.Find("Universal Render Pipeline/Unlit"));material.SetColor("_BaseColor",Color.black);wall.GetComponent<Renderer>().sharedMaterial=material;
+            var target=new RenderTexture(256,256,24);target.Create();var read=new Texture2D(256,256,TextureFormat.RGBA32,false);var prior=RenderTexture.active;
+            try{
+                camera.targetTexture=target;Canvas.ForceUpdateCanvases();camera.Render();RenderTexture.active=target;read.ReadPixels(new Rect(0,0,256,256),0,0);read.Apply();
+                int white=0;foreach(var pixel in read.GetPixels32())if(pixel.r>180&&pixel.g>180&&pixel.b>180)white++;
+                Need(white>=3,"actual wrist gear was occluded by opaque scene geometry");
+                foreach(var graphic in root.GetComponentsInChildren<UnityEngine.UI.Graphic>())Need(graphic.material.renderQueue>=4200,"wrist graphic lost overlay queue");
+            }finally{camera.targetTexture=null;RenderTexture.active=prior;foreach(var value in new UnityEngine.Object[]{wall,material,read,target})UnityEngine.Object.DestroyImmediate(value);}
+        }
         public static void Run()
         {
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,UnityEditor.SceneManagement.NewSceneMode.Single);
@@ -51,14 +73,15 @@ namespace RerunXR.Spikes.Editor
                 Need(Vector3.Distance(driver.targetPosition,expectedFollow)<.0001f,"Pin did not restore continuous following");
                 camera.transform.rotation=Quaternion.Euler(0,camera.transform.eulerAngles.y+5,0);anchor.SendMessage("BeforeRender");expectedFollow=camera.transform.position+Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized*ConnectWizard.DefaultDistance-Vector3.up*.12f;
                 Need(Vector3.Distance(driver.targetPosition,expectedFollow)<.0001f,"small head turns still have a follow deadzone");
-                var navigationObject=new GameObject("Menu HUD admission proof");
+                var navigationObject=new GameObject("Wrist menu depth admission proof");
                 try{
-                    bool expanded=true;var navigation=navigationObject.AddComponent<AppNavigationPanel>();navigation.Initialize(theme,camera,()=>expanded,()=>{},()=>{});navigation.SendMessage("PlaceHud");
-                    Need(!navigation.Interactive&&!navigationObject.transform.Find("Screen menu").GetComponent<Canvas>().enabled,"screen HUD remained beside expanded main menu");
-                    expanded=false;navigation.SendMessage("PlaceHud");Need(navigation.Interactive,"screen recovery HUD did not return after closing menu");
+                    bool expanded=true;var navigation=navigationObject.AddComponent<AppNavigationPanel>();navigation.Initialize(theme,camera,()=>expanded,()=>{},()=>{});
+                    Need(!navigation.Interactive&&navigationObject.transform.Find("Screen menu")==null,"floating menu object survived removal");
+                    expanded=false;Need(!navigation.Interactive,"closing Home fabricated untracked wrist UI");
+                    menuObject.SetActive(false);CheckWristDepth(navigation,camera);
                 }finally{UnityEngine.Object.DestroyImmediate(navigationObject);}
                 string output=Environment.GetEnvironmentVariable("RERUN_XR_MENU_DEPTH_OUTPUT")??Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"standalone/menu-depth");Directory.CreateDirectory(output);
-                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,placements,default_distance=ConnectWizard.DefaultDistance,translated_head_poses=true,stable_anchor_across_pages=true,expanded_menu_hides_screen_hud=true,stale_saved_placement_ignored_on_reopen=true,hardware_verified=false},Formatting.Indented));
+                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,placements,default_distance=ConnectWizard.DefaultDistance,translated_head_poses=true,stable_anchor_across_pages=true,floating_hud_absent=true,actual_wrist_over_opaque_geometry=true,stale_saved_placement_ignored_on_reopen=true,hardware_verified=false},Formatting.Indented));
                 Debug.Log("RERUN_XR_MENU_DEPTH_PASS");EditorApplication.Exit(0);
             }
             catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);throw;}

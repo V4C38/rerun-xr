@@ -49,10 +49,37 @@ namespace RerunXR.Presentation.Editor
                 Need(NarrativeBackdropFeature.Drawn>prior,"narrative brush pass did not execute");int blue=0,white=0;
                 for(int y=120;y<136;y++)for(int x=94;x<162;x++){var c=pixels.GetPixel(x,y);if(c.b>.85f&&c.r<.15f&&c.g<.15f)blue++;if(c.r>.8f&&c.g>.8f&&c.b>.8f)white++;}
                 Need(blue>400&&white>20,"swooshes distorted the hovered button or its sharp text: blue="+blue+" white="+white);
+                int cloudPixels=0;
+                for(int y=0;y<256;y++)for(int x=0;x<256;x++){
+                    if(x>=78&&x<=178&&y>=112&&y<=144)continue;
+                    var color=pixels.GetPixel(x,y);if(Mathf.Max(color.r,color.g,color.b)>.025f)cloudPixels++;
+                }
+                Need(cloudPixels>100,"cloud pass ran but its colored backdrop was invisible: pixels="+cloudPixels);
+                var opacity=root.AddComponent<CanvasGroup>();opacity.alpha=0;Canvas.ForceUpdateCanvases();brush.RefreshVisibility();
+                Need(!brush.GetComponentInChildren<MeshRenderer>(true).enabled,"hidden parent left cloud visible");
+                opacity.alpha=1;Canvas.ForceUpdateCanvases();brush.RefreshVisibility();
+                Need(brush.GetComponentInChildren<MeshRenderer>(true).enabled,"transparent layout marker disabled cloud after parent reappeared");
                 // Repeat an unchanged camera frame: the cloud has no random screen
                 // phase or history state that can change its density between draws.
                 var stable=pixels.GetPixels32();camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,256,256),0,0);pixels.Apply();var repeated=pixels.GetPixels32();
                 for(int i=0;i<stable.Length;i++)Need(Mathf.Abs(stable[i].r-repeated[i].r)<=1&&Mathf.Abs(stable[i].g-repeated[i].g)<=1&&Mathf.Abs(stable[i].b-repeated[i].b)<=1,"an unchanged cloud frame flickered");
+                camera.orthographic=false;camera.fieldOfView=2*Mathf.Atan(.3f)*Mathf.Rad2Deg;
+                camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,256,256),0,0);pixels.Apply();
+                int perspectiveCloudPixels=0;
+                for(int y=0;y<256;y++)for(int x=0;x<256;x++){
+                    if(x>=78&&x<=178&&y>=112&&y<=144)continue;
+                    var color=pixels.GetPixel(x,y);if(Mathf.Max(color.r,color.g,color.b)>.025f)perspectiveCloudPixels++;
+                }
+                Need(perspectiveCloudPixels>100,"perspective cloud invisible: pixels="+perspectiveCloudPixels);
+                var infiniteProjection=camera.projectionMatrix;infiniteProjection.m22=-1;infiniteProjection.m23=-2*camera.nearClipPlane;camera.projectionMatrix=infiniteProjection;
+                camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,256,256),0,0);pixels.Apply();
+                int infiniteCloudPixels=0;
+                for(int y=0;y<256;y++)for(int x=0;x<256;x++){
+                    if(x>=78&&x<=178&&y>=112&&y<=144)continue;
+                    var color=pixels.GetPixel(x,y);if(Mathf.Max(color.r,color.g,color.b)>.025f)infiniteCloudPixels++;
+                }
+                Need(infiniteCloudPixels>100,"infinite far-plane cloud invisible: pixels="+infiniteCloudPixels);
+                camera.ResetProjectionMatrix();camera.orthographic=true;
                 brush.enabled=false;int copies=NarrativeBackdropFeature.Copied;camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,256,256),0,0);pixels.Apply();
                 Need(NarrativeBackdropFeature.Copied==copies,"disabled cloud still copied/filtered camera color");
                 int sharpWhite=0,sharpBlue=0;for(int y=120;y<136;y++)for(int x=94;x<162;x++){var c=pixels.GetPixel(x,y);if(c.r>.8f&&c.g>.8f&&c.b>.8f)sharpWhite++;if(c.b>.85f&&c.r<.15f&&c.g<.15f)sharpBlue++;}Need(sharpWhite>20&&sharpBlue>400,"foreground text/buttons depended on cloud rendering");

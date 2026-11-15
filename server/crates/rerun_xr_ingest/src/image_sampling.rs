@@ -54,6 +54,13 @@ pub(crate) fn sample_driven(
     let source_hz = crate::sampling::source_rate(&times, time, temporal, static_data);
     let mut sample_time =
         crate::sampling::sample_time_for(path, time, class_cap, class, source_hz, temporal)?;
+    sample_time = crate::sampling::include_recorded_endpoint(
+        recording,
+        name,
+        time,
+        sample_time,
+        times.last().copied(),
+    );
     if let Some(&first) = times
         .first()
         .filter(|&&first| first > sample_time && first <= time)
@@ -161,6 +168,42 @@ pub(crate) fn annotation_drivers(
 #[cfg(test)]
 mod live_sampling_tests {
     use super::*;
+    #[test]
+    fn recorded_image_driver_includes_irregular_endpoint() -> Result<()> {
+        let (rec, mem) = re_sdk::RecordingStreamBuilder::new("image-final-source").memory()?;
+        for frame in (0..=789).step_by(3).chain(std::iter::once(790)) {
+            rec.set_time_sequence("frame", frame);
+            rec.log(
+                "/image",
+                &archetypes::Image::from_rgb24(vec![(frame % 256) as u8, 20, 30], [1, 1]),
+            )?;
+        }
+        rec.flush_blocking()?;
+        let mut hub = crate::StoreHub::default();
+        for message in mem.take() {
+            hub.ingest(&message)?;
+        }
+        let (_, recording) = hub.recordings().find(|(id, _)| id.is_recording()).unwrap();
+        let path = EntityPath::from("/image");
+        let component = archetypes::Image::descriptor_buffer().component;
+        for (cursor, expected) in [(788, 786), (789, 789), (790, 790), (791, 791), (788, 786)] {
+            let request = SamplingQuery {
+                rate_class: "images",
+                timeline: TimelineName::from_static_str("frame"),
+                cursor,
+                cap: 10,
+                temporal: false,
+            };
+            assert_eq!(
+                sample_driven(recording, &request, &path, component, &[])?
+                    .unwrap()
+                    .time,
+                expected
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn live_image_driver_scope_selects_latest_and_restores_replay_grid_with_clears() -> Result<()> {
         let (rec, mem) = re_sdk::RecordingStreamBuilder::new("live_image_driver").memory()?;

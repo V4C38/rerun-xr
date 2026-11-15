@@ -29,7 +29,7 @@ namespace RerunXR.Presentation
         float SplatY=>-browserDimensions.y/2+284+FooterShift;
         public Vector2 ContentSize=>browserDimensions;public int RowCapacity=>PageRows;
         public IEnumerable<Rect> BrowserControlBounds {
-            get {yield return CurrentPreviousViews;yield return CurrentNextViews;yield return CurrentPreviousPage;
+            get {if(previousViewFill!=null&&previousViewFill.gameObject.activeSelf)yield return CurrentPreviousViews;if(nextViewFill!=null&&nextViewFill.gameObject.activeSelf)yield return CurrentNextViews;if(previousPageFill!=null&&previousPageFill.gameObject.activeSelf)yield return CurrentPreviousPage;
                 foreach(var button in viewButtons)if(button.Fill.gameObject.activeSelf)yield return button.Rect;
                 for(int i=0;i<PageRows;i++)yield return SourceRowRect(i);
                 if(rateEnabled){yield return new Rect(browserDimensions.x/2-160,CapY,60,60);yield return new Rect(browserDimensions.x/2-92,CapY,60,60);}
@@ -307,10 +307,10 @@ namespace RerunXR.Presentation
         public bool NearSurface(Vector3 point){if(tree!=null&&Mathf.Abs(Vector3.Dot(point-tree.position,tree.forward))<.012f&&TreeHit(new Ray(point-tree.forward*.02f,tree.forward),out _))return true;return tabs.Values.Any(tab=>Mathf.Abs(Vector3.Dot(point-tab.Root.transform.position,tab.Root.transform.forward))<.012f&&Hit(tab.Root.transform,tab.Bounds,tab.Canvas.enabled&&tab.Group.alpha>.8f,new Ray(point-tab.Root.transform.forward*.02f,tab.Root.transform.forward),out _));}
         public void Pointer(Ray ray,bool pressed,bool held)
         {
-            if(pendingSource.HasValue){if(held){if(new Plane(tree.forward,tree.position).Raycast(ray,out var dragDistance)){var point=(Vector2)tree.InverseTransformPoint(ray.GetPoint(dragDistance));sourceDragging|=Mathf.Abs(point.y-sourcePress.y)>10;if(sourceDragging){offset=Mathf.Clamp(sourcePressOffset+Mathf.RoundToInt((point.y-sourcePress.y)/68),0,Math.Max(0,filtered.Count-PageRows));Refresh();}}}else{var key=pendingSource.Value;pendingSource=null;Captured=false;if(!sourceDragging)SetSourceVisible(key.EntityIndex,!SourceVisible(key.EntityIndex));}return;}
+            if(pendingSource.HasValue){if(held){if(new Plane(tree.forward,tree.position).Raycast(ray,out var dragDistance)){var point=(Vector2)tree.InverseTransformPoint(ray.GetPoint(dragDistance));sourceDragging|=Mathf.Abs(point.y-sourcePress.y)>10;if(sourceDragging){offset=Mathf.Clamp(sourcePressOffset+Mathf.RoundToInt((point.y-sourcePress.y)/68),0,Math.Max(0,filtered.Count-PageRows));Refresh();}}}else{var key=pendingSource.Value;pendingSource=null;Captured=false;if(!sourceDragging&&TreeHit(ray,out var releaseDistance)){var releasePoint=(Vector2)tree.InverseTransformPoint(ray.GetPoint(releaseDistance));int releaseRow=filtered.FindIndex(item=>item.Key.Equals(key))-offset;if(releaseRow>=0&&releaseRow<PageRows&&SourceRowRect(releaseRow).Contains(releasePoint))SetSourceVisible(key.EntityIndex,!SourceVisible(key.EntityIndex));}}return;}
             var prior=hoverRow;hoverRow=hoverView=-1;treeHovered=false;
             if(!RaycastDistance(ray,out var nearest)){if(prior>=0)HoverChanged?.Invoke(null);Refresh();if(!held)Captured=false;return;}
-            foreach(var tab in tabs.Values)if(tab.Names.Length>0&&Hit(tab.Root.transform,tab.Bounds,tab.Canvas.enabled&&tab.Group.alpha>.8f,ray,out var distance)&&Mathf.Abs(distance-nearest)<.0001f){var local=(Vector2)tab.Root.transform.InverseTransformPoint(ray.GetPoint(distance));var index=Mathf.Clamp(tab.Buttons.FindIndex(b=>b.Rect.Contains(local)),0,tab.Names.Length-1);for(int i=0;i<tab.Buttons.Count;i++)tab.Buttons[i].Fill.color=i==ActiveTab(tab.Id)?theme.selection:i==index?theme.hover:theme.title;if(held&&pressed){Captured=true;SetActiveTab(tab.Id,index);}else if(!held)Captured=false;return;}
+            foreach(var tab in tabs.Values)if(tab.Names.Length>0&&Hit(tab.Root.transform,tab.Bounds,tab.Canvas.enabled&&tab.Group.alpha>.8f,ray,out var distance)&&Mathf.Abs(distance-nearest)<.0001f){var local=(Vector2)tab.Root.transform.InverseTransformPoint(ray.GetPoint(distance));var index=tab.Buttons.FindIndex(b=>b.Rect.Contains(local));for(int i=0;i<tab.Buttons.Count;i++)tab.Buttons[i].Fill.color=i==ActiveTab(tab.Id)?theme.selection:i==index?theme.hover:theme.title;if(held&&pressed&&index>=0){Captured=true;SetActiveTab(tab.Id,index);}else if(!held)Captured=false;return;}
             if(!TreeHit(ray,out var treeDistance))return;treeHovered=true;var p=(Vector2)tree.InverseTransformPoint(ray.GetPoint(treeDistance));hoverPoint=p;
             for(int i=0;i<viewButtons.Count;i++)if(viewButtons[i].Fill.gameObject.activeSelf&&viewButtons[i].Rect.Contains(p)){hoverView=knownViews.IndexOf(viewButtons[i].Id);break;}
             for(int i=0;i<Math.Min(PageRows,labels.Count);i++)if(SourceRowRect(i).Contains(p)){hoverRow=i;break;}
@@ -324,7 +324,7 @@ namespace RerunXR.Presentation
 
             if(viewOffset>0&&CurrentPreviousViews.Contains(p)){SetViewPage(viewOffset-ViewPageSize);return;}if(viewOffset+ViewPageSize<WindowViews.Count&&CurrentNextViews.Contains(p)){SetViewPage(viewOffset+ViewPageSize);return;}
             if(hoverView>=0&&hoverView<knownViews.Count){var id=knownViews[hoverView];if(ViewWindow(id)?.Minimized==true)ViewWindow(id).Open();else SetViewVisible(id,!WindowShown(id));return;}
-            if(offset>0&&CurrentPreviousPage.Contains(p)){ScrollSources(-PageRows);return;}
+            if(previousPageFill.gameObject.activeInHierarchy&&offset>0&&CurrentPreviousPage.Contains(p)){ScrollSources(-PageRows);return;}
             if(selectedCamera.gameObject.activeSelf&&CurrentCamera.Contains(p)){CameraRequested?.Invoke(selected.Value);return;}
             if(hoverRow<0||offset+hoverRow>=filtered.Count)return;var row=filtered[offset+hoverRow];
             pendingSource=row.Key;sourcePress=p;sourcePressOffset=offset;sourceDragging=false;

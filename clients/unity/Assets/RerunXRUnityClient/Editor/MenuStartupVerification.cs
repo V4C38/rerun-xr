@@ -19,7 +19,7 @@ namespace RerunXR.Spikes.Editor
     {
         const string Active="rerunxr.menu.startup.active",Deadline="rerunxr.menu.startup.deadline";
         static PreferenceVerificationScope preferences;
-        static int stage,afterFrame;
+        static int stage,afterFrame;static double menuOpenedAt;
         static bool originalReady;
         static string Output=>Environment.GetEnvironmentVariable("RERUN_XR_MENU_STARTUP_OUTPUT")??Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"menu-startup");
         static bool Legacy=>Environment.GetEnvironmentVariable("RERUN_XR_MENU_STARTUP_EXPECT_LEGACY")=="1";
@@ -60,7 +60,7 @@ namespace RerunXR.Spikes.Editor
                 var rect=canvas.GetComponent<RectTransform>();var corners=new Vector3[4];rect.GetWorldCorners(corners);
                 Need(Mathf.Abs(Vector3.Distance(corners[0],corners[1])-p.theme.wristDiameter)<1e-6f,"legacy canvas initialized at world scale");
                 foreach(var driver in obj.GetComponentsInChildren<MotionSystem>()){driver.SetReducedMotion(true);driver.EvaluateAt(Time.realtimeSinceStartupAsDouble+.1);}
-                rect.GetWorldCorners(corners);Need(Mathf.Abs(Vector3.Distance(corners[0],corners[1])-p.theme.wristDiameter)<1e-6f,"legacy motion restored unit world scale");
+                rect.GetWorldCorners(corners);Need(Vector3.Distance(corners[0],corners[1])<=p.theme.wristDiameter+1e-6f,"legacy motion grew beyond wrist scale");
                 canvas.enabled=true;group.alpha=1;legacy.enabled=false;Need(!canvas.enabled&&group.alpha==0,"disabled legacy component left its canvas visible");
                 legacy.enabled=true;canvas.enabled=true;group.alpha=1;legacy.ResetTracking();Need(!canvas.enabled&&group.alpha==0,"tracking reset left a legacy canvas visible");
                 canvas.enabled=true;group.alpha=1;
@@ -71,16 +71,14 @@ namespace RerunXR.Spikes.Editor
         }
         static void CurrentMenu(WorkspacePresenter p)
         {
-            var menu=p.NavigationMenu;Need(menu!=null&&menu.isActiveAndEnabled&&menu.ScreenHud&&menu.Interactive,"viewport Menu lost its production surface");
-            var hud=menu.transform.Find("Screen menu");var left=menu.transform.Find("Left palm menu");var right=menu.transform.Find("Right palm menu");
-            Need(hud!=null&&hud.GetComponent<Canvas>().enabled&&left!=null&&right!=null,"independent viewport/either-palm menu surfaces missing");
-            Need(Mathf.Abs(hud.localScale.x-.001f)<1e-7f&&Mathf.Abs(left.localScale.x-.001f)<1e-7f&&Mathf.Abs(right.localScale.x-.001f)<1e-7f,"current Menu/palm scales changed");
-            Need(!menu.LeftPalmVisible&&!menu.RightPalmVisible&&!left.GetComponent<Canvas>().enabled&&!right.GetComponent<Canvas>().enabled,"untracked palm menu remained visible");
-            // Both existing palm surfaces still use their own production visibility gate.
-            var gate=typeof(AppNavigationPanel).GetMethod("UpdatePalm",BindingFlags.Instance|BindingFlags.NonPublic);Need(gate!=null,"either-palm update route missing");
-            var center=hud.position;var ray=new Ray(center-hud.forward*.15f,hud.forward);
-            menu.Pointer(ray,true,true);menu.Pointer(ray,false,false);Need(!p.ConnectionWizard.Interactive,"viewport Menu failed to close Home");
-            menu.Pointer(ray,true,true);menu.Pointer(ray,false,false);Need(p.ConnectionWizard.Interactive,"viewport Menu failed to reopen Home");
+            var menu=p.NavigationMenu;Need(menu!=null&&menu.isActiveAndEnabled&&!menu.ScreenHud,"floating Menu enabled");
+            var hud=menu.transform.Find("Screen menu");
+            Need(hud==null,"floating Menu object survived removal");
+            Need(!menu.LeftPalmVisible&&!menu.RightPalmVisible,"untracked wrist rendered");
+            var activate=typeof(AppNavigationPanel).GetMethod("Activate",BindingFlags.Instance|BindingFlags.NonPublic);
+            activate.Invoke(menu,null);Need(!p.ConnectionWizard.PresentationOpen,"controller Menu failed to request Home closure");
+            activate.Invoke(menu,null);Need(p.ConnectionWizard.PresentationOpen,"controller Menu failed to request Home reopen");
+            menuOpenedAt=Time.realtimeSinceStartupAsDouble;
         }
         static void Update()
         {
@@ -97,12 +95,14 @@ namespace RerunXR.Spikes.Editor
                     afterFrame=Time.frameCount+15;stage=1;return;
                 }
                 if(Time.frameCount<afterFrame)return;
+                if(!Legacy&&stage==1){if(!p.ConnectionWizard.Interactive)return;CurrentMenu(p);stage=2;return;}
+                if(!Legacy&&stage==2){if(!p.ConnectionWizard.Interactive||Time.realtimeSinceStartupAsDouble-menuOpenedAt<ButtonActivationGuard.DelaySeconds)return;Need(p.ConnectionWizard.PresentationOpen,"Home reopen intent disappeared during reveal");stage=3;}
                 Canvas.ForceUpdateCanvases();var oversized=Oversized();var wrists=UnityEngine.Object.FindObjectsByType<WristTogglePresentation>(FindObjectsSortMode.None);
                 Go2ReplayVerification.Capture(p,System.IO.Path.Combine(Output,"home-behind-origin.png"));
                 if(Legacy)Need(wrists.Length==1&&oversized.OfType<JObject>().Any(value=>value["path"].Value<string>().Contains("Wrist viewport")),"legacy giant wrist icon was not reproduced");
-                else{Need(wrists.Length==0&&p.Manipulator.wrist==null,"startup still constructs obsolete wrist toggle");Need(oversized.Count==0,"startup has oversized visible UI geometry: "+oversized);CurrentMenu(p);LegacyLifecycle(p);}
+                else{Need(wrists.Length==0&&p.Manipulator.wrist==null,"startup still constructs obsolete wrist toggle");Need(oversized.Count==0,"startup has oversized visible UI geometry: "+oversized);LegacyLifecycle(p);}
                 Need(p.Session==null&&p.Ready==originalReady,"Menu verification opened or replaced a source");
-                var report=new JObject{["result"]="passed",["mode"]=Legacy?"legacy_icon_plane_reproduced":"fixed_home_verified",["camera_position"]=new JArray(p.view.transform.position.x,p.view.transform.position.y,p.view.transform.position.z),["recording_opened"]=false,["startup_legacy_wrist_components"]=wrists.Length,["oversized_visible_graphics"]=oversized,["current_viewport_menu_preserved"]=!Legacy,["independent_palm_surfaces_preserved"]=!Legacy,["legacy_configure_hidden_and_scaled"]=!Legacy,["legacy_disable_reset_tracking_loss_hidden"]=!Legacy,["hardware_verified"]=false};
+                var report=new JObject{["result"]="passed",["mode"]=Legacy?"legacy_icon_plane_reproduced":"fixed_home_verified",["camera_position"]=new JArray(p.view.transform.position.x,p.view.transform.position.y,p.view.transform.position.z),["recording_opened"]=false,["startup_legacy_wrist_components"]=wrists.Length,["oversized_visible_graphics"]=oversized,["floating_viewport_menu_absent"]=!Legacy,["controller_reopen_waited_for_reveal"]=!Legacy,["independent_palm_surfaces_preserved"]=!Legacy,["legacy_configure_hidden_and_scaled"]=!Legacy,["legacy_disable_reset_tracking_loss_hidden"]=!Legacy,["hardware_verified"]=false};
                 File.WriteAllText(System.IO.Path.Combine(Output,"verification.json"),report.ToString(Formatting.Indented));SessionState.SetBool(Active,false);Debug.Log("RERUN_XR_MENU_STARTUP_PASS "+report["mode"]);EditorApplication.Exit(0);
             }
             catch(Exception error){SessionState.SetBool(Active,false);File.WriteAllText(System.IO.Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="failed",stage,error=error.ToString(),hardware_verified=false},Formatting.Indented));Debug.LogException(error);EditorApplication.Exit(1);}

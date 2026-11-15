@@ -43,7 +43,7 @@ namespace RerunXR.Presentation
                 var text=go.GetComponent<TextMeshProUGUI>();text.font=font;text.fontSize=logMode?theme.Size(theme.smallSize):22;text.color=theme.text;text.raycastTarget=false;text.textWrappingMode=TextWrappingModes.NoWrap;text.overflowMode=TextOverflowModes.Ellipsis;
                 text.rectTransform.anchoredPosition=new Vector2(0,145-i*(logMode?24:32));text.rectTransform.sizeDelta=new Vector2(688,logMode?24:32);texts.Add(text);
             }
-            for(int i=0;i<4;i++)controls.Add(RerunPanelChrome.Surface(transform,"Recorded text control",FooterButtonRect(i),theme.title,theme.radiusChip));
+            for(int i=0;i<4;i++)controls.Add(UiButton.Surface(transform,"Recorded text control",FooterButtonRect(i),theme));
             footerCaptions.Add(RerunPanelChrome.Label(transform,UiLocalization.Text("Previous"),FooterButtonRect(0),theme,18));
             footerCaptions.Add(RerunPanelChrome.Label(transform,UiLocalization.Text("Next"),FooterButtonRect(1),theme,18));
             thirdControl=RerunPanelChrome.Label(transform,logMode?UiLocalization.Text("Severity"):UiLocalization.Text("Page up"),FooterButtonRect(2),theme,18);

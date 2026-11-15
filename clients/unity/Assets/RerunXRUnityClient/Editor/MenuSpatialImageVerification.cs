@@ -59,7 +59,7 @@ namespace RerunXR.Spikes.Editor
                 root.GetComponent<CanvasGroup>().alpha=.5f;Render();var faded=Sample(.7f,.5f);root.GetComponent<CanvasGroup>().alpha=1;Render();Need(faded.r<Sample(.7f,.5f).r*.9f,"canvas fade ignored");
                 maskObject.GetComponent<RectTransform>().sizeDelta=new Vector2(200,340);Render("synthetic-clipped");Need(Sample(.8f,.5f).r<.01f,"RectMask2D leaked");maskObject.GetComponent<RectTransform>().sizeDelta=new Vector2(700,340);
                 var uncurated=new GameObject("Uncurated",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));uncurated.transform.SetParent(root.transform,false);uncurated.GetComponent<RawImage>().texture=Texture2D.whiteTexture;MenuSpatialImage.Attach(uncurated.GetComponent<RawImage>());Need(uncurated.GetComponent<MenuSpatialImage>()==null,"unknown thumbnail admitted");uncurated.SetActive(false);
-                foreach(var name in new[]{"go2-moving","aist","pandaset","hocap","openneuro-mri","mast3r-slam"}){
+                foreach(var name in SixRecordingProof.Ids){
                     var source=Resources.Load<Texture2D>("RerunXR/Examples/"+name);Need(source!=null,"source missing "+name);
                     var expectedPresentation=Resources.Load<Texture2D>("RerunXR/MenuIllustrations/"+name);
                     var expectedDepth=Resources.Load<Texture2D>("RerunXR/MenuDepth/"+name);
@@ -86,7 +86,7 @@ namespace RerunXR.Spikes.Editor
                 var camera=head.GetComponent<Camera>();camera.enabled=false;camera.cullingMask=1<<27;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.12f,.14f,.16f);camera.nearClipPlane=.01f;camera.farClipPlane=5;camera.fieldOfView=50;camera.aspect=1400f/1200;camera.targetTexture=target;target.Create();
                 var wizard=root.AddComponent<ConnectWizard>();wizard.Initialize(theme,(_,__)=>Task.CompletedTask);root.transform.position=Vector3.forward*.7f;
                 BundledRecordingInfo Example(string id,string title){var value=new BundledRecordingInfo();typeof(BundledRecordingInfo).GetProperty("Id").SetValue(value,id);typeof(BundledRecordingInfo).GetProperty("Title").SetValue(value,title);typeof(BundledRecordingInfo).GetProperty("ThumbnailResource").SetValue(value,"RerunXR/Examples/"+id);return value;}
-                var examples=new[]{Example("go2-moving","Unitree Go2"),Example("aist","Bimanual cloth folding"),Example("pandaset","PandaSet"),Example("hocap","Hand-object interaction"),Example("openneuro-mri","Structural MRI"),Example("mast3r-slam","MASt3R-SLAM")};for(int i=0;i<examples.Length;i++)typeof(BundledRecordingInfo).GetProperty("DisplayOrder").SetValue(examples[i],i);
+                var examples=SixRecordingProof.Ids.Select(id=>Example(id,id)).ToArray();for(int i=0;i<examples.Length;i++)typeof(BundledRecordingInfo).GetProperty("DisplayOrder").SetValue(examples[i],i);
                 wizard.ConfigureBundledExamples(()=>examples,(_,__)=>Task.CompletedTask);
                 typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(wizard,new object[]{"home"});
                 foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=27;

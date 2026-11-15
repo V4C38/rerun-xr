@@ -8,7 +8,7 @@ from decimal import Decimal
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'scripts'))
 from assistant.semantic.package import VerifiedPackage
-from assistant.semantic.mobile import recording_document
+from assistant.semantic.mobile import pinned_recording_document
 from selection_mri import archive_prepared
 from selection_panda import verify_archive
 from selection_storage import atomic_cow_copy
@@ -277,6 +277,55 @@ def retire_generated(repository,entries,semantics,*,enabled=False,development=Fa
  after=shutil.disk_usage(repository).free
  return dict(requested=True,development_candidate_prune=development,runtime_qualification='not_claimed' if development else 'provided_separately',removed=removed,removed_logical_bytes=logical,free_bytes_before=before,free_bytes_after=after,measured_free_change_bytes=after-before)
 
+def reconcile_managed_notices(repository,assets,records,previous=(),*,dry_run=False):
+ """Publish an exact notice inventory after validating every replacement.
+
+ Previous manifest entries establish ownership for normal revisions. The six
+ explicit legacy paths predate that inventory and are the only migration cases.
+ Unknown files are preserved and reject publication before any removal.
+ """
+ assets=Path(assets);expected={};owned={}
+ def notice_path(value):
+  rel=Path(value)
+  if rel.is_absolute() or len(rel.parts)!=3 or rel.parts[0]!='notices' or '..' in rel.parts:raise ValueError('Unsafe managed notice path')
+  return rel.as_posix()
+ for row in records:
+  name=notice_path(row['path'])
+  if name in expected:raise ValueError('Duplicate managed notice path')
+  path=regular_beneath(repository,assets/name)
+  if path.stat().st_size!=row['bytes'] or digest(path)!=row['sha256']:raise ValueError('Replacement publisher notice differs')
+  expected[name]=row
+ for row in previous:
+  name=notice_path(row['path']);owned[name]=row
+ legacy={
+  'notices/aist/data-notice.json','notices/aist/official-license-page.html',
+  'notices/pandaset/data-notice.json','notices/pandaset/source-license.txt',
+  'notices/go2-moving/rights-pending.json','notices/mast3r-slam/rights-pending.json'}
+ root=assets/'notices';candidates=[]
+ if root.is_symlink():raise ValueError('Linked managed notice directory')
+ for path in sorted(root.rglob('*')) if root.exists() else ():
+  if path.is_symlink():raise ValueError('Linked managed notice asset')
+  if path.is_dir():continue
+  if path.suffix=='.meta':
+   companion=path.with_suffix('')
+   if companion.exists():continue
+   raise ValueError('Unmanaged notice metadata: '+str(path.relative_to(assets)))
+  name=path.relative_to(assets).as_posix()
+  regular_beneath(repository,path)
+  if name in expected:continue
+  if name not in legacy:
+   row=owned.get(name)
+   if row is None:raise ValueError('Unmanaged notice file: '+name)
+   if path.stat().st_size!=row['bytes'] or digest(path)!=row['sha256']:raise ValueError('Previously managed notice changed: '+name)
+  candidates.append(path)
+  sidecar=path.with_name(path.name+'.meta')
+  if sidecar.exists():candidates.append(regular_beneath(repository,sidecar))
+ removed=[]
+ for path in candidates:
+  if not dry_run:path.unlink()
+  removed.append(str(path.relative_to(assets)))
+ return dict(removed=removed,retained_files=len(expected))
+
 def materialize(args):
  development=getattr(args,'development',False)
  if development and (getattr(args,'public_release',False) or getattr(args,'runtime_proof',None)):
@@ -287,6 +336,7 @@ def materialize(args):
  if isinstance(proofs,list):proofs={r['id']:r for r in proofs}
  resources=args.repository/'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Examples';assets=args.repository/'clients/unity/Assets/StreamingAssets/RerunXRExamples'
  resources.mkdir(parents=True,exist_ok=True);assets.mkdir(parents=True,exist_ok=True)
+ previous_notices=read(assets/'data-notices.json').get('files',[]) if (assets/'data-notices.json').is_file() else []
  meta=module('bundled_metadata',ROOT/'scripts/prepare-bundled-examples.py').metadata
  entries=[];notices=[];notice_files=[]
  for order,row in enumerate(v['recordings']):
@@ -296,10 +346,10 @@ def materialize(args):
   if not development and (not source_reference_qualified or not package_equivalence_verified):raise ValueError('Final source/package equivalence qualification is pending: '+ident)
   if not development and a.get('archive_roundtrip_verified') is not True:raise ValueError('Final archive round-trip qualification is pending: '+ident)
   if verified.identity!=a['manifest_sha256']:raise ValueError('Archive/package mismatch')
-  semantic=semantics[ident];builds=args.output.parent;bundle=builds/semantic['semantic_bundle']
+  semantic=semantics[ident];builds=args.output.parent
   from assistant.semantic.package import canonical
-  actual=canonical(recording_document(bundle,package))
-  if digest(bundle/'manifest.json')!=semantic['semantic_revision'] or hashlib.sha256(actual).hexdigest()!=semantic['sha256'] or len(actual)!=semantic['bytes']:raise ValueError('Semantic/mobile binding differs')
+  document=pinned_recording_document(semantic,builds,package);actual=canonical(document)
+  if document['semantic_revision']!=semantic['semantic_revision'] or hashlib.sha256(actual).hexdigest()!=semantic['sha256'] or len(actual)!=semantic['bytes']:raise ValueError('Semantic/mobile binding differs')
   if semantic['binding']['replay_manifest_sha256']!=verified.identity or semantic['binding']['source_sha256']!=verified.source_sha:raise ValueError('Stale source semantic companion')
   timeline=read(package/'timelines/0000/directory.json');recording=read(package/'metadata/recording.json');clock=next(t for t in recording['timelines'] if t['name']==timeline['timeline_id']);lo,hi=map(int,timeline['range']);rate=1e9 if clock['time_type']=='temporal' else clock['playback_rate'];duration=(hi-lo)/rate
   entry=dict(id=ident,title=row['title'],description=row['description'],display_order=order,thumbnail_resource='RerunXR/Examples/'+ident,archive_file=a['archive_file'],archive_bytes=a['archive_bytes'],archive_sha256=a['archive_sha256'],unpacked_bytes=sum(f['length'] for f in m['files'])+(package/'manifest.json').stat().st_size,manifest_sha256=verified.identity,source_sha256=verified.source_sha,duration_seconds=duration,preview=not m['complete'],true_size_metres=row['metric'],semantic_manifest_sha256=semantic['semantic_revision'],portable_sha256=semantic['sha256'],required_features=m['required_features'])
@@ -332,6 +382,7 @@ def materialize(args):
   notices.append(dict(id=ident,title=row['title'],creator=text(original_notice.get('creator'),'Creator attribution unresolved'),source_url=text(original_notice.get('source_url') or grant.get('source_url') or row['source_url']),license=text(original_notice.get('license') or grant.get('source_license'),'Recording-specific grant unresolved'),license_url=text(original_notice.get('license_url') or grant.get('license_url')),original_notice_text=text(original_notice.get('original_publisher_notice')),source_sha256=verified.source_sha,changes=row['changes']+' Lossless bounded-checkpoint re-encoding for app replay.',rights=grant,original_notice_files=copied))
  hero_credits,hero_files=asset_credit_rows(ledger,args.handoff,assets,meta,entries,args.repository);notice_files.extend(hero_files)
  for credit in notices:credit['asset_credits']=[hero for hero in hero_credits if credit['id'] in hero['recording_ids']]
+ reconcile_managed_notices(args.repository,assets,notice_files,previous_notices,dry_run=True)
  write(assets/'data-notices.json',dict(schema=1,format='rerun-xr-data-credits/1',recordings=notices,assets=hero_credits,files=notice_files))
  (resources/'DataCredits.json').write_bytes((assets/'data-notices.json').read_bytes())
  write(resources/'index.json',dict(schema=1,development_staged=development,recordings=entries,data_notices_sha256=digest(assets/'data-notices.json'),retire_obsolete_content=not development and all(e['runtime_qualification']['runtime_qualified'] for e in entries)));(assets/'index.json').write_bytes((resources/'index.json').read_bytes())
@@ -339,6 +390,7 @@ def materialize(args):
  for p in (resources/'index.json',resources/'DataCredits.json',assets/'index.json',assets/'data-notices.json'):meta(p,scope='selection-six:'+str(p.relative_to(args.repository)))
  report=dict(schema=1,development_staged=development,recordings=entries,estimated_base_and_runtime_bytes=v['baseline_recording_free_bytes']+sum(r['archive_bytes'] for r in entries)+sum(s['bytes'] for s in semantic_recipe['recordings']),hard_apk_limit_bytes=v['apk_limit_bytes'],actual_apk_verified=False,release_ready=not development and all(e['runtime_qualification']['runtime_qualified'] and e['runtime_qualification']['distribution_cleared'] for e in entries) and all(hero['rights'].get('distribution_cleared') is True for hero in hero_credits))
  report['retirement']=retire_generated(args.repository,entries,semantics,enabled=getattr(args,'retire_obsolete',False),development=development)
+ report['notice_publication']=reconcile_managed_notices(args.repository,assets,notice_files,previous_notices)
  write(args.output/'materialization.json',report);return report
 
 def verify_apk(args):
@@ -369,5 +421,5 @@ def verify_apk(args):
  return dict(result='passed',apk_bytes=args.apk.stat().st_size,apk_sha256=digest(args.apk),public_release_qualified=args.public_release,recordings=list(IDS))
 
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['prepare','archive','materialize','verify-apk']);p.add_argument('--repository',type=Path,default=ROOT);p.add_argument('--recipe',type=Path,default=ROOT/'preparation/selection-six/catalogue.json');p.add_argument('--rights',type=Path,default=ROOT/'preparation/selection-six/rights.json');p.add_argument('--handoff',type=Path,default=Path('/Volumes/M2_EXT_1/Development/Builds/recording-corrections/handoff'));p.add_argument('--output',type=Path,default=Path('/Volumes/M2_EXT_1/Development/Builds/recording-corrections'));p.add_argument('--recheckpoint',type=Path,default=Path('/Volumes/M2_EXT_1/Development/Builds/cargo/release/examples/recheckpoint'));p.add_argument('--semantic-recipe',type=Path,default=ROOT/'assistant/semantic/bundled-local-inputs.json');p.add_argument('--runtime-proof',type=Path);p.add_argument('--apk',type=Path);p.add_argument('--public-release',action='store_true');p.add_argument('--retire-obsolete',action='store_true',help='After replacement qualification, prune only known retired generated archives and knowledge assets');p.add_argument('--development',action='store_true',help='Stage unfinished artifacts without qualification claims; explicit candidate pruning preserves installed-cache retirement gates');a=p.parse_args();result=globals()[a.action.replace('-','_')](a);print(json.dumps(result,ensure_ascii=False,indent=2))
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['prepare','archive','materialize','verify-apk']);p.add_argument('--repository',type=Path,default=ROOT);p.add_argument('--recipe',type=Path,default=ROOT/'preparation/selection-six/catalogue.json');p.add_argument('--rights',type=Path,default=ROOT/'preparation/selection-six/rights.json');p.add_argument('--handoff',type=Path,default=Path('/Volumes/M2_EXT_1/Development/Builds/recording-corrections/handoff'));p.add_argument('--output',type=Path,default=Path('/Volumes/M2_EXT_1/Development/Builds/recording-corrections'));p.add_argument('--recheckpoint',type=Path,default=Path('/Volumes/M2_EXT_1/Development/Toolchains/rerun-xr/bin/recheckpoint'));p.add_argument('--semantic-recipe',type=Path,default=ROOT/'assistant/semantic/bundled-local-inputs.json');p.add_argument('--runtime-proof',type=Path);p.add_argument('--apk',type=Path);p.add_argument('--public-release',action='store_true');p.add_argument('--retire-obsolete',action='store_true',help='After replacement qualification, prune only known retired generated archives and knowledge assets');p.add_argument('--development',action='store_true',help='Stage unfinished artifacts without qualification claims; explicit candidate pruning preserves installed-cache retirement gates');a=p.parse_args();result=globals()[a.action.replace('-','_')](a);print(json.dumps(result,ensure_ascii=False,indent=2))
 if __name__=='__main__':main()

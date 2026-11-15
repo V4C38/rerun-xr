@@ -290,23 +290,23 @@ namespace RerunXR.Presentation.Connectivity
                 if(version!=generation)return;Show("compare");SetMessage(UiLocalization.Text("Connecting securely to the host…"));
                 using var pairing=new PairClient(address);
                 var credentials=await pairing.PairAsync(pin,Application.isEditor?"Unity Editor":"RerunXR headset",prompt=>{if(version==generation)SetMessage(UiLocalization.Format("Compare on the trusted host status page:\n{0}\nApprove only if both codes match. Certificate SHA-256:\n{1}",prompt.Comparison,prompt.CertificateSha256));},cancel);
-                if(version!=generation)return;SetMessage(UiLocalization.Text("Host approved. Opening the recording…"));await connect(credentials,cancel);Remember(credentials);
+                if(version!=generation)return;SetMessage(UiLocalization.Text("Host approved. Opening the recording…"));await connect(credentials,cancel);if(version!=generation)return;Remember(credentials);
                 if(version==generation){busy=false;FinishConnection();}
             }
-            catch(OperationCanceledException){if(version==generation){busy=false;Show("manual");SetMessage(UiLocalization.Text("Connection timed out. Check the computer, Wi-Fi and current PIN, then retry."));}}catch(Exception error){LastFailure=error;if(version==generation){busy=false;if(!PresentRecoveryFailure()){Show("manual");SetMessage(UiLocalization.Text("Could not pair: ")+error.Message);}}}
+            catch(OperationCanceledException){if(version==generation){busy=false;Show("manual");SetMessage(UiLocalization.Text("Connection timed out. Check the computer, Wi-Fi and current PIN, then retry."));}}catch(Exception error){if(version==generation){LastFailure=error;busy=false;if(!PresentRecoveryFailure()){Show("manual");SetMessage(UiLocalization.Text("Could not pair: ")+error.Message);}}}
         }
         public void ConnectCode(ConnectionCredentials credentials){CancelOperation();FoundCode(credentials);}
         async void FoundCode(ConnectionCredentials credentials)
         {
             if(busy)return;var version=BeginOperation();Show("compare");SetMessage(UiLocalization.Text("Checking the QR code's host certificate and source identity…"));
-            try{credentials=await credentials.ResolveBootstrapAsync(operation.Token);await connect(credentials,operation.Token);Remember(credentials);if(version==generation){busy=false;FinishConnection();}}
-            catch(OperationCanceledException){if(version==generation){busy=false;Show("scan");scanner.Begin();SetMessage(UiLocalization.Text("Connection timed out. Check the host and scan again."));}}catch(Exception error){LastFailure=error;if(version==generation){busy=false;if(!PresentRecoveryFailure()){Show("scan");SetMessage(UiLocalization.Text("Could not connect: ")+error.Message+UiLocalization.Text(" Scan again to retry."));scanner.Begin();}}}
+            try{var cancel=operation.Token;credentials=await credentials.ResolveBootstrapAsync(cancel);if(version!=generation)return;await connect(credentials,cancel);if(version==generation){Remember(credentials);busy=false;FinishConnection();}}
+            catch(OperationCanceledException){if(version==generation){busy=false;Show("scan");scanner.Begin();SetMessage(UiLocalization.Text("Connection timed out. Check the host and scan again."));}}catch(Exception error){if(version==generation){LastFailure=error;busy=false;if(!PresentRecoveryFailure()){Show("scan");SetMessage(UiLocalization.Text("Could not connect: ")+error.Message+UiLocalization.Text(" Scan again to retry."));scanner.Begin();}}}
         }
         void Remember(ConnectionCredentials credentials){var origin=new UriBuilder("https",credentials.Endpoint.IdnHost,credentials.Endpoint.Port,"/").Uri;UnityWorkspacePreferences.Current.RememberHost(origin.AbsoluteUri);ReloadRecent();}
-        int BeginOperation(TimeSpan? timeout=null){LastFailure=null;operation?.Cancel();operation?.Dispose();operation=new CancellationTokenSource(timeout??TimeSpan.FromSeconds(75));busy=true;return++generation;}
+        int BeginOperation(TimeSpan? timeout=null){int version=++generation;operation?.Cancel();operation?.Dispose();operation=new CancellationTokenSource(timeout??TimeSpan.FromSeconds(75));LastFailure=null;busy=true;return version;}
         void CancelOperation(){AbortOperation();navigation.Clear();navigatingBack=true;try{Show("home");}finally{navigatingBack=false;}}
         public void ReportFailure(string reason){Reopen();SetMessage(reason);}
-        public void Reopen(){bool opening=!Visible||menuClosing;SetNarrativeSuppressed(false);menuClosing=false;ReloadRecent();CancelOperation();attempts=0;gameObject.SetActive(true);chromeRoot?.GetComponent<PanelWindowController>()?.Open();if(opening)GetComponent<MotionSystem>()?.RestartReveal();}
+        public void Reopen(){bool opening=!Visible||menuClosing;CancelOpening();SetNarrativeSuppressed(false);menuClosing=false;ReloadRecent();CancelOperation();attempts=0;gameObject.SetActive(true);chromeRoot?.GetComponent<PanelWindowController>()?.Open();if(opening)GetComponent<MotionSystem>()?.RestartReveal();}
         void Update()
         {
 
@@ -328,7 +328,7 @@ namespace RerunXR.Presentation.Connectivity
         }
         Color IdleColor(Control control)=>control.Name=="host-field"&&input=="host"||control.Name=="pin-field"&&input=="pin"?theme.selection:theme.title;
         public void Release(){Captured=false;foreach(var control in controls)if(control?.Background!=null)control.Background.color=IdleColor(control);}
-        void OnDisable(){openingLocal=false;Captured=false;generation++;operation?.Cancel();busy=false;scanner?.Cancel();}
+        void OnDisable(){CancelOpening();openingLocal=false;Captured=false;generation++;operation?.Cancel();busy=false;scanner?.Cancel();}
         void OnDestroy(){UiLocalization.Changed-=RefreshLanguage;operation?.Cancel();operation?.Dispose();discovery?.Dispose();
 #if UNITY_ANDROID && !UNITY_EDITOR
             try{multicastLock?.Call("release");}catch(Exception){}multicastLock?.Dispose();

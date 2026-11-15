@@ -24,6 +24,7 @@ namespace RerunXR.Presentation.Connectivity
         public bool ShowExampleContent=>PlayerPrefs.GetInt(ShowExamplesKey,1)!=0;
         public Action CancelLocalOpening;
         bool openingLocal;public bool OpeningRecording=>openingLocal;
+        public long OpeningCancellationRevision {get;private set;}
         int localLibraryPage;
         string deletingIdentity;
         public void ConfigureLocalLibrary(Func<IReadOnlyList<InstalledRecording>> list,Func<InstalledRecording,CancellationToken,Task> open,Func<string,CancellationToken,Task> delete)
@@ -132,18 +133,18 @@ namespace RerunXR.Presentation.Connectivity
         {
             if(busy||open==null)return;openingLocal=true;openingTitle=title??UiLocalization.Text("Recording");openingThumbnail=thumbnail;openingFraction=0;openingStage=UiLocalization.Text("Preparing recording");int version=BeginOperation(TimeSpan.FromMinutes(10));Show("local-library");
             try{await open(operation.Token);if(version==generation){busy=false;SetMessage(UiLocalization.Text("Preparing recording…"));}}
-            catch(OperationCanceledException){}
-            catch(Exception error){LastFailure=error;if(version==generation){busy=false;Show("local-library");SetMessage(error.Message);}}
+            catch(OperationCanceledException){if(version==generation){OpeningCancellationRevision++;openingLocal=false;busy=false;Show("local-library");SetMessage(UiLocalization.Text("Operation canceled. You can try again."));}}
+            catch(Exception error){if(version==generation){openingLocal=false;busy=false;LastFailure=error;Show("local-library");SetMessage(error.Message);}}
         }
         public void DismissPresented(){ReportOpeningProgress(1,UiLocalization.Text("Ready"));openingLocal=false;CloseMenu();}
         public void CancelPendingOpening()=>CancelOpening();
-        void CancelOpening(){if(!openingLocal)return;openingLocal=false;AbortOperation();CancelLocalOpening?.Invoke();}
+        void CancelOpening(){if(!openingLocal)return;OpeningCancellationRevision++;openingLocal=false;AbortOperation();CancelLocalOpening?.Invoke();}
         async void DeleteInstalled(string identity)
         {
             if(busy||deleteInstalledRecording==null)return;int version=BeginOperation();Show("local-library");
             try{await deleteInstalledRecording(identity,operation.Token);if(version==generation){busy=false;deletingIdentity=null;Show("local-library");}}
-            catch(OperationCanceledException){}
-            catch(Exception error){LastFailure=error;if(version==generation){busy=false;Show("local-library");SetMessage(error.Message);}}
+            catch(OperationCanceledException){if(version==generation){openingLocal=false;busy=false;Show("local-library");SetMessage(UiLocalization.Text("Operation canceled. You can try again."));}}
+            catch(Exception error){if(version==generation){openingLocal=false;busy=false;LastFailure=error;Show("local-library");SetMessage(error.Message);}}
         }
     }
 }

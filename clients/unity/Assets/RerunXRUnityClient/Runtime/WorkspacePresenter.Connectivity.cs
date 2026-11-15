@@ -53,8 +53,9 @@ namespace RerunXR.Presentation
         }
         public void ShowConnectionWizard(){UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>()?.CancelCapturedInput();EnsureConnectionWizard();ConnectionWizard.Reopen();ConnectionWizard.Place(view.transform);}
         public async Task CloseTutorialRecordingAsync(){
-            CancelLocalOpening();if(gracefulStopTask!=null)await gracefulStopTask;
-            Ready=false;motion.HideImmediately();motion.ContentReady=false;panelMotion?.HideImmediately();MapBase?.HideImmediately();GetComponent<WristTimeline>()?.HideImmediately();
+            // Cancellation hides this source synchronously. After retirement a newer
+            // source may already own the workspace; never hide that replacement here.
+            CancelLocalOpening();var retirement=gracefulStopTask;if(retirement!=null)await retirement;
         }
         public async Task ConnectVerifiedAsync(ConnectionCredentials credentials,CancellationToken cancellation)
         {

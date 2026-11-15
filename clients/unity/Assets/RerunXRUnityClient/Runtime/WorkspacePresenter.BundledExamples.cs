@@ -59,10 +59,11 @@ namespace RerunXR.Presentation
                     if(archive!=id+".rxba.zst"||!ExampleHash(sha)||!ExampleHash(manifest))throw new InvalidDataException("Invalid bundled example archive");
                     long packed=(long?)entry["archive_bytes"]??0,unpacked=(long?)entry["unpacked_bytes"]??0;
                     if(packed<=0||packed>250L*1024*1024||unpacked<=0||unpacked>1024L*1024*1024)throw new InvalidDataException("Bundled example exceeds extraction allowance");
-                    Bounds? fit=null;if(entry["spatial_fit"] is JObject spatial){if((int?)spatial["schema"]!=1||(string)spatial["source_sha256"]!=(string)entry["source_sha256"]||(string)spatial["coordinate_frame"]!="recording_root"||!(spatial["bounds_min"] is JArray lo)||!(spatial["bounds_max"] is JArray hi)||lo.Count!=3||hi.Count!=3)throw new InvalidDataException("Invalid example spatial fit");var min=new Vector3((float)lo[0],(float)lo[1],(float)lo[2]);var max=new Vector3((float)hi[0],(float)hi[1],(float)hi[2]);if(!float.IsFinite(min.sqrMagnitude)||!float.IsFinite(max.sqrMagnitude)||max.x<=min.x||max.y<=min.y||max.z<=min.z)throw new InvalidDataException("Invalid example spatial extent");fit=new Bounds((min+max)/2,max-min);}
-                    var floorFit=SourceFloorFit.Read(entry["spatial_fit"]?["floor_alignment"],(string)entry["source_sha256"]);
-                    long? initialCursor=null;if(entry["initial_cursor"]!=null){if(entry["initial_cursor"].Type!=JTokenType.String||!long.TryParse((string)entry["initial_cursor"],System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out var cursor))throw new InvalidDataException("Invalid initial recording cursor");initialCursor=cursor;}
-                    var qualification=entry["runtime_qualification"] as JObject;
+                    var spatial=OptionalExampleObject(entry,"spatial_fit");
+                    Bounds? fit=null;if(spatial!=null){if((int?)spatial["schema"]!=1||(string)spatial["source_sha256"]!=(string)entry["source_sha256"]||(string)spatial["coordinate_frame"]!="recording_root"||!(spatial["bounds_min"] is JArray lo)||!(spatial["bounds_max"] is JArray hi)||lo.Count!=3||hi.Count!=3)throw new InvalidDataException("Invalid example spatial fit");var min=new Vector3((float)lo[0],(float)lo[1],(float)lo[2]);var max=new Vector3((float)hi[0],(float)hi[1],(float)hi[2]);if(!float.IsFinite(min.sqrMagnitude)||!float.IsFinite(max.sqrMagnitude)||max.x<=min.x||max.y<=min.y||max.z<=min.z)throw new InvalidDataException("Invalid example spatial extent");fit=new Bounds((min+max)/2,max-min);}
+                    var floorFit=SourceFloorFit.Read(spatial?["floor_alignment"],(string)entry["source_sha256"]);
+                    long? initialCursor=null;if(entry["initial_cursor"]!=null&&entry["initial_cursor"].Type!=JTokenType.Null){if(entry["initial_cursor"].Type!=JTokenType.String||!long.TryParse((string)entry["initial_cursor"],System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out var cursor))throw new InvalidDataException("Invalid initial recording cursor");initialCursor=cursor;}
+                    var qualification=OptionalExampleObject(entry,"runtime_qualification");
                     bool runtimeQualified=false,distributionCleared=false;
                     if(qualification!=null){
                         if((int?)qualification["schema"]!=1)throw new InvalidDataException("Unknown bundled runtime qualification");
@@ -78,6 +79,13 @@ namespace RerunXR.Presentation
                 retireObsoleteBundledContent=root["retire_obsolete_content"]?.Type==JTokenType.Boolean&&(bool)root["retire_obsolete_content"]&&result.All(entry=>entry.RuntimeQualified);
                 return bundledRecordings=result.AsReadOnly();
             }
+        }
+        static JObject OptionalExampleObject(JObject entry,string name)
+        {
+            var value=entry[name];
+            if(value==null||value.Type==JTokenType.Null)return null;
+            if(value is JObject result)return result;
+            throw new InvalidDataException("Invalid bundled example "+name);
         }
         static bool ExampleHash(string value)=>value!=null&&value.Length==64&&value.All(c=>c>='0'&&c<='9'||c>='a'&&c<='f');
         static string ExampleFileHash(string path)

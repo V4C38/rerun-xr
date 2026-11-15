@@ -94,10 +94,14 @@ namespace RerunXR.Presentation
             cameraIcon=iconObject.GetComponent<CameraActionGraphic>();cameraIcon.color=theme.text;cameraIcon.raycastTarget=false;cameraIcon.rectTransform.sizeDelta=new Vector2(30,30);cameraIcon.gameObject.SetActive(false);
             foreach(var control in new[]{back,minimize,close,pin,primary,left,right,drag,leftVertical,rightVertical}){control.gameObject.AddComponent<RadialHoverFeedback>().Initialize(theme,control.color,control==left||control==right||control==drag||control==leftVertical||control==rightVertical?(Color?)theme.controlHover:null);VolumePanelDepth.RegisterWorldControl(control,this);}
             collapsed=RerunPanelChrome.Surface(widgets.transform,"Minimized panel",new Rect(),theme.panel,theme.radiusPanel);VolumePanelDepth.RegisterWorldControl(collapsed,this);
+            // The admission owner uses the same logical Hit as Pointer, including action padding.
+            BindActionAdmission(back,Handle.Back);BindActionAdmission(minimize,Handle.Minimize);BindActionAdmission(close,Handle.Close);
+            BindActionAdmission(pin,Handle.Pin);BindActionAdmission(primary,Handle.Primary);BindActionAdmission(collapsed,Handle.Restore);
             collapsedTitle=RerunPanelChrome.Label(widgets.transform,"",new Rect(),theme,18);
             minimizeLabel=RerunPanelChrome.Label(minimize.transform,"−",new Rect(-25,-25,50,50),theme,26);minimizeLabel.alignment=TextAnchor.MiddleCenter;
             var closeLabel=RerunPanelChrome.Label(close.transform,"×",new Rect(-25,-25,50,50),theme,26);closeLabel.alignment=TextAnchor.MiddleCenter;
         }
+        void BindActionAdmission(Graphic graphic,Handle action){ButtonActivationGuard.Bind(graphic,ray=>Hit(ray,out var hit,out var distance)&&hit==action?distance:float.PositiveInfinity);}
         void SetAction(Graphic graphic,Rect hit){float inset=Mathf.Min(Mathf.Min(hit.width,hit.height)*.15f,.004f/Mathf.Max(.000001f,target.lossyScale.x));Set(graphic,new Rect(hit.x+inset,hit.y+inset,hit.width-2*inset,hit.height-2*inset));}
         void Layout()
         {

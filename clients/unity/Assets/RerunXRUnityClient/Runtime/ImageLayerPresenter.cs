@@ -27,6 +27,16 @@ namespace RerunXR.Presentation
         public int LabelCount{get;private set;}
         public int VertexCount=>overlays.Where(item=>item.gameObject.activeSelf).Sum(item=>item.GeometryVertices);
         public FilteredImageGraphic Primary=>rasters.Count==0?null:rasters[0];
+        public bool RasterPresented(ulong blobId,Texture texture)
+        {
+            if(texture==null||shownComposition==null||!shownComposition.Rasters.Any(layer=>layer.BlobId==blobId))return false;
+            foreach(var graphic in rasters){
+                if(!graphic.isActiveAndEnabled||graphic.texture!=texture||graphic.canvas==null||!graphic.canvas.isActiveAndEnabled||graphic.canvasRenderer.cull||graphic.canvasRenderer.GetInheritedAlpha()<.99f)continue;
+                var mesh=graphic.canvasRenderer.GetMesh();
+                if(mesh!=null&&mesh.vertexCount>=4)return true;
+            }
+            return false;
+        }
         public void Initialize(FilteredImageGraphic primary,RerunTheme theme,Material shared)
         {
             this.theme=theme;this.shared=shared;

@@ -1,6 +1,5 @@
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.UI;
 using System.Collections.Generic;
 namespace RerunXR.Presentation
 {
@@ -9,8 +8,9 @@ namespace RerunXR.Presentation
     {
         public const float ClearanceMetres=.05f,ThicknessMetres=.035f;
         static readonly List<NarrativeBrushVolume> active=new List<NarrativeBrushVolume>();
-        Mesh mesh;Material material;Transform geometry;MeshRenderer brushRenderer;Graphic source;Canvas canvas;
+        Mesh mesh;Material material;Transform geometry;MeshRenderer brushRenderer;Canvas canvas;
         Vector2 size;float progress=1;bool registered;
+        readonly List<CanvasGroup> opacityGroups=new List<CanvasGroup>();
         public Material Material=>material;
         public Bounds RenderedBounds=>brushRenderer!=null?brushRenderer.bounds:default;
         public static bool HasVisibleClouds=>active.Exists(volume=>volume!=null&&volume.brushRenderer!=null&&volume.brushRenderer.enabled);
@@ -23,7 +23,7 @@ namespace RerunXR.Presentation
         void OnDisable(){Unregister();if(brushRenderer!=null)brushRenderer.enabled=false;}
         public void Initialize(int seed,bool readable=false)
         {
-            source=GetComponent<Graphic>();canvas=GetComponentInParent<Canvas>();
+            canvas=GetComponentInParent<Canvas>();
             var shader=Resources.Load<Shader>("StartupStrokes");
             // Cosmetic availability must never prevent the surrounding UI from being created.
             if(shader==null||!shader.isSupported){enabled=false;return;}
@@ -50,12 +50,25 @@ namespace RerunXR.Presentation
             if(Vector3.Dot(normal,axis)<0)normal=-normal;
             float depthScale=Vector3.Dot(normal,axis);
             bool visible=isActiveAndEnabled&&gameObject.activeInHierarchy&&size.x>0&&size.y>0&&depthScale>1e-8f&&(canvas==null||canvas.isActiveAndEnabled);
-            float alpha=visible?(source!=null?source.canvasRenderer.GetInheritedAlpha():1):0;
+            // The transparent RawImage is a layout marker, not the rendered cloud.
+            // CanvasRenderer.GetInheritedAlpha also includes that marker's own zero
+            // alpha after Canvas rebuild, which used to switch the separate mesh off.
+            float alpha=visible?InheritedGroupOpacity():0;
             brushRenderer.enabled=alpha>.001f;
             // Convert metres through the actual parent axis, including inherited
             // scaling, startup pulses and reparented tutorial controls.
             if(depthScale>1e-8f){geometry.localPosition=new Vector3(-size.x*.5f,-size.y*.775f,0)+transform.InverseTransformVector(normal*ClearanceMetres);geometry.localScale=new Vector3(size.x,size.y*1.55f,ThicknessMetres/depthScale);}
             material.SetFloat("_Opacity",alpha);material.SetFloat("_TimeProgress",progress);
+        }
+        float InheritedGroupOpacity()
+        {
+            float alpha=1;
+            for(var parent=transform;parent!=null;parent=parent.parent){
+                parent.GetComponents(opacityGroups);bool stop=false;
+                foreach(var group in opacityGroups){if(!group.isActiveAndEnabled)continue;alpha*=group.alpha;stop|=group.ignoreParentGroups;}
+                if(stop)break;
+            }
+            return alpha;
         }
         public void RefreshVisibility()=>Prepare();
         void LateUpdate()=>Prepare();

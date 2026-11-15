@@ -3,7 +3,7 @@
   "recordings": [
     {
       "id": "go2-moving",
-      "native_package": "hongkong/prepared",
+      "native_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/native/go2-moving/afdd2a67368a5f851b44b818df18d952725ce1c63cf0fa8bf9569f1d694b3ff8",
       "expected_source_sha256": "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992",
       "source": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hongkong/hongkong-late90-final.rrd",
       "semantic_inputs": {
@@ -17,7 +17,7 @@
     },
     {
       "id": "ur5-hanoi",
-      "native_package": "hanoi/prepared",
+      "native_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/native/ur5-hanoi/b00a3567486f481b60eef84f14716574fa8f4afcf3f6ec3dae9328ddab52dc16",
       "expected_source_sha256": "2e6d40ac15c80e6ceb3ae78788f34df10ea159c5608669b9c08410bb90c60ec0",
       "source": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hanoi/ur5-hanoi.rrd",
       "semantic_inputs": {
@@ -45,7 +45,7 @@
     },
     {
       "id": "hocap",
-      "native_package": "hocap/prepared",
+      "native_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/native/hocap/65922d7b5be513b195d5d9ff763709645b90a0fadf21cfeb7f597f1505ef7d9c",
       "expected_source_sha256": "f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a",
       "source": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hocap/hocap-eight-full-span.rrd",
       "semantic_inputs": {
@@ -91,8 +91,8 @@
       "primary_view_id": 2
     }
   ],
-  "native_tool": "tools/rerun-xr-prepare-cli-e71c61ecde71b475",
-  "native_tool_sha256": "e71c61ecde71b47560454d6d0edfaced7bc809731673769ed9e1a4d58028948e",
-  "verification_tool": "tools/rerun-xr-prepare-cli-e71c61ecde71b475",
-  "verification_tool_sha256": "e71c61ecde71b47560454d6d0edfaced7bc809731673769ed9e1a4d58028948e"
+  "native_tool": "/Volumes/M2_EXT_1/Development/Toolchains/rerun-xr/bin/rerun-xr-prepare",
+  "native_tool_sha256": "1e9dbc2d7f053fd7c0e35efa5576245ce84ed9f6c7051eee3057e6b40bd06fc2",
+  "verification_tool": "/Volumes/M2_EXT_1/Development/Toolchains/rerun-xr/bin/rerun-xr-prepare",
+  "verification_tool_sha256": "1e9dbc2d7f053fd7c0e35efa5576245ce84ed9f6c7051eee3057e6b40bd06fc2"
 }

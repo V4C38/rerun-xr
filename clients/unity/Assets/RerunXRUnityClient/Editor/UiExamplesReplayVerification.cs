@@ -27,7 +27,7 @@ namespace RerunXR.Spikes.Editor
         static UiExamplesReplayVerification(){EditorApplication.update+=Update;}
         public static void Run(){Directory.CreateDirectory(Output);Environment.SetEnvironmentVariable("RERUN_XR_TOKEN",null);Environment.SetEnvironmentVariable("RERUN_XR_CONNECT_CODE",null);Environment.SetEnvironmentVariable("RERUN_XR_VERIFY_ONBOARDING","1");EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.token="";p.endpoint="ws://127.0.0.1:1/ws";VerificationRenderPump.Install(p);SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(15).Ticks.ToString());EditorApplication.isPlaying=true;}
         static void Need(bool condition,string reason){if(!condition)throw new InvalidOperationException("Six source replay proof: "+reason);}
-        static bool Settled(WorkspacePresenter p)=>p.Ready&&!p.Loading&&p.motion.ContentReady&&p.OpeningComplete&&p.Session?.PresentedRevision==p.Session?.SceneRevision;
+        static bool Settled(WorkspacePresenter p)=>p.Ready&&!p.Loading&&p.motion.ContentReady&&p.OpeningComplete&&p.Session?.PresentedRevision==p.Session?.SceneRevision&&!p.depths.PendingDepthBlobIds.Any();
         static Task Seek(WorkspacePresenter p)=>p.Session.SeekAsync(p.Session.ActiveTimeline.name,p.Session.ActiveTimeline.Bounds.AtFraction(Fractions[seek]),CancellationToken.None,false);
         static object Field(object target,string name)=>target?.GetType().GetField(name,System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)?.GetValue(target);
         static JObject LabelDiagnostics(WorkspacePresenter p)=>new JObject{

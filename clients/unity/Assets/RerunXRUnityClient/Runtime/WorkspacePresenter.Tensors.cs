@@ -80,7 +80,10 @@ namespace RerunXR.Presentation
         }
         void EnsureMriStyle(TensorPanelRenderer panel)
         {
-            if(!IsMriPanel(panel)||!mriSharedStyle.TryGetValue(panel.Entity.entity_idx,out var style)||MriStyleFields.All(field=>JToken.DeepEquals(panel.Parameters.Raw[field],style[field])))return;
+            if(!IsMriPanel(panel)||!mriSharedStyle.TryGetValue(panel.Entity.entity_idx,out var style))return;
+            // Raw value_range is the effective data extent; canonical controls retain
+            // null for automatic range. Compare requests to acknowledgements, not data.
+            var accepted=panel.Parameters.Controls();if(MriStyleFields.All(field=>JToken.DeepEquals(accepted[field],style[field])))return;
             var controls=DesiredTensorControls(panel);foreach(var field in MriStyleFields)controls[field]=style[field]?.DeepClone();QueueTensorControls(panel,controls);if(!sendingTensorControl)SendTensorControls();
         }
         void RequestTensorControls(PresentationKey key,JObject controls)
@@ -112,10 +115,12 @@ namespace RerunXR.Presentation
         }
         void ObserveMriCuts()
         {
-            foreach(var pending in mriPendingCuts.ToArray())if(tensorPanels.TryGetValue(pending.Key,out var panel)&&JToken.DeepEquals(panel.Parameters.Selection,pending.Value)){
+            // Match the same canonical controls used by requests. Presentation-only
+            // source_width/source_height metadata must not prevent acknowledgement.
+            foreach(var pending in mriPendingCuts.ToArray())if(tensorPanels.TryGetValue(pending.Key,out var panel)&&JToken.DeepEquals(panel.Parameters.Controls()["selection"],pending.Value)){
                 int axis=((JArray)panel.Parameters.Selection["sliders"])[0].Value<int>();mriEnabledCuts.TryGetValue(panel.Entity.entity_idx,out var mask);mriEnabledCuts[panel.Entity.entity_idx]=mask|(1<<axis);mriPendingCuts.Remove(pending.Key);
             }
-            foreach(var reset in mriResetSelections.ToArray())if(reset.Value.All(pair=>tensorPanels.TryGetValue(pair.Key,out var panel)&&JToken.DeepEquals(panel.Parameters.Selection,pair.Value))){mriEnabledCuts.Remove(reset.Key);mriResetSelections.Remove(reset.Key);}
+            foreach(var reset in mriResetSelections.ToArray())if(reset.Value.All(pair=>tensorPanels.TryGetValue(pair.Key,out var panel)&&JToken.DeepEquals(panel.Parameters.Controls()["selection"],pair.Value))){mriEnabledCuts.Remove(reset.Key);mriResetSelections.Remove(reset.Key);}
         }
         public VolumeSliceClip[] VolumeSourceCuts(PresentationKey volume)
         {

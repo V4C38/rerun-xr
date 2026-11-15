@@ -81,7 +81,9 @@ namespace RerunXR.Presentation
             if(eyeFrame==Time.frameCount){ray=eyeCached;return eyeValid;}
             eyeFrame=Time.frameCount;eyeValid=ReadEyeRay(out eyeCached);if(eyeValid&&!loggedEyeReady){loggedEyeReady=true;Debug.Log("XR_EYE_READY seconds="+(Time.realtimeSinceStartupAsDouble-eyeStarted).ToString("F3",System.Globalization.CultureInfo.InvariantCulture));}ray=eyeCached;return eyeValid;
         }
-        void OnApplicationFocus(bool value){if(value){eyeFrame=-1;eyePermissionRequested=false;gazeAccepted=false;gazeFilter.Reset();}}
+        void OnApplicationFocus(bool value){if(!value)InterruptInput();if(value){ButtonActivationGuard.RearmAll();eyeFrame=-1;eyePermissionRequested=false;gazeAccepted=false;gazeFilter.Reset();}}
+        void OnApplicationPause(bool paused){if(paused)InterruptInput();else ButtonActivationGuard.RearmAll();}
+        void InterruptInput(){RequireInputRelease();Shader.SetGlobalFloat("_RerunGazeValid",0);if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false);}
         bool ReadEyeRay(out Ray ray)
         {
             InitializeGaze();ray=default;if(presenter?.view==null)return false;
@@ -173,7 +175,7 @@ namespace RerunXR.Presentation
         void Start(){InitializeGaze();if(GetComponent<WorkspaceOverview>()==null)gameObject.AddComponent<WorkspaceOverview>();if(GetComponent<EyeTrackingNotice>()==null)gameObject.AddComponent<EyeTrackingNotice>();if(GetComponent<WristTimeline>()==null)gameObject.AddComponent<WristTimeline>();if(GetComponent<TrackedHandPresentation>()==null)gameObject.AddComponent<TrackedHandPresentation>();}
         void Update()
         {
-            if(!Application.isEditor&&!Application.isFocused){ReleaseAll();previousHeld=false;return;}
+            if(!Application.isEditor&&!Application.isFocused){InterruptInput();return;}
             if(aimCursor!=null)aimCursor.SetActive(false);if(aimLine!=null)aimLine.enabled=false;
 
 #if UNITY_ANDROID && DEVELOPMENT_BUILD
@@ -183,7 +185,7 @@ namespace RerunXR.Presentation
             var gazeReady=EyeRay(out var workspaceGaze);
             Shader.SetGlobalFloat("_RerunGazeValid",gazeReady?1:0);Shader.SetGlobalVector("_RerunGazeOrigin",workspaceGaze.origin);Shader.SetGlobalVector("_RerunGazeDirection",workspaceGaze.direction);Shader.SetGlobalFloat("_RerunGazeRadius",presenter.theme.gazeSpotRadius);Shader.SetGlobalFloat("_RerunGazeGain",presenter.theme.gazeSpotBrightness);
             var manipulator=presenter.Manipulator;manipulator?.SetGazeTarget(workspaceGaze,gazeReady&&manipulator.WorkspaceRaycast(workspaceGaze,out var workspaceDistance)&&NearestUiDistance(workspaceGaze)>workspaceDistance);
-            if (presenter.view==null) { ReleaseAll(); previousHeld = false; return; }
+            if (presenter.view==null) { InterruptInput(); return; }
             if((presenter.Onboarding?.AllowsWorkspace??true)&&panel!=null&&panel.Interactive&&!spherePressed&&!PanelDragActive&&!(presenter.Manipulator?.PointerWorkspaceCaptured??false)&&TwoRayGesture()){previousHeld=false;return;}
             var controller = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
             if ((controller.characteristics & InputDeviceCharacteristics.Controller) != 0 && (controller.characteristics & InputDeviceCharacteristics.HandTracking)==0 &&
@@ -193,7 +195,7 @@ namespace RerunXR.Presentation
             {
                 ReadAimPose(controller, ref position, ref rotation);
                 controller.TryGetFeatureValue(CommonUsages.triggerButton, out var held);
-                var controllerRay=new Ray(ToWorld(position), presenter.view.transform.parent.TransformDirection(rotation * Vector3.forward));currentHandPosition=ToWorld(position);ShowAim(controllerRay,false,held,true);SubmitHand(panel,controllerRay,held,1,false);return;
+                var controllerRay=new Ray(ToWorld(position), presenter.view.transform.parent!=null?presenter.view.transform.parent.TransformDirection(rotation * Vector3.forward):rotation*Vector3.forward);currentHandPosition=ToWorld(position);ShowAim(controllerRay,false,held,true);SubmitHand(panel,controllerRay,held,1,false);return;
             }
             SubsystemManager.GetSubsystems(hands);
             var subsystem = hands.Find(h => h.running);
@@ -247,10 +249,16 @@ namespace RerunXR.Presentation
                 {
                     if(presenter.Manipulator!=null&&(presenter.Manipulator.Grabbed||presenter.Manipulator.HandGrabCandidate(tip)&&IsPinching(selectedHand,previousHeld))){ReleaseAll();previousHeld=false;return;}
                     if(EyeRay(out var gaze)){SubmitHand(panel,gaze,IsPinching(selectedHand,previousHeld),3);}
-                    else {if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false);ReleaseAll();previousHeld=false;}
+                    else {InterruptInput();}
 
                 }
                 return;
+            }
+            // Missing tracking is cancellation, never a synthetic button release.
+            // Retain the release fence until an actual tracked input reports release.
+            if(previousHeld||spherePressed||requireInputRelease){
+                if(Mouse.current!=null){Submit(panel,presenter.view.ScreenPointToRay(Mouse.current.position.ReadValue()),Mouse.current.leftButton.isPressed,4);return;}
+                InterruptInput();return;
             }
             if(EyeRay(out var gazeOnly)){ShowAim(gazeOnly,true,false);Submit(panel,gazeOnly,false,3);return;}
             if (Mouse.current != null)
@@ -267,9 +275,9 @@ namespace RerunXR.Presentation
         bool requireInputRelease;
         public bool WaitingForInputRelease => requireInputRelease;
         public void RequireInputRelease(){requireInputRelease=true;CancelCapturedInput();}
-        public void CancelCapturedInput(){if(presenter!=null)ReleaseAll();previousHeld=false;haveStableRay=false;}
+        public void CancelCapturedInput(){if(presenter!=null)ReleaseAll();previousHeld=false;haveStableRay=false;aimFrame=touchFrame=null;touchArmed=touchRetreat=false;havePreviousTip[0]=havePreviousTip[1]=false;}
         void ReleaseAll() { CancelSphereCapture();presenter?.Onboarding?.CancelPreviewInteraction(); GetComponent<WorkspaceOverview>()?.Release();windowGrab?.Release();windowGrab=null;presenter.Manipulator?.EndPointerWorkspaceGrab(); EndPointerGrab(); foreach(var audio in presenter.AudioPanels)audio.Release(); presenter.Teleop?.Release();presenter.LinkPanel?.Release(); presenter.ConnectionWizard?.Release();presenter.NavigationMenu?.Release();foreach(var map in presenter.GeoPanels)map.Release(); foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))p.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release();GetComponent<WristTimeline>()?.Panel?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
-        void OnDisable() { Shader.SetGlobalFloat("_RerunGazeValid",0); if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false); if (presenter != null) ReleaseAll(); previousHeld = false; }
+        void OnDisable() { if(previousHeld||spherePressed||requireInputRelease)InterruptInput();else CancelCapturedInput();Shader.SetGlobalFloat("_RerunGazeValid",0);if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false); }
         Vector3 ToWorld(Vector3 value) => presenter.view.transform.parent!=null?presenter.view.transform.parent.TransformPoint(value):value;
         internal static void ReadAimPose(UnityEngine.XR.InputDevice device, ref Vector3 position, ref Quaternion rotation)
         {
@@ -311,8 +319,8 @@ namespace RerunXR.Presentation
         {
             var wrist=GetComponent<WristTimeline>()?.Panel;
             float result=float.PositiveInfinity;if(presenter.AssistantNarrator?.Raycast(ray,out var narratorDistance)==true)result=narratorDistance;var overview=GetComponent<WorkspaceOverview>();if(overview!=null&&overview.RaycastDistance(ray,out var overviewDistance))result=overviewDistance;
-            if(presenter.Onboarding?.ExtraRaycast(ray,out var tutorialDistance)==true)result=tutorialDistance;
-            if(wrist!=null&&wrist.RaycastDistance(ray,out var wristDistance))result=wristDistance;
+            if(presenter.Onboarding?.ExtraRaycast(ray,out var tutorialDistance)==true)result=Mathf.Min(result,tutorialDistance);
+            if(wrist!=null&&wrist.RaycastDistance(ray,out var wristDistance))result=Mathf.Min(result,wristDistance);
             void Hit(bool found,float distance){if(found&&distance>=0&&distance<result)result=distance;}
             if(presenter.ConnectionWizard!=null)Hit(presenter.ConnectionWizard.RaycastDistance(ray,out var uiDistance1),uiDistance1);
             if(presenter.NavigationMenu!=null)Hit(presenter.NavigationMenu.RaycastDistance(ray,out var uiDistance2),uiDistance2);
@@ -348,6 +356,7 @@ namespace RerunXR.Presentation
                 // One physical release must reach the existing tutorial/control gates too.
                 requireInputRelease=false;previousHeld=false;
             }
+            if(held&&!previousHeld&&ButtonActivationGuard.Blocks(ray,NearestUiDistance(ray))){RequireInputRelease();return;}
             if(RouteSphere(ray,held,sampledSeconds??Time.realtimeSinceStartupAsDouble)){LastTargetKind=27;previousHeld=held;return;}
             if(held&&!previousHeld&&presenter.Onboarding?.Running!=true)presenter.AssistantNarrator?.UserInteraction();
             var recovery=presenter.NavigationMenu;

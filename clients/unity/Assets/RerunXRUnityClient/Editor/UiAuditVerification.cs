@@ -42,13 +42,13 @@ namespace RerunXR.Spikes.Editor {
   public static void Run(){
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,UnityEditor.SceneManagement.NewSceneMode.Single);
    var output=Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"ui-audit");Directory.CreateDirectory(output);
-   var theme=ScriptableObject.CreateInstance<RerunTheme>();PanelRevealVerification.Verify(theme);var cameraObject=new GameObject("UI audit camera",typeof(Camera));cameraObject.tag="MainCamera";
+   var theme=ScriptableObject.CreateInstance<RerunTheme>();ButtonActivationVerification.Verify();PanelRevealVerification.Verify(theme);var cameraObject=new GameObject("UI audit camera",typeof(Camera));cameraObject.tag="MainCamera";
    var root=new GameObject("UI audit",typeof(RectTransform));var target=new RenderTexture(1400,1200,24);var pixels=new Texture2D(1400,1200,TextureFormat.RGBA32,false);
    try{
     var camera=cameraObject.GetComponent<Camera>();camera.enabled=false;camera.cullingMask=1<<29;camera.orthographic=true;camera.orthographicSize=.36f;camera.aspect=1400f/1200;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.12f,.14f,.16f);camera.nearClipPlane=.01f;camera.farClipPlane=5;camera.targetTexture=target;target.Create();
     var wizard=root.AddComponent<ConnectWizard>();wizard.Initialize(theme,(credentials,cancellation)=>Task.CompletedTask);root.transform.position=Vector3.forward*.7f;
     BundledRecordingInfo Example(string id,string title){var value=new BundledRecordingInfo();typeof(BundledRecordingInfo).GetProperty("Id").SetValue(value,id);typeof(BundledRecordingInfo).GetProperty("Title").SetValue(value,title);typeof(BundledRecordingInfo).GetProperty("DurationSeconds").SetValue(value,30d);typeof(BundledRecordingInfo).GetProperty("ThumbnailResource").SetValue(value,"RerunXR/Examples/"+id);return value;}
-    var examples=new[]{Example("go2-moving","Unitree Go2"),Example("aist","Bimanual cloth folding"),Example("pandaset","PandaSet"),Example("hocap","Hand-object interaction"),Example("openneuro-mri","Structural MRI"),Example("mast3r-slam","MASt3R-SLAM")};for(int i=0;i<examples.Length;i++)typeof(BundledRecordingInfo).GetProperty("DisplayOrder").SetValue(examples[i],i);
+    var examples=new[]{Example("go2-moving","Unitree Go2"),Example("ur5-hanoi","UR5e · RGB-D manipulation"),Example("nuscenes","nuScenes · Street sensors"),Example("hocap","Hand-object interaction"),Example("openneuro-mri","Structural MRI"),Example("mast3r-slam","MASt3R-SLAM")};for(int i=0;i<examples.Length;i++)typeof(BundledRecordingInfo).GetProperty("DisplayOrder").SetValue(examples[i],i);
     wizard.ConfigureBundledExamples(()=>examples,(_,__)=>Task.CompletedTask);
     var show=typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic);var report=new JArray();
     foreach(var page in new[]{"home","connect","pin-hosts","manual","scan","local-library","opening","settings","recent-hosts","panels","resource-cache","recordings","compare","recovery"}){
@@ -62,7 +62,19 @@ namespace RerunXR.Spikes.Editor {
      if(page=="settings"&&(!wizard.TryControlRect("language",out var language)||language.yMin>=-200))throw new Exception("Language control is not at the bottom of Settings");
      if(page=="home"&&!texts.Any(t=>t.text.Contains(UiLocalization.Format("{0} seconds",30))))throw new Exception("Localized recording duration missing");
      if(page=="home"&&!texts.Any(t=>t.text==UiLocalization.Text("Connect to Rerun XR Desktop")))throw new Exception("Home connection label missing");
-     if(page=="local-library"&&wizard.ShowExampleContent&&(!wizard.TryControlRect("example-open-go2-moving",out var go2)||!wizard.TryControlRect("example-open-aist",out var aist)||go2.y<=aist.y))throw new Exception("Go2 and AIST must share page one in that order");
+     if(page=="home"){
+      void RequireCaptionPixels(Text label){
+       var corners=new Vector3[4];label.rectTransform.GetWorldCorners(corners);var screen=corners.Select(camera.WorldToScreenPoint).ToArray();
+       int x0=Mathf.Clamp(Mathf.CeilToInt(screen.Min(v=>v.x)),0,pixels.width-1),x1=Mathf.Clamp(Mathf.FloorToInt(screen.Max(v=>v.x)),0,pixels.width-1);
+       int y0=Mathf.Clamp(Mathf.CeilToInt(screen.Min(v=>v.y)),0,pixels.height-1),y1=Mathf.Clamp(Mathf.FloorToInt(screen.Max(v=>v.y)),0,pixels.height-1),ink=0;
+       for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){var c=pixels.GetPixel(x,y);if(Mathf.Min(c.r,Mathf.Min(c.g,c.b))>.35f&&Mathf.Max(c.r,Mathf.Max(c.g,c.b))-Mathf.Min(c.r,Mathf.Min(c.g,c.b))<.15f)ink++;}
+       if(ink<24)throw new Exception("Home caption has no readable rendered pixels: "+label.text);
+      }
+      RequireCaptionPixels(texts.First(t=>t.text==UiLocalization.Text("All replays")));
+      RequireCaptionPixels(texts.First(t=>t.text==UiLocalization.Text("Connect to Rerun XR Desktop")));
+      RequireCaptionPixels(texts.First(t=>t.text.Contains(UiLocalization.Format("{0} seconds",30))));
+     }
+     if(page=="local-library"&&wizard.ShowExampleContent&&(!wizard.TryControlRect("example-open-go2-moving",out var go2)||!wizard.TryControlRect("example-open-ur5-hanoi",out var hanoi)||go2.y<=hanoi.y))throw new Exception("Go2 and Hanoi must share page one in that order");
      if(page=="local-library"&&wizard.TryControlRect("browse-examples",out _))throw new Exception("Removed example catalogue route remains");
      if(page=="scan"&&wizard.TryControlRect("scan-hosts",out _))throw new Exception("Redundant scan route remains");
     }
@@ -106,7 +118,7 @@ namespace RerunXR.Spikes.Editor {
      bool pending=credit.rights?.distribution_cleared!=true;
      if(pending&&!displayed.Contains(UiLocalization.Text("Recording permission is pending.")))throw new Exception("Pending recording permission hidden: "+credit.id);
      if(DataCreditsText.WebLink(credit.source_url)!=wizard.TryControlRect("credit-source",out _)||DataCreditsText.WebLink(credit.license_url)!=wizard.TryControlRect("credit-licence",out _))throw new Exception("Credits source/licence links differ from safe declared links");
-     if(credit.id=="pandaset"&&(count<2||string.IsNullOrWhiteSpace(credit.original_notice_text)))throw new Exception("Original PandaSet terms were not exercised across pages");
+     if((credit.id=="go2-moving"||credit.id=="nuscenes")&&(count<2||string.IsNullOrWhiteSpace(credit.original_notice_text)))throw new Exception("Original replacement recording terms were not exercised across pages: "+credit.id);
      for(int page=count-1;page>0;page--)CreditPress("credit-previous");
      if(wizard.DataCreditPageIndex!=0||wizard.DataCreditDisplayedText!=first)throw new Exception("Credits Previous did not return exact first page");
      creditReport.Add(new JObject{["id"]=credit.id,["pages"]=count,["exact_original_notice_retained"]=!string.IsNullOrEmpty(credit.original_notice_text),["pending_permission_visible"]=pending,["all_declared_fields_visible"]=true});

@@ -78,6 +78,22 @@ namespace RerunXR.Presentation
         }
         public void Hide(){hideAge=0;Retired?.Invoke(this);illustrationRequested=false;atmosphere.Requested=false;requested=false;motion.requested=false;}
         public void HideImmediately(){hideAge=1;Retired?.Invoke(this);illustrationRequested=false;illustrationOpacity=0;illustration.color=Color.clear;atmosphere.Requested=false;requested=false;motion.HideImmediately();group.alpha=0;canvas.enabled=false;foreach(var brush in GetComponentsInChildren<NarrativeBrushVolume>(true))brush.RefreshVisibility();}
+        /// <summary>Reserved composition bounds, including copy and controls, in this screen's coordinates.</summary>
+        public bool TryContentBounds(out Transform frame,out Rect bounds){
+            frame=transform;bounds=default;if(!requested)return false;
+            bool found=false;Rect result=default;
+            void Include(RectTransform area){
+                area.GetWorldCorners(compositionCorners);
+                foreach(var corner in compositionCorners){var local=(Vector2)transform.InverseTransformPoint(corner);if(!found){result=new Rect(local,Vector2.zero);found=true;}else result=Rect.MinMaxRect(Mathf.Min(result.xMin,local.x),Mathf.Min(result.yMin,local.y),Mathf.Max(result.xMax,local.x),Mathf.Max(result.yMax,local.y));}
+            }
+            Include(copy.rectTransform);
+            if(!string.IsNullOrEmpty(bodyCopy.text))Include(bodyCopy.rectTransform);
+            if(primaryAction!=null)Include(primary.rectTransform);
+            if(secondaryAction!=null)Include(secondary.rectTransform);
+            if(illustrationRequested)Include(illustration.rectTransform);
+            bounds=result;return found;
+        }
+        readonly Vector3[] compositionCorners=new Vector3[4];
         public bool TryPrimary(out Transform frame,out Rect bounds){frame=transform;bounds=PrimaryRect;if(TwoActions)bounds.x=12;return requested&&primaryAction!=null;}
         public bool TrySecondary(out Transform frame,out Rect bounds){frame=transform;bounds=SecondaryRect;return requested&&secondaryAction!=null;}
         public bool Raycast(Ray ray,out float distance){distance=float.PositiveInfinity;if(!Interactive)return false;if(TryPrimary(out var frame,out var bounds)&&OnboardingController.Hit(frame,bounds,ray,out var d))distance=d;if(TrySecondary(out frame,out bounds)&&OnboardingController.Hit(frame,bounds,ray,out d))distance=Mathf.Min(distance,d);return !float.IsPositiveInfinity(distance);}

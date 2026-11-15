@@ -2,18 +2,30 @@
   "format": "rerun-xr-bundled-local-inputs/1",
   "recordings": [
     {
-      "recording_id": "rec-4163902a92046b5918ec5cd6d21f415e",
+      "recording_id": "rec-207d4d699c053fdae255b16f1fa3516c",
       "binding": {
         "source_sha256": "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992",
-        "replay_manifest_sha256": "4163902a92046b5918ec5cd6d21f415e9b87a189ab5c9ce35587925d00551872",
+        "replay_manifest_sha256": "207d4d699c053fdae255b16f1fa3516c117702d9d1ce657ade8e1a3152843e70",
         "store_id": "Recording:rerun-xr-hongkong-authentic-source:c93e8c74a54340e9a525285262cec3b1"
       },
-      "semantic_revision": "ae9dd370715ace5facb903024131e8d357ab07122f9b7ff30738bfa210931efe",
-      "sha256": "a15ea36fc6c7393ee38ff68c878b6f8323dbf7c0474f1dbf161daf8fcb002b8b",
-      "bytes": 1249992,
+      "semantic_revision": "e6d09be50116197eafc98d638dc29141475a51fd8738423cf6e629f533cc5f87",
+      "sha256": "1afeb7c155d10049aad2747665cef6eee019c0327a367c531b77733da556fb7a",
+      "bytes": 1250640,
+      "derivation": {
+        "format": "rerun-xr-portable-snapshot-derivation/1",
+        "snapshot_sha256": "a15ea36fc6c7393ee38ff68c878b6f8323dbf7c0474f1dbf161daf8fcb002b8b",
+        "previous_semantic_revision": "ae9dd370715ace5facb903024131e8d357ab07122f9b7ff30738bfa210931efe",
+        "replay_manifest_sha256": "207d4d699c053fdae255b16f1fa3516c117702d9d1ce657ade8e1a3152843e70",
+        "facts_sha256": "5ac29e7c42e8a616d1437d2acfa3ae975fe0f8fbd8d6f82eb7e179cd196e9c61"
+      },
       "example_id": "go2-moving",
-      "semantic_bundle": "recording-corrections/semantic/go2-moving",
-      "playback_package": "recording-corrections/packages/go2-moving"
+      "playback_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/current-packages/go2-moving",
+      "portable_snapshot_derivative": {
+        "snapshot": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/knowledge/go2-moving.json",
+        "old_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/packages/go2-moving",
+        "artifact": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/portable-derived/go2-moving.json",
+        "expected_snapshot_sha256": "a15ea36fc6c7393ee38ff68c878b6f8323dbf7c0474f1dbf161daf8fcb002b8b"
+      }
     },
     {
       "recording_id": "rec-2bff207210c35a978c04e75073de0bfb",
@@ -26,8 +38,10 @@
       "sha256": "daa68922433ab33dadf1a5323c133be96d11ccf7e7308c4bd736f3c268455b55",
       "bytes": 2238931,
       "example_id": "ur5-hanoi",
-      "semantic_bundle": "recording-corrections/semantic/ur5-hanoi",
-      "playback_package": "recording-corrections/packages/ur5-hanoi"
+      "playback_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/packages/ur5-hanoi",
+      "portable_snapshot": {
+        "path": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/knowledge/ur5-hanoi.json"
+      }
     },
     {
       "recording_id": "rec-405dcc164291d586db5d61523e187871",
@@ -40,22 +54,36 @@
       "sha256": "d1c7bda00894213c510e89c3072de198534cb69fafffecf058f5f9aeea8af17c",
       "bytes": 11366857,
       "example_id": "nuscenes",
-      "semantic_bundle": "recording-corrections/semantic/nuscenes",
-      "playback_package": "recording-corrections/packages/nuscenes"
+      "playback_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/packages/nuscenes",
+      "portable_snapshot": {
+        "path": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/knowledge/nuscenes.json"
+      }
     },
     {
-      "recording_id": "rec-ced7947b083ba11b1acac77559a9c20b",
+      "recording_id": "rec-9b7568323c6616ab0bf7a0118dd7c208",
       "binding": {
         "source_sha256": "f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a",
-        "replay_manifest_sha256": "ced7947b083ba11b1acac77559a9c20bfc1603bcf296565d48a9b3e24f76e832",
+        "replay_manifest_sha256": "9b7568323c6616ab0bf7a0118dd7c208513d17f4054375c333aef2279ea77da8",
         "store_id": "Recording:selection-hocap-hand-object-interaction:aa7acd88f19e4dafb0a75603c200f49f"
       },
-      "semantic_revision": "0bb7a2f38aa6ff53e58bf4d4e25115c03bfa25f9bb31e718df203bf393d145f3",
-      "sha256": "9331260117751c371098431c5c03f324a59b1caf810205f9d1938b32eead08cd",
-      "bytes": 1429191,
+      "semantic_revision": "a33f82d40a7ba73a87a5fc0dabfa64bcbbca64eecb5065a410f5e4e38f32710f",
+      "sha256": "ec2ad54c5d9a3fdebc1369734fde08ada72aa49d07801589a080e6c3602876ae",
+      "bytes": 1429839,
+      "derivation": {
+        "format": "rerun-xr-portable-snapshot-derivation/1",
+        "snapshot_sha256": "9331260117751c371098431c5c03f324a59b1caf810205f9d1938b32eead08cd",
+        "previous_semantic_revision": "0bb7a2f38aa6ff53e58bf4d4e25115c03bfa25f9bb31e718df203bf393d145f3",
+        "replay_manifest_sha256": "9b7568323c6616ab0bf7a0118dd7c208513d17f4054375c333aef2279ea77da8",
+        "facts_sha256": "07adda4a39c97f9679d75496ff80687b9098c4ab15d42602573ec1b15c5db8ab"
+      },
       "example_id": "hocap",
-      "semantic_bundle": "recording-corrections/semantic/hocap",
-      "playback_package": "recording-corrections/packages/hocap"
+      "playback_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/current-packages/hocap",
+      "portable_snapshot_derivative": {
+        "snapshot": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/knowledge/hocap.json",
+        "old_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/packages/hocap",
+        "artifact": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/portable-derived/hocap.json",
+        "expected_snapshot_sha256": "9331260117751c371098431c5c03f324a59b1caf810205f9d1938b32eead08cd"
+      }
     },
     {
       "recording_id": "rec-7d4c6b073f7e8d8a716ca0d7c656ddf8",
@@ -68,8 +96,10 @@
       "sha256": "de30c838acc34c7e8a3f72dba4f633d103f725c2f13fc2c70c4c5d1d0e9e35d6",
       "bytes": 11482,
       "example_id": "openneuro-mri",
-      "semantic_bundle": "recording-corrections/semantic/openneuro-mri",
-      "playback_package": "recording-corrections/packages/openneuro-mri"
+      "playback_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/packages/openneuro-mri",
+      "portable_snapshot": {
+        "path": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/knowledge/openneuro-mri.json"
+      }
     },
     {
       "recording_id": "rec-a03863828922097985d170821442532f",
@@ -82,8 +112,10 @@
       "sha256": "c56a6c73f13b663cdd4695e26c0d107209545611bf57c55c9f69f6457fc89e60",
       "bytes": 62250,
       "example_id": "mast3r-slam",
-      "semantic_bundle": "recording-corrections/semantic/mast3r-slam",
-      "playback_package": "recording-corrections/packages/mast3r-slam"
+      "playback_package": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/packages/mast3r-slam",
+      "portable_snapshot": {
+        "path": "/Volumes/M2_EXT_1/Development/Datasets/recording-source-snapshots/knowledge/mast3r-slam.json"
+      }
     }
   ]
 }

@@ -21,7 +21,7 @@ namespace RerunXR.Presentation
         bool resumeWorkspaceRequested=true,recoveryRecordingResetDone;
         int recoveryPanelSkips;
         public JObject RecoveryDiagnostics=>new JObject{["header_accepted"]=activeSourceResume?.HeaderAccepted,["scene_accepted"]=activeSourceResume?.SceneAccepted,["source_completed"]=activeSourceResume?.Completed,["recording_reset_done"]=recoveryRecordingResetDone,["panels_applied"]=recoveryPanelsApplied,["saved_visibility_count"]=resumePanels?.VisibilityCount,["saved_hidden_sources"]=resumePanels?.HiddenSourceCount,["panel_skips"]=recoveryPanelSkips,["saved_visibility"]=resumePanels==null?null:JObject.FromObject(resumePanels.Visibility),["finish_task"]=recoveryFinishTask?.Status.ToString(),["query_wait"]=recoveryQueryStatus,["query_task"]=recoveryConditionSignal?.Task.Status.ToString(),["requested_mode"]=resumePoint?.Mode,["requested_speed"]=resumePoint?.Speed,["actual_mode"]=Session?.Timeline.Current.mode,["actual_speed"]=Session?.Timeline.Current.speed,["desired_rates"]=Session?.NetworkStatus?["budget"]?["desired_rates"],["class_caps"]=Session==null?null:JObject.FromObject(Session.Scene.ClassRates)};
-        Task gracefulStopTask;RerunXRSession gracefulStopSession;
+        Task gracefulStopTask,gracefulFinishTask;RerunXRSession gracefulStopSession;
         public RecoveryPhase RecoveryState=>recoveryOwner?.Phase??RecoveryPhase.Idle;
         public bool SubscriptionStateSettled
         {
@@ -44,10 +44,21 @@ namespace RerunXR.Presentation
         public void CancelTransportRecovery()
         {
             var owner=recoveryOwner;var session=Session;owner?.BeginShutdown();connectionCompletion?.TrySetCanceled();
-            RevokeTransportInput();
-            gracefulStopSession=session;gracefulStopTask=StopBeforeTransportClose(session);
-            _=FinishTransportShutdown(owner,session,gracefulStopTask);
+            // One source owns both its drain and terminal cleanup. Each transport
+            // owner still receives cancellation, including superseded connection attempts.
+            if(gracefulStopSession!=session||gracefulStopTask==null){
+                RevokeTransportInput();
+                gracefulStopSession=session;gracefulStopTask=StopBeforeTransportClose(session);
+                gracefulFinishTask=FinishTransportShutdown(session,gracefulStopTask);
+            }
+            _=CancelOwnerAfterShutdown(owner,gracefulFinishTask);
         }
+        static async Task CancelOwnerAfterShutdown(TransportRecovery owner,Task finish)
+        {
+            if(finish!=null)await finish;
+            owner?.Cancel();
+        }
+
         async Task StopBeforeTransportClose(RerunXRSession session)
         {
             if(session==null)return;
@@ -55,10 +66,18 @@ namespace RerunXR.Presentation
             using var deadline=new System.Threading.CancellationTokenSource(TimeSpan.FromMilliseconds(500));
             try{await session.StopControlsAsync(deadline.Token);}catch(Exception){} // Offline peers cannot acknowledge Stop; the host's lease watchdog still applies.
         }
-        async Task FinishTransportShutdown(TransportRecovery owner,RerunXRSession session,Task stop)
+        async Task FinishTransportShutdown(RerunXRSession session,Task stop)
         {
-            await stop;
-            owner?.Cancel();
+            try{await stop;}
+            catch(Exception error){
+                // This method is intentionally fire-and-forget; observe retirement failures
+                // here while retaining the faulted task for callers that await shutdown.
+                if(!recoveryDestroyed&&gracefulStopSession==session){
+                    blockedTransport=true;ConnectionFailure=error;Status=error.Message;
+                    EnsureConnectionWizard();ConnectionWizard.ReportFailure(error.Message);
+                }
+                return;
+            }
             if(recoveryDestroyed||Session!=session)return;
             RevokeTransportControls();lifetime?.Cancel();session?.Dispose();
         }

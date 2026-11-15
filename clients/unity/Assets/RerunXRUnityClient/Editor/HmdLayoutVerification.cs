@@ -56,6 +56,17 @@ namespace RerunXR.Spikes.Editor
                 for(int i=0;i<browser.VisibleRowCount;i++)if(browser.SourceRowRect(i)!=browser.SourceVisibilityRect(i))throw new InvalidOperationException("Entity visibility target does not fill its row");
                 browser.SetSourceVisible(1,false);browser.Release();
                 if(browser.VisibleRowCount!=2||browser.SourceVisible(1)||!browser.SourceVisible(2))throw new InvalidOperationException("Release changed recorded rows or source visibility");
+                typeof(PanelWindowController).GetField("standalone",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(browser.Chrome.GetComponent<PanelWindowController>(),true);
+                var canvas=browser.Chrome.GetComponent<Canvas>();canvas.enabled=true;browser.Chrome.GetComponent<CanvasGroup>().alpha=1;
+                var frame=browser.Chrome.transform;
+                Ray At(Vector2 point)=>new Ray(frame.TransformPoint(new Vector3(point.x,point.y,-1)),frame.forward);
+                var rowRay=At(browser.SourceRowRect(0).center);
+                browser.Pointer(rowRay,true,true);browser.Pointer(At(new Vector2(10000,10000)),false,false);
+                if(browser.SourceVisible(1)||browser.Captured)throw new InvalidOperationException("Release outside entity row toggled visibility or retained capture");
+                browser.Pointer(rowRay,true,true);browser.Pointer(rowRay,false,false);
+                if(!browser.SourceVisible(1)||browser.Captured)throw new InvalidOperationException("Full-row click failed to toggle visibility and release capture");
+                browser.Pointer(rowRay,true,true);browser.Release();browser.Pointer(rowRay,false,false);
+                if(!browser.SourceVisible(1))throw new InvalidOperationException("Canceled entity press toggled visibility");
                 Debug.Log("RERUN_XR_BROWSER_STARTUP_PASS all representation kinds, full-row visibility, release preserves rows and visibility");}
             finally{UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(theme);}
         }

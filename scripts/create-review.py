@@ -20,9 +20,9 @@ import shutil
 import subprocess
 import sys
 
-GOLDEN_GO2_MANIFEST = '2ad434c159b65c90daff818e47a49ef3ecd701e88b79b85d939bd89d4c836ea8'
+GOLDEN_GO2_MANIFEST = '207d4d699c053fdae255b16f1fa3516c117702d9d1ce657ade8e1a3152843e70'
 
-REQUIRED_TUTORIAL_STEPS = ('Boot','Welcome','Introduction','Go2','Robot','Sees','LocateRobot','Move','Scale','Camera','Play','RobotPlayback','Entities','AccumulatedMap','Wrist','Finish','Explore','Assistant','Done')
+REQUIRED_TUTORIAL_STEPS = ('Boot','Welcome','Introduction','Go2','Robot','Sees','Move','Scale','Camera','Play','RobotPlayback','Entities','AccumulatedMap','Wrist','Finish','Explore','Assistant','Done')
 
 
 def validate_tutorial_capture(capture, short):
@@ -34,7 +34,7 @@ def validate_tutorial_capture(capture, short):
     missing=set(REQUIRED_TUTORIAL_STEPS)-observed
     assert not missing, f'Complete tutorial steps missing: {sorted(missing)}'
     assert set(capture.get('tutorial_steps',()))>=set(REQUIRED_TUTORIAL_STEPS), 'Tutorial completion metadata is incomplete'
-    recorded_lessons=[frame for frame in tutorial_frames if frame['step'] in {'LocateRobot','Play','RobotPlayback','AccumulatedMap'}]
+    recorded_lessons=[frame for frame in tutorial_frames if frame['step'] in {'Move','Play','RobotPlayback','AccumulatedMap'}]
     assert recorded_lessons and all(frame.get('example_id')=='go2-moving' and frame.get('manifest_sha256')==GOLDEN_GO2_MANIFEST for frame in recorded_lessons), 'Golden path did not demonstrate the source-qualified Hong Kong Go2'
     if short:
         assert capture.get('short_preview') and len(capture['chapters'])>=3, 'Compact preview must include startup, the complete tutorial and normal home menu'
@@ -72,13 +72,13 @@ def select_review_frames(frames, example_index, short=False, available=lambda fr
         selected.append(dict(file=('tutorial-'+name if short else name),caption=caption,frame=frame))
     tutorial=lambda frame:frame.get('menu_stage',-1)<0
     def lesson(step):
-        return lambda frame:tutorial(frame) and frame['step']==step and (step not in {'Robot','LocateRobot','Scale','Play','RobotPlayback','AccumulatedMap','Explore'} or frame.get('example_id')=='go2-moving' and frame.get('manifest_sha256')==GOLDEN_GO2_MANIFEST)
+        return lambda frame:tutorial(frame) and frame['step']==step and (step not in {'Robot','Move','Scale','Play','RobotPlayback','AccumulatedMap','Explore'} or frame.get('example_id')=='go2-moving' and frame.get('manifest_sha256')==GOLDEN_GO2_MANIFEST)
     choose('01-launch.png','Unity capture: startup / launch screen',lesson('Boot'),at_seconds=1.8)
     choose('02-tutorial-welcome.png','Unity capture: tutorial invitation',lesson('Welcome'))
     choose('03-go2-sensors.png','Unity capture: rotatable Go2 model and sensor callouts',lesson('Robot'))
     choose('04-main-menu.png','Unity capture: main menu outside the tutorial',lambda f:f.get('menu_stage')==0 and f.get('menu_page')=='home' and f['step']=='Done')
     choose('05-3d-data.png','Unity capture: moving and scaling the Hong Kong recording',lesson('Scale'))
-    choose('07-recorded-robot.png','Unity capture: locating the Go2 at its recorded pose',lesson('LocateRobot'))
+    choose('07-recorded-robot.png','Unity capture: Go2 playback with its persistent recorded-pose label',lesson('RobotPlayback'))
     choose('08-accumulated-map.png','Unity capture: accumulated LiDAR map visibility lesson',lesson('AccumulatedMap'),fraction=.35)
     choose('09-explore-freely.png','Unity capture: tutorial completion and free exploration',lesson('Explore'))
     choose('10-immersive-intro.png','Unity capture: immersive introduction',lesson('Introduction'))

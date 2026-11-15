@@ -25,7 +25,7 @@ namespace RerunXR.Spikes.Editor
         static readonly List<object> chapters=new List<object>();
         static readonly HashSet<TutorialStep> tutorialSteps=new HashSet<TutorialStep>();
         static readonly TutorialStep[] requiredTutorialSteps={TutorialStep.Boot,TutorialStep.Welcome,TutorialStep.Introduction,TutorialStep.Go2,TutorialStep.Robot,TutorialStep.Sees,TutorialStep.Move,TutorialStep.Scale,TutorialStep.Camera,TutorialStep.Play,TutorialStep.RobotPlayback,TutorialStep.Entities,TutorialStep.AccumulatedMap,TutorialStep.Wrist,TutorialStep.Finish,TutorialStep.Explore,TutorialStep.Assistant,TutorialStep.Done};
-        static PreferenceVerificationScope preferences;static Process encoder;static ReviewFrameEncoder encoderFrames;static BinaryWriter audio;static bool audioStarted;
+        static WristMenuPoseFixture wristPose;static PreferenceVerificationScope preferences;static Process encoder;static ReviewFrameEncoder encoderFrames;static BinaryWriter audio;static bool audioStarted;
         static bool finishing,finalized,encoderStarted,encoderKillRequested;static Exception finishError;static double drainDeadline,encoderExitDeadline,killDeadline;static long skippedCaptureFrames;
         static bool captureFrameAdmitted;static Exception captureAdmissionError;
         const double EncoderStallSeconds=30,EncoderDrainSeconds=30,EncoderExitSeconds=30,EncoderKillSeconds=5;
@@ -36,7 +36,7 @@ namespace RerunXR.Spikes.Editor
         static bool initialized,dragging,dragReleased,scaling,scaledOnce;static Ray scaleRay;static Ray dragRay;static string clickedTarget;
         static double dragStartedAt,scaleStartedAt;
         static Quaternion stepFacing;static Ray previewRay;static bool previewStarted,previewFinished;static double previewBegan;
-        static System.Threading.Tasks.Task exampleOpening;static readonly string[] exampleIds={"ur5-hanoi","nuscenes","hocap","openneuro-mri","mast3r-slam"};
+        static int sourceNavigationStage=-1,sourceLibraryPages;static readonly string[] exampleIds={"ur5-hanoi","nuscenes","hocap","openneuro-mri","mast3r-slam"};
         static TutorialStep observed=(TutorialStep)(-1);
         static bool Short=>Environment.GetEnvironmentVariable("RERUN_XR_SHORT_REVIEW")=="1";
         static bool tutorialCompleted,shortHomeCompleted;
@@ -58,7 +58,7 @@ namespace RerunXR.Spikes.Editor
             Vector3 point=frame.TransformPoint(bounds.center);var ray=new Ray(point-frame.forward*.2f,frame.forward);
             var input=p.GetComponent<TimelinePointerInput>();input.SubmitRay(ray,false);input.SubmitRay(ray,true);input.SubmitRay(ray,false);
         }
-        static bool Target(WorkspacePresenter p){if(narration?.NarrationComplete()!=true||!p.Onboarding.SampleIntroductionOnly&&p.Onboarding.HighlightSeconds<.25f)return false;var key=menuStage+":"+p.Onboarding.Step;if(clickedTarget==key||!p.Onboarding.TryCurrentTarget(out var frame,out var bounds))return false;clickedTarget=key;Click(p,frame,bounds);return true;}
+        static bool Target(WorkspacePresenter p){if(narration?.NarrationComplete()!=true||!p.Onboarding.SampleIntroductionOnly&&p.Onboarding.HighlightSeconds<.25f)return false;var key=menuStage+":"+p.Onboarding.Step;if(clickedTarget==key||!p.Onboarding.TryCurrentTarget(out var frame,out var bounds))return false;if(p.Onboarding.Step==TutorialStep.Wrist&&wristPose?.Ready!=true)return false;var targetPoint=frame.TransformPoint(bounds.center);var targetRay=new Ray(targetPoint-frame.forward*.2f,frame.forward);if(ButtonActivationGuard.Blocks(targetRay,p.GetComponent<TimelinePointerInput>().NearestUiDistance(targetRay)))return false;clickedTarget=key;Click(p,frame,bounds);return true;}
         static bool AssistantTarget(WorkspacePresenter p){
             if(!p.Onboarding.AssistantIntroductionComplete||narration?.NarrationComplete()!=true)return false;
             var narrator=p.AssistantNarrator;var ray=new Ray(p.view.transform.position,(narrator.SpherePosition-p.view.transform.position).normalized);
@@ -69,9 +69,27 @@ namespace RerunXR.Spikes.Editor
         static bool Control(WorkspacePresenter p,string name,bool press=true)
         {
             if(!p.ConnectionWizard.Interactive||!p.ConnectionWizard.TryControlRect(name,out var bounds))return false;
-            if(press)Click(p,p.ConnectionWizard.transform,bounds);
+            if(press){var point=p.ConnectionWizard.transform.TransformPoint(bounds.center);var ray=new Ray(point-p.ConnectionWizard.transform.forward*.2f,p.ConnectionWizard.transform.forward);if(ButtonActivationGuard.Blocks(ray,p.GetComponent<TimelinePointerInput>().NearestUiDistance(ray)))return false;Click(p,p.ConnectionWizard.transform,bounds);}
             else{var point=p.ConnectionWizard.transform.TransformPoint(bounds.center);p.GetComponent<TimelinePointerInput>().SubmitRay(new Ray(point-p.ConnectionWizard.transform.forward*.2f,p.ConnectionWizard.transform.forward),false);}
             return true;
+        }
+        static bool OpenExampleThroughMenu(WorkspacePresenter p,string identity)
+        {
+            if(sourceNavigationStage!=menuStage){sourceNavigationStage=menuStage;sourceLibraryPages=0;}
+            if(!p.ConnectionWizard.PresentationOpen){
+                if(wristPose?.Ready!=true)return false;
+                var frame=p.NavigationMenu.TutorialSurface;if(frame==null)return false;
+                var bounds=new Rect(-45,-45,90,90);var point=frame.TransformPoint(bounds.center);var ray=new Ray(point-frame.forward*.2f,frame.forward);
+                if(!p.NavigationMenu.RaycastDistance(ray,out _)||ButtonActivationGuard.Blocks(ray,p.GetComponent<TimelinePointerInput>().NearestUiDistance(ray)))return false;
+                Click(p,frame,bounds);return false;
+            }
+            if(!p.ConnectionWizard.Interactive)return false;
+            if(p.ConnectionWizard.Page=="home"){Control(p,"local-library");return false;}
+            if(p.ConnectionWizard.Page!="local-library")throw new InvalidOperationException("Replay navigation left the normal library flow: "+p.ConnectionWizard.Page);
+            if(p.ConnectionWizard.TryControlRect("example-open-"+identity,out _))return Control(p,"example-open-"+identity)&&p.ConnectionWizard.OpeningRecording;
+            if(sourceLibraryPages>=3)throw new InvalidOperationException("Replay card missing from the normal library: "+identity);
+            if(Control(p,"local-next"))sourceLibraryPages++;
+            return false;
         }
         static bool Back(WorkspacePresenter p)
         {
@@ -102,7 +120,7 @@ namespace RerunXR.Spikes.Editor
                 var bytes=pixels.GetRawTextureData<byte>().ToArray();if(!encoderFrames.TryEnqueue(index,bytes))throw new InvalidOperationException("A pre-admitted capture lost its encoder slot");
                 var name=index.ToString("D6")+".jpg";
                 if(index%15==0)File.WriteAllBytes(Path.Combine(Folder,"frames",name),pixels.EncodeToJPG(94));
-                frames.Add(new{file=name,seconds=index/30.0,chapter=menuStage>=0?"Main menu":observed==TutorialStep.Boot?"Startup":"Tutorial",step=observed.ToString(),example=p.ActiveExampleTitle,example_id=p.ActiveExampleId,manifest_sha256=p.LocalPackageIdentity,menu_page=p.ConnectionWizard.Page,menu_stage=menuStage,external_menu_visible=p.NavigationMenu.transform.Find("Screen menu")?.GetComponent<Canvas>()?.enabled==true,point_draws=p.points.LastDrawPairs,persistent_labels=p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Count(annotation=>annotation.IsFor(p)&&annotation.Visible),loading=p.Loading,content_ready=p.motion.ContentReady,opening_held=p.motion.OpeningHeld,menu_suspended=p.motion.MenuSuspended,menu_visibility=p.motion.MenuVisibility,workspace_requested=p.motion.requested,workspace_scale=p.motion.targetScale,rendered_scale=p.motion.transform.localScale.x,workspace_position=p.motion.transform.position.ToString(),map_center=p.MapBase.Center.ToString(),narrator=narration.ObserveFrame()});
+                frames.Add(new{file=name,seconds=index/30.0,chapter=menuStage>=0?"Main menu":observed==TutorialStep.Boot?"Startup":"Tutorial",step=observed.ToString(),example=p.ActiveExampleTitle,example_id=p.ActiveExampleId,manifest_sha256=p.LocalPackageIdentity,menu_page=p.ConnectionWizard.Page,menu_stage=menuStage,external_menu_visible=p.NavigationMenu.transform.Find("Screen menu")?.GetComponent<Canvas>()?.enabled==true,point_draws=p.points.LastDrawPairs,persistent_labels=p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Count(annotation=>annotation.IsFor(p)&&annotation.Visible),loading=p.Loading,opening_recording=p.ConnectionWizard.OpeningRecording,content_ready=p.motion.ContentReady,opening_held=p.motion.OpeningHeld,menu_suspended=p.motion.MenuSuspended,menu_visibility=p.motion.MenuVisibility,workspace_requested=p.motion.requested,workspace_scale=p.motion.targetScale,rendered_scale=p.motion.transform.localScale.x,workspace_position=p.motion.transform.position.ToString(),map_center=p.MapBase.Center.ToString(),narrator=narration.ObserveFrame()});
                 if(audioStarted){int count=AudioRenderer.GetSampleCountForCaptureFrame();using(var samples=new NativeArray<float>(count*2,Allocator.Temp)){if(!AudioRenderer.Render(samples))throw new InvalidOperationException("Unity offline DSP failed at capture frame "+index);foreach(float sample in samples)audio.Write(sample);}}
                 narration.DrainAudio();
                 index++;PresentationTime.CaptureSeconds=index/30.0;return true;
@@ -125,6 +143,8 @@ namespace RerunXR.Spikes.Editor
                 encoderFrames.ThrowIfFailed();
                 if(encoderFrames.Inspect().pending_without_progress_ms>EncoderStallSeconds*1000)throw new TimeoutException("Review encoder made no pipe progress for "+EncoderStallSeconds+" seconds");
                 var tour=p.Onboarding;
+                bool openingNextExample=!Short&&!Natural&&menuStage>=11&&(menuStage-11)%2==0&&!p.ConnectionWizard.PresentationOpen;
+                if(tour.Step==TutorialStep.Wrist||openingNextExample){if(wristPose==null)wristPose=new WristMenuPoseFixture(p.NavigationMenu);wristPose.Present(p.view);}else if(wristPose!=null){wristPose.Dispose();wristPose=null;}
                 narration.BeginFrame(index);
                 if(tour.Step!=observed){observed=tour.Step;if(observed==TutorialStep.Scale&&dragging){dragging=false;dragReleased=true;scaleRay=dragRay;}stepFacing=p.view.transform.rotation;entered=now;previewStarted=previewFinished=false;if(observed==TutorialStep.Welcome)Chapter(Short?"Complete tutorial":"Tutorial flow");}
                 if(menuStage<0)tutorialSteps.Add(observed);
@@ -148,7 +168,7 @@ namespace RerunXR.Spikes.Editor
                     if(Natural&&age<2&&(observed==TutorialStep.Camera||observed==TutorialStep.Entities))look=p.view.transform.position+stepFacing*Vector3.forward;
                     var rotation=look.HasValue?Quaternion.LookRotation(look.Value-p.view.transform.position,Vector3.up):Quaternion.identity;
                     p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,rotation,1-Mathf.Exp(-PresentationTime.DeltaTime*(Natural?2:4)));
-                }else {var desired=tour.SampleIntroductionOnly&&tour.Step==TutorialStep.Robot?Quaternion.Euler(10,0,0):(Natural?menuStage>=2:menuStage>=10)&&tour.Step==TutorialStep.Done&&p.Ready?Quaternion.LookRotation(p.MapBase.Center+Vector3.up*.10f-p.view.transform.position,Vector3.up):Quaternion.identity;p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,desired,1-Mathf.Exp(-PresentationTime.DeltaTime*(Natural?2:4)));}
+                }else {var desired=p.ConnectionWizard.PresentationOpen?Quaternion.LookRotation(p.ConnectionWizard.transform.position-p.view.transform.position,Vector3.up):tour.SampleIntroductionOnly&&tour.Step==TutorialStep.Robot?Quaternion.Euler(10,0,0):(Natural?menuStage>=2:menuStage>=10)&&tour.Step==TutorialStep.Done&&p.Ready?Quaternion.LookRotation(p.MapBase.Center+Vector3.up*.10f-p.view.transform.position,Vector3.up):Quaternion.identity;p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,desired,1-Mathf.Exp(-PresentationTime.DeltaTime*(Natural?2:4)));}
                 if(!Natural&&menuStage>=0&&menuStage<=8)p.view.transform.position=new Vector3(.045f*Mathf.Sin((float)now*.9f),1.3f,-2);
                 if(!Record(p,now))return;
                 if(menuStage>=0){NormalMenu(p,now);return;}
@@ -202,9 +222,8 @@ namespace RerunXR.Spikes.Editor
                 default:
                     int sample=(menuStage-11)/2;
                     if(sample>=exampleIds.Length){Finish(null);return;}
-                    if((menuStage-11)%2==0){Chapter("Example: "+exampleIds[sample]);exampleOpening=p.OpenBundledRecordingAsync(p.BundledRecordings.Single(e=>e.Id==exampleIds[sample]),System.Threading.CancellationToken.None);advance=true;}
+                    if((menuStage-11)%2==0){advance=OpenExampleThroughMenu(p,exampleIds[sample]);if(advance)Chapter("Example: "+exampleIds[sample]);}
                     else {
-                        if(exampleOpening!=null){if(!exampleOpening.IsCompleted)return;exampleOpening.GetAwaiter().GetResult();exampleOpening=null;}
                         if(p.Onboarding.Step==TutorialStep.Robot&&p.Onboarding.StepSeconds>8){Target(p);return;}
                         if(p.Onboarding.Step!=TutorialStep.Done||!p.OpeningComplete)return;
                         SixRecordingProof.RequireBound(p,exampleIds[sample]);
@@ -229,6 +248,7 @@ namespace RerunXR.Spikes.Editor
         static void Finish(Exception error)
         {
             if(finishing){RememberFinishError(error);return;}
+            wristPose?.Dispose();wristPose=null;
             finishing=true;finishError=error;drainDeadline=RealSeconds+EncoderDrainSeconds;
             WorkspacePassthrough.CaptureGradient=false;PresentationTime.Capturing=false;Time.captureDeltaTime=0;
             try{ReviewCaptureClock.Uninstall();}catch(Exception clockError){RememberFinishError(clockError);}

@@ -12,6 +12,10 @@ namespace RerunXR.Presentation {
   public ImageComposition Composition(uint viewId)=>views.TryGetValue(viewId,out var view)?view.Combined:null;
   public Vector3[] CanvasWorldCorners(uint viewId){if(!views.TryGetValue(viewId,out var view))return Array.Empty<Vector3>();var corners=new Vector3[4];view.Canvas.GetComponent<RectTransform>().GetWorldCorners(corners);return corners;}
   public bool TryPresentedRasterComposition(PresentationKey key,out ImageComposition complete){complete=null;return owner.images.TryPresentedComposition(key,out var raster)&&rasterMetadata.TryGet(key,raster,out complete);}
+  public bool RasterPresented(PresentationKey key,ulong blobId,Texture texture){
+   if(!views.TryGetValue(key.ViewId,out var view)||!view.Canvas.isActiveAndEnabled||view.Group.alpha<.99f||!view.Sources.Any(source=>source.Key.Equals(key)))return false;
+   return view.Layers.RasterPresented(blobId,texture);
+  }
   public int CanvasCount=>views.Count;public int ExternalGraphicCount=>views.Values.Sum(view=>view.External.Count);
   public void Initialize(WorkspacePresenter presenter){owner=presenter;var shader=Shader.Find("RerunXR/ImagePanel");if(shader==null)throw new InvalidOperationException("Image panel shader missing");imageMaterial=new Material(shader);}
   public void SetScene(BlueprintLayout value,IEnumerable<SceneEntity> entities){

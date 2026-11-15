@@ -22,7 +22,7 @@
         "Keep data/model grants separate from the application MIT licence."
       ],
       "source_sha256": "f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a",
-      "replay_manifest_sha256": "ced7947b083ba11b1acac77559a9c20bfc1603bcf296565d48a9b3e24f76e832",
+      "replay_manifest_sha256": "9b7568323c6616ab0bf7a0118dd7c208513d17f4054375c333aef2279ea77da8",
       "binding_status": "source_and_package_bound",
       "notice_file": "hocap/data-notice.json",
       "evidence_sha256": "57a625fa809be9cfbead606bba2f5f40180272708ba0263edc014aa6d83770f2",
@@ -94,7 +94,7 @@
       "source_revision": "85935339895e254088ff359e19d9e6713c9a9d9f",
       "source_archive_sha256": "d1bb7de9a090b4053ba1ee4f36d776e439d970cba08ebb489f9311f26946f56c",
       "source_sha256": "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992",
-      "replay_manifest_sha256": "4163902a92046b5918ec5cd6d21f415e9b87a189ab5c9ce35587925d00551872",
+      "replay_manifest_sha256": "207d4d699c053fdae255b16f1fa3516c117702d9d1ce657ade8e1a3152843e70",
       "binding_status": "source_and_package_bound",
       "notice_file": "hongkong/data-notice.json",
       "evidence_sha256": "f6151f8a19482e58f4119ccdb2e54bbdc4890aaef01b359752a0dcffc0e0649a",

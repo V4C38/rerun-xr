@@ -2,6 +2,7 @@ using System.Globalization;
 using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 
+if(args.Length==1&&args[0]=="assistant-live-contracts"){await AssistantStandaloneLiveCheck.VerifyContracts();return;}
 if(args.Length==2&&args[0]=="initial-cursor-prepared"){await BundledInitialCursorChecks.RunPrepared(args[1]);return;}
 if(args.Length==1&&args[0]=="source-anchors-only"){SourcePoseAnchorChecks.Run();return;}
 if(args.Length==1&&args[0]=="bundled-retirement-only"){BundledRetirementChecks.Run();return;}
@@ -12,6 +13,7 @@ if(args.Length==3&&args[0]=="assistant-local-knowledge"){await AssistantLocalQue
 if(args.Length==3&&args[0]=="assistant-standalone-live"){await AssistantStandaloneLiveCheck.Run(args[1],args[2]);return;}
 RenderBudgetChecks.Run();
 if(args.Length==1&&args[0]=="render-budget-only")return;
+await AssistantStandaloneLiveCheck.VerifyContracts();
 await AssistantChecks.Run();
 await AssistantAppChecks.Run();
 if(args.Length==1&&args[0]=="assistant-only")return;
@@ -247,18 +249,28 @@ if (args.Length >= 2)
         }
         if (received == 99) throw new Exception("Integration did not finish");
     }
+    async Task FixtureScene(object command)
+    {
+        var request=JObject.FromObject(command);
+        long? target=(string?)request["type"]=="time_request"?(long?)request["t"]:null;
+        await session.SendAsync(command,deadline.Token);
+        bool scene=false,timeFact=!target.HasValue;
+        while(!scene||!timeFact){
+            var kind=await session.ReceiveAsync(deadline.Token);
+            scene|=kind=="scene"&&(!target.HasValue||session.Scene.Cursor==target);
+            timeFact|=kind=="time"&&session.Timeline.Current.t==target;
+        }
+        while(session.Scene.Representations.SelectMany(e=>e.blob_ids).Any(id=>session.Blobs.Get(id)==null))await session.ReceiveAsync(deadline.Token);
+    }
     if (images)
     {
         SceneEntity Color() => session.Scene.Representations.Single(e => (string?)e.Parameters["entity_path"] == "/images/color");
-        async Task ImageScene(object command)
-        {
-            await session.SendAsync(command,deadline.Token);
-            while (await session.ReceiveAsync(deadline.Token) != "scene") { }
-            while(session.Scene.Representations.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
-        }
-        Check(session.Scene.Representations.Count(e=>e.kind=="image")==2 && Color().rate.delivered_hz==10 && Color().rate.source_hz==30 && (long)Color().Parameters["sample_time"]! == 18, "image panel presence/rate sampling");
+        Task ImageScene(object command)=>FixtureScene(command);
+        Check(session.Scene.Representations.Count(e=>e.kind=="image")==2 && Color().rate.delivered_hz==10 && Color().rate.source_hz==30 && (long)Color().Parameters["sample_time"]! == 20, "image panel endpoint/rate metadata");
         var rgba = new ImageTile(session.Blobs.Get(Color().blob_ids[0])!);
-        Check(rgba.Width==64 && rgba.Height==48 && rgba.Frame[ImageTile.PixelsOffset+1]==18, "frame20 image pixels");
+        Check(rgba.Width==64 && rgba.Height==48 && rgba.Frame[ImageTile.PixelsOffset+1]==20, "original final frame20 image pixels");
+        await ImageScene(new {type="time_request",t=19});
+        Check((long)Color().Parameters["sample_time"]! == 18 && new ImageTile(session.Blobs.Get(Color().blob_ids[0])!).Frame[ImageTile.PixelsOffset+1]==18,"nonterminal image rate-grid pixels");
         await ImageScene(new { type="budget_request", budgets=new { max_image_px=768 }, rates=new { images=2 } });
         Check(Color().density.delivered==768 && Color().density.source==3072 && (long)Color().Parameters["sample_time"]! == 15 && Color().rate.delivered_hz==2, "image size/rate reduction");
         await ImageScene(new { type="time_request",t=4 });
@@ -270,7 +282,7 @@ if (args.Length >= 2)
             await session.SendAsync(bad,deadline.Token); RejectControl(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "invalid image budget accepted");
         }
         await ImageScene(new {type="time_request",t=20});
-        Check(Color().density.delivered==768 && Color().rate.delivered_hz==2,"invalid image budget mutated session");
+        Check(Color().density.delivered==768 && Color().rate.delivered_hz==2 && (long)Color().Parameters["sample_time"]! == 20,"invalid image budget mutated session or lost final source row");
         var imageRevision=session.SceneRevision; var imageRetained=Color().blob_ids[0];
         await session.SetViewsAsync(Array.Empty<uint>(),deadline.Token);
         while(await session.ReceiveAsync(deadline.Token)!="subscription") { }
@@ -286,16 +298,13 @@ if (args.Length >= 2)
     {
         SceneEntity Jpeg() => session.Scene.Representations.Single(e => (string?)e.Parameters["entity_path"] == "/images/jpeg");
         SceneEntity Wide() => session.Scene.Representations.Single(e => (string?)e.Parameters["entity_path"] == "/images/wide");
-        async Task EncodedScene(object command)
-        {
-            await session.SendAsync(command, deadline.Token);
-            while (await session.ReceiveAsync(deadline.Token) != "scene") { }
-            while (session.Scene.Representations.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
-        }
-        Check(session.Scene.Representations.Count(e => e.kind == "image") == 3 && Jpeg().rate.delivered_hz == 10 && Jpeg().rate.source_hz == 30 && (long)Jpeg().Parameters["sample_time"]! == 18, "encoded panel presence/rate sampling");
+        Task EncodedScene(object command)=>FixtureScene(command);
+        Check(session.Scene.Representations.Count(e => e.kind == "image") == 3 && Jpeg().rate.delivered_hz == 10 && Jpeg().rate.source_hz == 30 && (long)Jpeg().Parameters["sample_time"]! == 20, "encoded panel endpoint/rate metadata");
         Check((string?)Jpeg().Parameters["density_method"] == "encoded pass-through" && new ImageTile(session.Blobs.Get(Jpeg().blob_ids[0])!).Format == ImageTile.Jpeg, "JPEG pass-through");
         Check(new ImageTile(session.Blobs.Get(session.Scene.Representations.Single(e => (string?)e.Parameters["entity_path"] == "/images/png").blob_ids[0])!).Format == ImageTile.Png, "PNG pass-through");
         Check(session.Scene.Representations.Single(e => e.kind == "unsupported").Parameters["reason"]!.ToString().Contains("image/webp"), "unsupported encoded media type");
+        await EncodedScene(new {type="time_request",t=19});
+        Check((long)Jpeg().Parameters["sample_time"]! == 18,"nonterminal encoded image rate grid");
         await EncodedScene(new { type = "time_request", t = 4 });
         Check(session.Scene.Representations.Count(e => e.kind == "image") == 2, "clear retained stale encoded image");
         await EncodedScene(new { type = "time_request", t = 5 });
@@ -306,7 +315,7 @@ if (args.Length >= 2)
         await session.SendAsync(new { type = "budget_request", budgets = new { max_image_px = 0 } }, deadline.Token);
         RejectControl(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "invalid encoded image budget accepted");
         await EncodedScene(new { type = "time_request", t = 20 });
-        Check(Wide().density.delivered < Wide().density.source && (long)Jpeg().Parameters["sample_time"]! == 18, "invalid encoded budget mutated session");
+        Check(Wide().density.delivered < Wide().density.source && (long)Jpeg().Parameters["sample_time"]! == 20, "invalid encoded budget mutated session or lost final source row");
         var imageRevision = session.SceneRevision; var imageRetained = Jpeg().blob_ids[0];
         await session.SetViewsAsync(Array.Empty<uint>(), deadline.Token);
         while (await session.ReceiveAsync(deadline.Token) != "subscription") { }
@@ -352,14 +361,9 @@ if (args.Length >= 2)
     }
     if (depthFormats)
     {
-        async Task FormatScene(object message)
-        {
-            await session.SendAsync(message, deadline.Token);
-            while (await session.ReceiveAsync(deadline.Token) != "scene") { }
-            while (session.Scene.Representations.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
-        }
+        Task FormatScene(object command)=>FixtureScene(command);
         await FormatScene(new { type="budget_request", budgets=new {max_depth_px=768} });
-        foreach (var cursor in new[]{3,20,11,5,0,20})
+        foreach (var cursor in new[]{3,19,20,11,5,0,19,20})
         {
             await FormatScene(new {type="time_request",t=cursor});
             var cloud=session.Scene.Representations.Single(e=>e.kind=="depth");
@@ -370,21 +374,21 @@ if (args.Length >= 2)
             Check((int)cloud.Parameters["sample_stride"]! == 2 && cloud.Parameters["sample_origin"]==null,"top-left block anchors");
             Check((uint)cloud.Parameters["color_entity_idx"]! == image.entity_idx,"reduced RGB-D registration");
             if(cursor==3) Check((long)cloud.Parameters["sample_time"]! == 0 && (long)image.Parameters["sample_time"]! == 3,"independent rate grids");
-            if(cursor==20) Check((string?)cloud.Parameters["source_format"]=="rvl-u16","RVL replay routing");
+            if(cursor==19) Check((long)cloud.Parameters["sample_time"]! == 18 && (string?)cloud.Parameters["source_format"]=="rvl-u16","nonterminal RVL replay routing");
+            // The independently authored fixture cycles encodings by frame%5:
+            // source18 is RVL, while the actual final source20 is PNG U16.
+            if(cursor==20) Check((long)cloud.Parameters["sample_time"]! == 20 && (string?)cloud.Parameters["source_format"]=="png-u16","final original PNG depth replay routing");
         }
         Console.WriteLine("PASS: encoded depth formats, bounded U16 transport, median blocks, independent grids and reverse scrub");
     }
     if (depth)
     {
         SceneEntity Cloud() => session.Scene.Representations.Single(e => e.kind == "depth");
-        async Task DepthScene(object command)
-        {
-            await session.SendAsync(command, deadline.Token);
-            while (await session.ReceiveAsync(deadline.Token) != "scene") { }
-            while (session.Scene.Representations.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
-        }
-        Check((long)Cloud().Parameters["sample_time"]! == 18 && Cloud().rate.delivered_hz == 5 && Cloud().rate.source_hz == 30 && Cloud().Reduced, "depth rate cap metadata");
-        Check(new DepthTile(session.Blobs.Get(Cloud().blob_ids[0])!).Value(1) == 1370, "depth scrub sample");
+        Task DepthScene(object command)=>FixtureScene(command);
+        Check((long)Cloud().Parameters["sample_time"]! == 20 && Cloud().rate.delivered_hz == 5 && Cloud().rate.source_hz == 30 && Cloud().Reduced, "depth endpoint/rate cap metadata");
+        Check(new DepthTile(session.Blobs.Get(Cloud().blob_ids[0])!).Value(1) == 1410, "original final depth sample");
+        await DepthScene(new {type="time_request",t=19});
+        Check((long)Cloud().Parameters["sample_time"]! == 18 && new DepthTile(session.Blobs.Get(Cloud().blob_ids[0])!).Value(1)==1370,"nonterminal depth rate-grid sample");
         await DepthScene(new { type = "budget_request", budgets = new { max_depth_px = 768 }, rates = new { depth = 2 } });
         Check(Cloud().density.delivered == 768 && Cloud().density.source == 3072 && Cloud().rate.delivered_hz == 2 && (long)Cloud().Parameters["sample_time"]! == 15, "depth pixel/rate budget");
         Check(DepthProjection.Read(Cloud().Parameters).intrinsics.SequenceEqual(new float[]{24,24,16,12}), "reduced depth intrinsics");
@@ -397,31 +401,45 @@ if (args.Length >= 2)
         RejectControl(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "invalid depth cap accepted");
         Check(session.SceneRevision == revisionBefore, "invalid depth rate changed scene");
         await DepthScene(new { type = "time_request", t = 20 });
-        Check(Cloud().rate.delivered_hz == 2 && Cloud().density.delivered == 768, "invalid request lost previous depth budgets");
+        Check(Cloud().rate.delivered_hz == 2 && Cloud().density.delivered == 768 && (long)Cloud().Parameters["sample_time"]! == 20, "invalid request lost previous depth budgets or final source row");
         Console.WriteLine("PASS: depth/pinhole replay, source units, 5 Hz sampling, pixel/rate budgets, clears and rollback");
     }
     if (meshes)
     {
-        var costmap = session.Scene.Representations.Single(e => e.Parameters["entity_path"]?.ToString() == "/world/costmap");
-        var costmapTile = new MeshTile(session.Blobs.Get(costmap.blob_ids[0])!);
-        // Negotiated canonical geometry keeps source coordinates in the shared blob;
-        // placement carries the original world translation independently of sampling.
-        var draw = costmap.Parameters["mesh_draws"]?.FirstOrDefault();
-        if (draw != null) {
-            Check(((JArray)draw["root_from_mesh"]!).Values<float>().SequenceEqual(new float[]{1,0,0,0,1,0,0,0,1,10,20,30}), "mesh world placement differs from source");
-            Check(costmapTile.Max[2] == 4.5f && costmapTile.Max[2] + (float)draw["root_from_mesh"]![11]! == 34.5f, "canonical mesh scrub geometry differs from source");
-        } else Check(costmapTile.Max[2] == 34.5f, "legacy world-space mesh scrub geometry differs from source");
-        Check((long?)costmap.Parameters["sample_t"] == 15, "scrub did not use mesh rate grid");
+        void CheckMeshAt(float expectedHeight,long expectedSample,string phase)
+        {
+            var costmap=session.Scene.Representations.Single(e=>e.Parameters["entity_path"]?.ToString()=="/world/costmap");
+            var costmapTile=new MeshTile(session.Blobs.Get(costmap.blob_ids[0])!);
+            // The independently authored fixture has z=4+frame/20 and world z=30.
+            // A nonterminal capped query at19 selects source frame10; endpoint20
+            // must include its actual last row instead of retaining that earlier grid.
+            var draw=costmap.Parameters["mesh_draws"]?.FirstOrDefault();
+            if(draw!=null){
+                Check(((JArray)draw["root_from_mesh"]!).Values<float>().SequenceEqual(new float[]{1,0,0,0,1,0,0,0,1,10,20,30}),"mesh world placement differs from source");
+                Check(costmapTile.Max[2]==expectedHeight&&costmapTile.Max[2]+(float)draw["root_from_mesh"]![11]! ==expectedHeight+30,"canonical mesh "+phase+" geometry differs from source");
+            }else Check(costmapTile.Max[2]==expectedHeight+30,"legacy mesh "+phase+" geometry differs from source");
+            Check((long?)costmap.Parameters["sample_t"]==expectedSample,"mesh "+phase+" sample differs from source clock");
+        }
+        Task MeshSeek(long time)=>FixtureScene(new{type="time_request",t=time});
+        CheckMeshAt(5,20,"endpoint");
+        await MeshSeek(19);CheckMeshAt(4.5f,15,"nonterminal rate-grid");
+        await MeshSeek(20);CheckMeshAt(5,20,"endpoint after reverse scrub");
+        await MeshSeek(19);CheckMeshAt(4.5f,15,"budget-admission nonterminal");
         var accepted=session.Scene.Representations;
         foreach(var triangles in new[]{2,1}) {
             await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = triangles } }, deadline.Token);
-            RejectControl(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "Topology/presence budget that removes a boundary was accepted");
+            try{
+                // Time facts and in-flight immutable blobs are not budget acknowledgements.
+                while(await session.ReceiveAsync(deadline.Token)!="scene"){}
+                throw new Exception("Topology/presence budget that removes a boundary was accepted");
+            }catch(ControlRequestException error)when(error.Code=="request_failed"){}
             Check(ReferenceEquals(accepted,session.Scene.Representations),"Rejected mesh budget replaced visible source geometry");
         }
         await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = 3 } }, deadline.Token);
         while (await session.ReceiveAsync(deadline.Token) != "scene") { }
         Check(session.Scene.Representations.Where(e=>e.kind=="mesh").Sum(e=>e.density.delivered)==3,"Valid mesh budget lost a source partition");
         Check(session.Scene.Representations.Where(e=>e.kind=="mesh").All(e=>e.rate.delivered_hz==2 && e.rate.source_hz==3), "mesh rate reduction not reported");
+        await MeshSeek(20);CheckMeshAt(5,20,"endpoint after budget rollback");
         Console.WriteLine("PASS: changed mesh on scrub, complete source surfaces, topology/presence budget rejection and atomic rollback");
     }
     var revision = session.SceneRevision; var retained = session.Scene.Entities;

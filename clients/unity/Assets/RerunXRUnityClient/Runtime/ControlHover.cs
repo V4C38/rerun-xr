@@ -9,7 +9,7 @@ namespace RerunXR.Presentation
         static readonly List<ControlHover> controls=new List<ControlHover>();
         Graphic graphic;RerunTheme theme;Color idle;
         public static T Bind<T>(T graphic,RerunTheme theme) where T:Graphic
-        {if(graphic is RoundedPanelGraphic&&graphic.GetComponent<RadialHoverFeedback>()==null)graphic.gameObject.AddComponent<RadialHoverFeedback>().Initialize(theme,graphic.color);var item=graphic.gameObject.GetComponent<ControlHover>()??graphic.gameObject.AddComponent<ControlHover>();item.graphic=graphic;item.theme=theme;item.idle=graphic.color;if(!controls.Contains(item))controls.Add(item);return graphic;}
+        {ButtonActivationGuard.Bind(graphic);if(graphic is RoundedPanelGraphic&&graphic.GetComponent<RadialHoverFeedback>()==null)graphic.gameObject.AddComponent<RadialHoverFeedback>().Initialize(theme,graphic.color);var item=graphic.gameObject.GetComponent<ControlHover>()??graphic.gameObject.AddComponent<ControlHover>();item.graphic=graphic;item.theme=theme;item.idle=graphic.color;if(!controls.Contains(item))controls.Add(item);return graphic;}
         public static Text Button(Text label,RerunTheme theme)
         {
             Bind(UiButton.Decorate(label,theme),theme);return label;

@@ -20,10 +20,10 @@ namespace RerunXR.Spikes.Editor
             {"mast3r-slam","70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52"},
         };
         static readonly Dictionary<string,string> ManifestPins=new Dictionary<string,string>{
-            {"go2-moving","4163902a92046b5918ec5cd6d21f415e9b87a189ab5c9ce35587925d00551872"},
+            {"go2-moving","207d4d699c053fdae255b16f1fa3516c117702d9d1ce657ade8e1a3152843e70"},
             {"ur5-hanoi","2bff207210c35a978c04e75073de0bfbcf6c958aed5b1894662b3a9191ebc719"},
             {"nuscenes","405dcc164291d586db5d61523e1878711551843b86b7283d5204651f9f2f8a9a"},
-            {"hocap","ced7947b083ba11b1acac77559a9c20bfc1603bcf296565d48a9b3e24f76e832"},
+            {"hocap","9b7568323c6616ab0bf7a0118dd7c208513d17f4054375c333aef2279ea77da8"},
             {"openneuro-mri","7d4c6b073f7e8d8a716ca0d7c656ddf8a1e0381ee6c65ea51e8b9f6c5196b7d5"},
             {"mast3r-slam","a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09"},
         };

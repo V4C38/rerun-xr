@@ -627,5 +627,7 @@
   "Enter the six-digit PIN shown on the computer.": "Enter the six-digit PIN shown on the computer.",
   "Enter the computer address. No PIN is needed.": "Enter the computer address. No PIN is needed.",
   "Finding the computer…": "Finding the computer…",
-  "Connection timed out. Check the computer and Wi-Fi, then retry.": "Connection timed out. Check the computer and Wi-Fi, then retry."
+  "Connection timed out. Check the computer and Wi-Fi, then retry.": "Connection timed out. Check the computer and Wi-Fi, then retry.",
+  "No current presentation": "No current presentation",
+  "No recorded entities.": "No recorded entities."
 }

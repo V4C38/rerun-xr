@@ -67,10 +67,8 @@ namespace RerunXR.Presentation.Editor
                 case 4:
                     if(p.Loading||p.points.Residency.Count!=tiles)return false;
                     Require(mapBlobs.All(id=>p.Session.Blobs.Get(id)!=null),"map reopen lost content identities");
-                    p.WorkspacePanels.SetFilter("/world/color_image");
-                    Require(p.WorkspacePanels.RecycledRowCount==18&&p.WorkspacePanels.VisibleRowCount==1,"entity filter or bounded row recycling failed");
-                    p.WorkspacePanels.SetFilter("path_that_does_not_exist");Require(p.WorkspacePanels.VisibleRowCount==0,"empty entity filter retained stale rows");p.WorkspacePanels.SetFilter("");
-                    Require(p.WorkspacePanels.VisibleRowCount>0&&p.WorkspacePanels.VisibleRowCount<=18,"clearing filter lost bounded entity rows");
+                    Require(p.WorkspacePanels.RecycledRowCount<=32&&p.WorkspacePanels.VisibleRowCount==Math.Min(p.WorkspacePanels.RowCapacity,p.WorkspacePanels.CatalogEntryCount),"whole-recording catalogue escaped bounded row recycling");
+                    Require(p.WorkspacePanels.CatalogEntryCount>=p.Session.Recording["entities"].Count(),"entity browser omitted recorded catalogue entries");
                     plot=p.PlotPanels.First();originalStart=plot.Window.Start;originalEnd=plot.Window.End;
                     var window=new PlotWindow(originalStart,originalEnd);window.Zoom(.5);window.Pan(.1);start=window.Start;end=window.End;
                     Require(start>originalStart&&end<originalEnd,"plot pan/zoom did not change visible recording window");

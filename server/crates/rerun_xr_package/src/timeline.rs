@@ -1,6 +1,6 @@
 //! Bounded state packs and paged indexes. Writers retain only the current scene and one page per index.
 use crate::{
-    MAX_CHAIN, MAX_JSON, PACK_BYTES, PackageReader, PackageWriter,
+    MAX_CHAIN, MAX_JSON, PackageReader, PackageWriter,
     index::{self, Kind, StateRecord},
     json_bytes,
     state::{Checkpoint, Delta, EntityKey},
@@ -8,6 +8,10 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+// State files are authenticated before their first range read on the headset.
+// Keep that work small without changing blob-pack layout or the v1 format.
+const STATE_PACK_BYTES: usize = 512 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Page {
@@ -227,21 +231,29 @@ impl<'a> TimelineWriter<'a> {
                     .filter(|key| !new.contains_key(key))
                     .copied()
                     .collect::<Vec<EntityKey>>(),
-                pinholes: Some(
-                    next.scene
-                        .get("pinholes")
-                        .map(|v| serde_json::from_value(v.clone()))
-                        .transpose()?
-                        .unwrap_or_default(),
-                ),
-                blueprint: Some(next.blueprint.clone()),
-                decimated: Some(
-                    next.scene
-                        .get("decimated")
-                        .map(|v| serde_json::from_value(v.clone()))
-                        .transpose()?
-                        .unwrap_or_default(),
-                ),
+                pinholes: if previous.scene.get("pinholes") != next.scene.get("pinholes") {
+                    Some(
+                        next.scene
+                            .get("pinholes")
+                            .map(|v| serde_json::from_value(v.clone()))
+                            .transpose()?
+                            .unwrap_or_default(),
+                    )
+                } else {
+                    None
+                },
+                blueprint: (previous.blueprint != next.blueprint).then(|| next.blueprint.clone()),
+                decimated: if previous.scene.get("decimated") != next.scene.get("decimated") {
+                    Some(
+                        next.scene
+                            .get("decimated")
+                            .map(|v| serde_json::from_value(v.clone()))
+                            .transpose()?
+                            .unwrap_or_default(),
+                    )
+                } else {
+                    None
+                },
                 provenance_updates: next.provenance.clone(),
             };
             // An oversized transaction is represented by a checkpoint, never an oversized JSON record.
@@ -270,7 +282,7 @@ impl<'a> TimelineWriter<'a> {
             self.chain_bytes += bytes.len();
             bytes
         };
-        if self.pack.len() + bytes.len() > PACK_BYTES {
+        if self.pack.len() + bytes.len() > STATE_PACK_BYTES {
             self.flush_pack()?;
         }
         let record = StateRecord {

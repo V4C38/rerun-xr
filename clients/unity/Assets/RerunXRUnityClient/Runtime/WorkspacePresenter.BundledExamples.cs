@@ -48,6 +48,13 @@ namespace RerunXR.Presentation
             {
                 if(bundledRecordings!=null)return bundledRecordings;
                 var asset=Resources.Load<TextAsset>("RerunXR/Examples/index");
+#if UNITY_EDITOR
+                if (!string.IsNullOrEmpty(editorExampleIndexPath)) {
+                    var bytes = File.ReadAllBytes(editorExampleIndexPath);
+                    if (bytes.Length > 1024 * 1024) throw new InvalidDataException("Bundled example index exceeds allowance");
+                    asset = new TextAsset(System.Text.Encoding.UTF8.GetString(bytes));
+                }
+#endif
                 if(asset==null)return bundledRecordings=Array.Empty<BundledRecordingInfo>();
                 if(asset.bytes.Length>1024*1024)throw new InvalidDataException("Bundled example index exceeds allowance");
                 var root=JObject.Parse(asset.text);
@@ -124,12 +131,16 @@ namespace RerunXR.Presentation
             // Ordinary imported/downloaded packages retain their existing completeness gate.
             if(!entry.PublicReleaseQualified)throw new InvalidOperationException("This recording is awaiting runtime qualification or redistribution clearance");
 #endif
-            string root=Path.Combine(Application.persistentDataPath,"BundledRecordings",entry.Id,entry.ManifestIdentity);
+            var load = BeginExampleLoading(entry);
+            string root=Path.Combine(ExampleCacheRoot,entry.Id,entry.ManifestIdentity);
+            load.Set("installed_cache", Directory.Exists(root));
+            try {
             await exampleExtraction.WaitAsync(cancellation);
             try
             {
-                if(!Directory.Exists(root))await ExtractBundledExample(entry,root,cancellation);
-                if(ExampleFileHash(Path.Combine(root,"manifest.json"))!=entry.ManifestIdentity)throw new InvalidDataException("Bundled example cache identity differs from its pinned manifest");
+                if(!Directory.Exists(root))await ExtractBundledExample(entry,root,cancellation,load);
+                using (load.Measure("manifest_pin"))
+                    if(ExampleFileHash(Path.Combine(root,"manifest.json"))!=entry.ManifestIdentity)throw new InvalidDataException("Bundled example cache identity differs from its pinned manifest");
             }
             finally{exampleExtraction.Release();}
             ConnectionWizard?.ReportOpeningProgress(.4f,UiLocalization.Text("Checking recording"));
@@ -137,6 +148,10 @@ namespace RerunXR.Presentation
             await opening;cancellation.ThrowIfCancellationRequested();
             if(request!=sourcePresentationRequest||activeExample!=entry||LocalPackageIdentity!=entry.ManifestIdentity)throw new OperationCanceledException(cancellation);
             if(retireObsoleteBundledContent)_=RetireInactiveBundledCaches(entry);
+            } catch (Exception error) {
+                load.Set("error_type", error.GetType().Name);
+                load.Complete(error is OperationCanceledException ? "cancelled" : "failed"); throw;
+            }
         }
         async Task RetireInactiveBundledCaches(BundledRecordingInfo entry)
         {
@@ -146,14 +161,14 @@ namespace RerunXR.Presentation
                 // Wait for the replacement's verified first scene to become usable; a failed/cancelled open never retires caches.
                 for(int wait=0;wait<300&&Current()&&(!Ready||!motion.ContentReady||Loading);wait++)await Task.Delay(100);
                 if(!Current()||!Ready||!motion.ContentReady||Loading)return;
-                var catalogue=BundledRecordings.ToDictionary(row=>row.Id,row=>row.ManifestIdentity);var root=Path.Combine(Application.persistentDataPath,"BundledRecordings");
+                var catalogue=BundledRecordings.ToDictionary(row=>row.Id,row=>row.ManifestIdentity);var root=ExampleCacheRoot;
                 await exampleExtraction.WaitAsync();
                 try{if(Current())await Task.Run(()=>BundledCacheRetirement.Retire(root,catalogue,entry.ManifestIdentity,Current,CancellationToken.None));}
                 finally{exampleExtraction.Release();}
             }catch(IOException){/* A later qualified opening can retry locked/disappearing obsolete cache entries. */}
             catch(UnauthorizedAccessException){/* Do not compromise the active replay for optional retirement. */}
         }
-        async Task ExtractBundledExample(BundledRecordingInfo entry,string destination,CancellationToken cancellation)
+        async Task ExtractBundledExample(BundledRecordingInfo entry,string destination,CancellationToken cancellation,RerunXR.Client.ExampleLoadMetrics load)
         {
             string parent=Path.GetDirectoryName(destination);Directory.CreateDirectory(parent);
             string staging=Path.Combine(parent,".extract-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(staging);
@@ -162,7 +177,11 @@ namespace RerunXR.Presentation
             {
                 Status="Preparing "+entry.Title+" for offline replay…";
                 string source=Application.streamingAssetsPath.TrimEnd('/')+"/RerunXRExamples/"+entry.ArchiveFile;
+#if UNITY_EDITOR
+                if (!string.IsNullOrEmpty(editorExampleArchiveRoot)) source = Path.Combine(editorExampleArchiveRoot, entry.ArchiveFile);
+#endif
                 if(!source.Contains("://")&&!source.StartsWith("jar:",StringComparison.Ordinal))source=new Uri(source).AbsoluteUri;
+                using(load.Measure("archive_copy"))
                 using(var request=UnityWebRequest.Get(source))
                 {
                     request.downloadHandler=new DownloadHandlerFile(archive);
@@ -171,10 +190,12 @@ namespace RerunXR.Presentation
                     catch{request.Abort();throw;}
                     if(request.result!=UnityWebRequest.Result.Success)throw new IOException("Could not read bundled "+entry.Title+" archive");
                 }
+                load.AddBytes("archive_copy",entry.ArchiveBytes);
+                using (load.Measure("archive_extraction"))
                 await Task.Run(()=>
                 {
                     BundledReplayArchive.Extract(archive,content,entry.ArchiveBytes,entry.ArchiveSha256,
-                        entry.UnpackedBytes,entry.ManifestIdentity,cancellation,value=>{if(!cancellation.IsCancellationRequested)ConnectionWizard?.ReportOpeningProgress(.1f+.3f*(float)value,UiLocalization.Text("Unpacking recording"));});
+                        entry.UnpackedBytes,entry.ManifestIdentity,cancellation,value=>{if(!cancellation.IsCancellationRequested)ConnectionWizard?.ReportOpeningProgress(.1f+.3f*(float)value,UiLocalization.Text("Unpacking recording"));},metrics:load);
                     cancellation.ThrowIfCancellationRequested();Directory.Move(content,destination);
                 },cancellation);
             }

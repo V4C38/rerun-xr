@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Newtonsoft.Json.Linq;
+using RerunXR.Client;
 using RerunXR.Client.Packages;
 using ZstdSharp;
 using ZstdSharp.Unsafe;
@@ -35,7 +36,7 @@ static class BundledArchiveChecks
             byte[] payload=Enumerable.Range(0,200000).Select(i=>(byte)(i%251)).ToArray();
             byte[] manifest=Encoding.UTF8.GetBytes(new JObject { ["files"]=new JArray(new JObject { ["path"]="blobs/original.pack",["length"]=payload.Length,["sha256"]=Hash(payload) }) }.ToString());
             var valid=new[]{("manifest.json",manifest),("blobs/original.pack",payload)};
-            void Case(string name,(string,byte[])[] files,bool accept,long? total=null,Func<byte[],byte[]>? mutate=null,CancellationToken cancellation=default,bool trailer=false,int window=0)
+            void Case(string name,(string,byte[])[] files,bool accept,long? total=null,Func<byte[],byte[]>? mutate=null,CancellationToken cancellation=default,bool trailer=false,int window=0,bool wrongHash=false,Action<double>? onProgress=null)
             {
                 using var raw=new MemoryStream();using(var writer=new BinaryWriter(raw,Encoding.UTF8,true))
                 {
@@ -47,12 +48,13 @@ static class BundledArchiveChecks
                 byte[] compressed=compressor.Wrap(raw.ToArray()).ToArray();if(mutate!=null)compressed=mutate(compressed);
                 string archive=Path.Combine(root,name+".zst"),destination=Path.Combine(root,name);File.WriteAllBytes(archive,compressed);
                 bool succeeded=false;var reported=new List<double>();
-                try { BundledReplayArchive.Extract(archive,destination,compressed.Length,Hash(compressed),total??files.Sum(f=>(long)f.Item2.Length),Hash(manifest),cancellation,value=>reported.Add(value));succeeded=true; }
+                var metrics=new ExampleLoadMetrics();
+                try { BundledReplayArchive.Extract(archive,destination,compressed.Length,wrongHash?new string('f',64):Hash(compressed),total??files.Sum(f=>(long)f.Item2.Length),Hash(manifest),cancellation,value=>{reported.Add(value);onProgress?.Invoke(value);},metrics);succeeded=true; }
                 catch(Exception error) when(!accept && (error is IOException||error is InvalidDataException||error is OperationCanceledException||error is ZstdException))
                 { if(name=="large-window")Check(error.Message.Contains("memory",StringComparison.OrdinalIgnoreCase)||error.Message.Contains("window",StringComparison.OrdinalIgnoreCase),"Oversized window did not fail at decoder admission: "+error.Message); }
                 Check(succeeded==accept,"Bundle admission differed: "+name);
                 if(!accept)Check(!Directory.Exists(destination),"Failed bundle left partial content: "+name);
-                else {Check(reported.Count>=4&&reported[^1]==1&&reported.All(v=>v>=0&&v<=1)&&reported.Zip(reported.Skip(1)).All(pair=>pair.First<=pair.Second),"Extraction progress is not measured, monotonic and complete");Check(File.ReadAllBytes(Path.Combine(destination,"blobs/original.pack")).SequenceEqual(payload),"Original package bits changed");}
+                else {Check(reported.Count>=4&&reported[^1]==1&&reported.All(v=>v>=0&&v<=1)&&reported.Zip(reported.Skip(1)).All(pair=>pair.First<=pair.Second),"Extraction progress is not measured, monotonic and complete");Check(File.ReadAllBytes(Path.Combine(destination,"blobs/original.pack")).SequenceEqual(payload),"Original package bits changed");Check((long?)metrics.Snapshot()["bytes"]?["archive_read"]==compressed.Length,"Archive hash did not consume exactly one complete compressed stream");}
             }
             Case("valid",valid,true);
             Case("traversal",new[]{("manifest.json",manifest),("../escape",payload)},false);
@@ -65,7 +67,10 @@ static class BundledArchiveChecks
             Case("large-window",new[]{("manifest.json",manifest),("huge",new byte[9*1024*1024])},false,window:24);
             Case("truncated",valid,false,mutate:bytes=>bytes[..^3]);
             Case("checksum",valid,false,mutate:bytes=>{bytes[^1]^=1;return bytes;});
+            Case("wrong-compressed-hash",valid,false,wrongHash:true);
+            Case("compressed-trailer",valid,false,mutate:bytes=>bytes.Concat(new byte[]{42}).ToArray());
             using var cancelled=new CancellationTokenSource();cancelled.Cancel();Case("cancelled",valid,false,cancellation:cancelled.Token);
+            using var during=new CancellationTokenSource();Case("cancelled-during-extraction",valid,false,cancellation:during.Token,onProgress:_=>during.Cancel());
             Check(!File.Exists(Path.Combine(root,"escape")),"Archive escaped extraction root");
             Console.WriteLine("PASS: bounded streaming zstd bundles retain original files; reject traversal, collisions, inventory mismatch, bombs, truncation, corruption and cancellation without partial extraction");
         }

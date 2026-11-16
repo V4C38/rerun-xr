@@ -62,6 +62,7 @@ namespace RerunXR.Client.Replay
         sealed class Resource { public byte[] Bytes = Array.Empty<byte>(); public int References; public bool Validated; }
         readonly IPackageStore store;
         readonly PackageAssetReader assets;
+        readonly ExampleLoadMetrics? loadMetrics;
         readonly long byteLimit;
         readonly HashSet<string> extensions;
         readonly object stateGate = new object();
@@ -83,6 +84,7 @@ namespace RerunXR.Client.Replay
         {
             if (byteLimit < 1 || byteLimit > 512L * 1024 * 1024) throw new ArgumentOutOfRangeException(nameof(byteLimit));
             this.store = store; this.assets = assets; this.byteLimit = byteLimit;
+            loadMetrics = (store as LocalPackageStore)?.LoadMetrics;
             extensions = new HashSet<string>(PackageManifest.Array(store.Manifest.Metadata["extensions"]).Select(v => PackageManifest.Text(v, 256)));
         }
         public static async Task<LocalReplayBackend> OpenAsync(IPackageStore store, long framedByteLimit, CancellationToken cancellation)
@@ -140,50 +142,87 @@ namespace RerunXR.Client.Replay
                     timeline = candidate; currentTimeline = timelineId;
                 }
                 Packages.PackageState state;
+                using (loadMetrics?.Measure("reconstruction"))
                 using (new ReplayTrace.Scope(ReplayStage.Reconstruction, request, request))
                     state = await timeline!.ReconstructAsync(cursor, token).ConfigureAwait(false);
                 long? nextCursor=await timeline.NextTransitionAsync(cursor,token).ConfigureAwait(false);
                 SceneSnapshot snapshot;
+                using(loadMetrics?.Measure("materialization"))
                 using(new ReplayTrace.Scope(ReplayStage.Materialization,request,request))snapshot=state.SceneAt(cursor);
                 var originalEntities=snapshot.entities;
                 if (views != null) snapshot.entities = snapshot.entities.Where(e => views.Contains(e.view_id)).ToArray();
                 var scene = new SceneState(store.Manifest.AllowLargeF16Volumes);
+                using(loadMetrics?.Measure("metadata_validation"))
                 using(new ReplayTrace.Scope(ReplayStage.MetadataValidation,request,request))scene.Apply(snapshot);
                 var ids = scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Distinct().OrderBy(id => id).ToArray();
                 if (ids.Length > 65536) throw new InvalidDataException("Candidate resource count exceeds admission");
                 var cache = new BlobCache(byteLimit); cache.SetRequired(ids);
-                foreach (ulong id in ids)
+                using (loadMetrics?.Measure("resource_prepare"))
                 {
-                    token.ThrowIfCancellationRequested();
-                    byte[]? content = null;
-                    lock (stateGate)
+                    var missing = new List<PackageBlobRecord>();
+                    foreach (ulong id in ids)
                     {
-                        if (resources.TryGetValue(id, out var resource))
-                        { resource.References++; content = resource.Bytes; held.Add(id); }
-                    }
-                    if (content == null)
-                    {
-                        var record = await assets.LookupAsync(id, token).ConfigureAwait(false);
+                        token.ThrowIfCancellationRequested();
+                        byte[]? content = null;
                         lock (stateGate)
                         {
-                            if (record.Length > byteLimit - bytes) throw AdmissionFailure("Candidate and retained presentation exceed the prepared resource budget");
-                            bytes += record.Length; peakBytes = Math.Max(peakBytes, bytes);
+                            if (resources.TryGetValue(id, out var resource))
+                            { resource.References++; content = resource.Bytes; held.Add(id); }
+                        }
+                        if (content != null) cache.Add(id, content);
+                        else missing.Add(await assets.LookupAsync(id, token).ConfigureAwait(false));
+                    }
+                    // Content IDs are hashes, not physical positions. Resolve in ID order
+                    // for the index cache, then read neighboring pack ranges together.
+                    var ordered = missing.OrderBy(record => record.FileId).ThenBy(record => record.Offset).ThenBy(record => record.Id).ToArray();
+                    for (int first = 0; first < ordered.Length; first += 2)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        int count = Math.Min(2, ordered.Length - first);
+                        long unowned = 0;
+                        for (int i = 0; i < count; i++) unowned += ordered[first + i].Length;
+                        lock (stateGate)
+                        {
+                            if (unowned > byteLimit - bytes) throw AdmissionFailure("Candidate and retained presentation exceed the prepared resource budget");
+                            bytes += unowned; peakBytes = Math.Max(peakBytes, bytes);
                         }
                         try
                         {
-                            using (new ReplayTrace.Scope(ReplayStage.ResourceRead, request, request, unchecked((long)id)))
-                                content = await assets.ReadBlobAsync(record, token).ConfigureAwait(false);
-                            lock (stateGate) {
-                                if (resources.Count >= 65536) throw new InvalidDataException("Retained resource count exceeds admission");
-                                resources.Add(id, new Resource { Bytes = content, References = 1 }); held.Add(id);
+                            var reads = new Task<byte[]>[count];
+                            for (int i = 0; i < count; i++)
+                            {
+                                var record = ordered[first + i];
+                                // Explicit scheduling also overlaps authentication when a
+                                // worker can otherwise complete cached reads synchronously.
+                                reads[i] = Task.Run(async () =>
+                                {
+                                    using (new ReplayTrace.Scope(ReplayStage.ResourceRead, request, request, unchecked((long)record.Id)))
+                                        return await assets.ReadBlobAsync(record, token).ConfigureAwait(false);
+                                }, token);
+                            }
+                            // WhenAll drains every admitted job on failure/cancellation;
+                            // the store and its root lease cannot be retired beneath it.
+                            var contents = await Task.WhenAll(reads).ConfigureAwait(false);
+                            token.ThrowIfCancellationRequested();
+                            for (int i = 0; i < count; i++)
+                            {
+                                var record = ordered[first + i];
+                                lock (stateGate)
+                                {
+                                    if (disposed || request != generation) throw new OperationCanceledException(token);
+                                    if (resources.Count >= 65536) throw new InvalidDataException("Retained resource count exceeds admission");
+                                    resources.Add(record.Id, new Resource { Bytes = contents[i], References = 1 });
+                                    held.Add(record.Id); unowned -= record.Length;
+                                }
+                                cache.Add(record.Id, contents[i]);
                             }
                         }
-                        catch { lock (stateGate) bytes -= record.Length; throw; }
+                        finally { lock (stateGate) bytes -= unowned; }
                     }
-                    cache.Add(id, content);
                 }
                 await PackageWork.Run(() =>
                 {
+                    using var loadValidation = loadMetrics?.Measure("typed_validation");
                     using var validation = new ReplayTrace.Scope(ReplayStage.Validation, request, request);
                     foreach (ulong id in ids)
                     {

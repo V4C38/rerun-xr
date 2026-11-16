@@ -32,7 +32,7 @@ namespace RerunXR.Spikes.Editor
         static Task Seek(WorkspacePresenter p)=>p.Session.SeekAsync(p.Session.ActiveTimeline.name,p.Session.ActiveTimeline.Bounds.AtFraction(Fractions[seek]),CancellationToken.None,false);
         static async Task Wait(Func<bool> ready,string reason){var end=DateTime.UtcNow.AddSeconds(20);while(!ready()){Need(DateTime.UtcNow<end,reason);await Task.Delay(20);}}
         static async Task SetPriorThroughBrowser(WorkspacePresenter p,bool visible){
-            p.WorkspacePanels.SetFilter("3D");var end=DateTime.UtcNow.AddSeconds(8);
+            var end=DateTime.UtcNow.AddSeconds(8);
             while(true){
                 Need(p.WorkspacePanels.TutorialSourceControl("/world/prior_map",out var frame,out var bounds,out var entity),"prior-map browser row missing");
                 if(p.WorkspacePanels.SourceVisible(entity)==visible)return;

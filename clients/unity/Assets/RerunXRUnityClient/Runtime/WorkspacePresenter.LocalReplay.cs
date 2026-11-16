@@ -35,6 +35,9 @@ namespace RerunXR.Presentation
 #endif
         public async Task OpenLocalPackageAsync(string path, CancellationToken cancellation, bool allowDiagnostics = false,BundledRecordingInfo example=null)
         {
+            var load = example == null ? null : exampleLoadMetrics;
+            if (example != null && (load == null || (string)load.Snapshot()["result"] != "opening" ||
+                (string)load.Snapshot()["metadata"]?["manifest_sha256"] != example.ManifestIdentity)) load = BeginExampleLoading(example);
             long request=++sourcePresentationRequest;Onboarding?.SourceRequested();Onboarding?.BeginSampleIntroduction();
             if (!isActiveAndEnabled) throw new InvalidOperationException("Workspace is inactive");
             localOpenCancellation?.Cancel();
@@ -46,7 +49,8 @@ namespace RerunXR.Presentation
             {
                 Status = UiLocalization.Text("Checking local recording…");
                 var supported = LocalPackageFeatures();
-                var manifest = await Task.Run(() =>
+                PackageManifest manifest;
+                using (load?.Measure("manifest")) manifest = await Task.Run(() =>
                 {
                     var file = new FileInfo(Path.Combine(path, "manifest.json"));
                     if (file.Length > PackageManifest.MaximumJsonBytes) throw new InvalidDataException("Manifest exceeds bound");
@@ -54,25 +58,32 @@ namespace RerunXR.Presentation
                 }, opening.Token);
                 if(example!=null&&manifest.Identity!=example.ManifestIdentity)throw new InvalidDataException("Example metadata does not match the selected recording");
                 if (!manifest.Complete && !allowDiagnostics) throw new InvalidDataException("This recording is an incomplete development export");
-                store = new LocalPackageStore(path, manifest);
-                await store.VerifyAsync(opening.Token,value=>{if(!opening.IsCancellationRequested)ConnectionWizard?.ReportOpeningProgress(.4f+.4f*(float)value,UiLocalization.Text("Checking recording"));});
+                store = example != null && !UseLegacyExampleVerification
+                    ? LocalPackageStore.OpenBundled(path, manifest, example.ManifestIdentity)
+                    : new LocalPackageStore(path, manifest);
+                store.LoadMetrics = load;
+                if (!store.AuthenticateOnRead)
+                    await store.VerifyAsync(opening.Token,value=>{if(!opening.IsCancellationRequested)ConnectionWizard?.ReportOpeningProgress(.4f+.4f*(float)value,UiLocalization.Text("Checking recording"));});
                 opening.Token.ThrowIfCancellationRequested();
                 ConnectionWizard?.ReportOpeningProgress(.8f,UiLocalization.Text("Preparing replay"));
                 DerivedPosePlot posePlot=null;
                 var poseFile=store.Manifest.Files.Values.SingleOrDefault(file=>file.Path=="presentation/camera-position.json");
                 if(poseFile!=null){if(poseFile.Length>1024*1024)throw new InvalidDataException("Camera plot exceeds bound");posePlot=new DerivedPosePlot(JObject.Parse(System.Text.Encoding.UTF8.GetString(await store.ReadAsync(poseFile.Id,0,(int)poseFile.Length,opening.Token))));}
-                var previous = recoveryTask;
-                CancelTransportRecovery();
-                if (gracefulStopTask != null) await gracefulStopTask;
-                if (previous != null) await previous;
-                opening.Token.ThrowIfCancellationRequested();
-                if (blockedTransport) throw new InvalidOperationException("The previous source has not finished shutting down");
+                using (load?.Measure("source_retirement")) {
+                    var previous = recoveryTask;
+                    CancelTransportRecovery();
+                    if (gracefulStopTask != null) await gracefulStopTask;
+                    if (previous != null) await previous;
+                    opening.Token.ThrowIfCancellationRequested();
+                    if (blockedTransport) throw new InvalidOperationException("The previous source has not finished shutting down");
+                }
                 recoveryOwner?.Dispose(); recoveryOwner = null; currentRecoveryAttempt = null;
                 activeSourceResume = null; resumePoint = null; resumePanels = null; ClearRecoveryIntents();
                 lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose();
                 lifetime = CancellationTokenSource.CreateLinkedTokenSource(opening.Token);
                 ResetRecordingPresentation(example); points.Residency.ResetSource(); instances.ResetSource();
                 owner = ConfigureSourceSession();
+                if (load != null) { exampleLoadOwner = owner; exampleLoadRequest = request; }
                 localPackageStore = store; store = null;arkitPosePlot=posePlot;arkitBlueprint=null;arkitPoseFrame=null;
                 localSceneApply = new SceneApplySystem(this);
                 owner.LocalCandidateChanging+=()=>localSceneApply?.Reset(owner);
@@ -81,16 +92,20 @@ namespace RerunXR.Presentation
                 EditorLocalSourceConfigured?.Invoke(owner);
 #endif
                 // Borrowed store stays owned here until jobs and renderer input loans retire.
-                localPreparationTask = owner.OpenLocalAsync(localPackageStore, lifetime.Token, timeSource: PresentationTime.Capturing?new CaptureReplayTimeSource():null, allowDiagnostics: allowDiagnostics, initialCursor: example?.InitialCursor);
-                await localPreparationTask;
+                using (load?.Measure("initial_prepare")) {
+                    localPreparationTask = owner.OpenLocalAsync(localPackageStore, lifetime.Token, timeSource: PresentationTime.Capturing?new CaptureReplayTimeSource():null, allowDiagnostics: allowDiagnostics, initialCursor: example?.InitialCursor);
+                    await localPreparationTask;
+                }
                 if (Session != owner) throw new OperationCanceledException(opening.Token);
                 UpdateLocalSuspension();
                 ConnectionWizard?.ReportOpeningProgress(.9f,UiLocalization.Text("Preparing first frame"));
                 Status = UiLocalization.Text("Preparing local recording…");
                 dirty = true;
             }
-            catch
+            catch (Exception error)
             {
+                load?.Set("error_type", error.GetType().Name);
+                load?.Complete(error is OperationCanceledException ? "cancelled" : "failed");
                 if(request==sourcePresentationRequest)Onboarding?.CancelSampleIntroduction();
                 if (owner != null && Session == owner)
                 {
@@ -111,6 +126,7 @@ namespace RerunXR.Presentation
 
         void CancelLocalOpening()
         {
+            exampleLoadMetrics?.Complete("cancelled");
             localOpenCancellation?.Cancel();
             GetComponent<TimelinePointerInput>()?.CancelCapturedInput();Manipulator?.Release();AudioRenderer?.MuteImmediately();
             CancelTransportRecovery();
@@ -153,6 +169,7 @@ namespace RerunXR.Presentation
                         candidate=session.PendingLocalFrame;
                     images.Playing = false; depths.Playing = false;
                     bool staged;
+                    using(exampleLoadMetrics?.Measure("renderer_staging"))
                     using(new ReplayTrace.Scope(ReplayStage.GpuStage,session.SourceGeneration,session.QueryGeneration))
                         staged=localSceneApply.Stage(session,candidate,(motion.manipulating?2:6)*1024*1024);
                     if(!staged)return;
@@ -190,6 +207,8 @@ namespace RerunXR.Presentation
         void FailLocalPresentation(Exception error)
         {
             if(localPresentationFailed)return;
+            exampleLoadMetrics?.Set("error_type", error.GetType().Name);
+            exampleLoadMetrics?.Complete("failed");
             localPresentationFailed=true;Ready=false;
             Status=PresentationError=error.Message;
             AudioRenderer?.MuteImmediately();

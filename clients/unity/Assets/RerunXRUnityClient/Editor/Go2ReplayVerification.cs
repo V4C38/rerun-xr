@@ -84,7 +84,7 @@ namespace RerunXR.Spikes.Editor
                     var viewport=p.view.WorldToViewportPoint(corner);
                     if(viewport.z<=0||viewport.x<0||viewport.x>1||viewport.y<0||viewport.y>1)throw new InvalidOperationException("Replay panel is outside the initial camera frustum: "+viewport);
                 }
-                if(!p.WorkspacePanels.BrowserVisible||p.WorkspacePanels.RecycledRowCount!=18||p.WorkspacePanels.VisibleRowCount>18)throw new InvalidOperationException("Entity browser is not bounded and visible");
+                if(!p.WorkspacePanels.BrowserVisible||p.WorkspacePanels.RecycledRowCount>32||p.WorkspacePanels.VisibleRowCount>p.WorkspacePanels.RowCapacity)throw new InvalidOperationException("Entity browser is not bounded and visible");
                 var directory=Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"go2");Directory.CreateDirectory(directory);
                 Capture(p,Path.Combine(directory,"recorded-replay-"+stage+".png"));
                 if(stage==5){ stage=6;return; }

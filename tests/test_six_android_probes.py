@@ -3,7 +3,9 @@
 These are portable catalogue/source checks. They do not claim Android execution.
 """
 import hashlib
+import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -12,7 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / 'clients/unity/Assets/RerunXRUnityClient'
 RUNTIME = CLIENT / 'Runtime'
-PACKAGES = Path('/Volumes/M2_EXT_1/Development/Builds/recording-corrections')
+PACKAGES = Path(os.environ.get('RERUN_XR_SELECTION_ROOT', '/Volumes/M2_EXT_1/Development/Builds/example-loading'))
 IDS = ['go2-moving','ur5-hanoi','nuscenes','hocap','openneuro-mri','mast3r-slam']
 
 
@@ -55,6 +57,27 @@ class Program {
 }
 ''')
 
+    def test_delivered_ho_witness_is_separate_and_manifest_bound(self):
+        from tests.csharp_harness import execute
+        source=(RUNTIME/'HoCapDepthSourceProof.cs').read_text()+'\n'+(RUNTIME/'HoCapDepthDeliveryProof.cs').read_text().replace('using System;','').replace('using System.Collections.Generic;','')
+        execute(source+r'''
+class Program {
+ static void Need(bool value,string message){if(!value)throw new Exception(message);}
+ static void Main(){
+  Need(RerunXR.Presentation.HoCapDepthDeliveryProof.SourceSha256==RerunXR.Presentation.HoCapDepthSourceProof.SourceSha256,"Delivery must retain original source identity");
+  Need(RerunXR.Presentation.HoCapDepthDeliveryProof.InputManifestSha256!=""&&RerunXR.Presentation.HoCapDepthDeliveryProof.ReplayManifestSha256!=RerunXR.Presentation.HoCapDepthDeliveryProof.InputManifestSha256,"Independent input/delivery pins required");
+  foreach(var camera in new[]{"105322251225","105322251564","043422252387","037522251142","108222250342","117222250549","046122250168","115422250549"})
+   for(int t=0;t<=790;t++){
+    int original=RerunXR.Presentation.HoCapDepthSourceProof.ExpectedAt(camera,t),delivered=RerunXR.Presentation.HoCapDepthDeliveryProof.ExpectedAt(camera,t);
+    Need(delivered>=0&&delivered<=original,"Exact delivered subset cannot add original positive rays");
+    if(t<790)Need(delivered==RerunXR.Presentation.HoCapDepthDeliveryProof.ExpectedAt(camera,t/3*3),"Latest original sample time must remain unchanged");
+   }
+  foreach(long cursor in new[]{-1L,791L,long.MaxValue}){bool rejected=false;try{RerunXR.Presentation.HoCapDepthDeliveryProof.ExpectedAt("105322251225",cursor);}catch(InvalidOperationException){rejected=true;}Need(rejected,"Out-of-source delivered cursor must fail closed");}
+  bool unknown=false;try{RerunXR.Presentation.HoCapDepthDeliveryProof.ExpectedAt("unknown",0);}catch(InvalidOperationException){unknown=true;}Need(unknown,"Unknown delivered camera must fail closed");
+ }
+}
+''')
+
     def test_bundled_and_performance_probes_use_new_catalogue_and_runtime_assertions(self):
         bundled=(RUNTIME/'AndroidBundledReplaySmoke.cs').read_text()
         performance=(RUNTIME/'AndroidPerformanceProbe.cs').read_text()
@@ -86,13 +109,23 @@ class ActualPreparedSourceTests(unittest.TestCase):
         source=(RUNTIME/'SixRecordingRuntimeProof.cs').read_text()
         sources,manifests=pins(source,'SourcePins'),pins(source,'ManifestPins')
         rows=json.loads((PACKAGES/'packages.json').read_text())['recordings']
-        self.assertEqual([row['id'] for row in rows],IDS)
+        self.assertEqual(len(rows),len(IDS))
+        self.assertEqual({row['id'] for row in rows},set(IDS))
         for row in rows:
             ident=row['id'];path=PACKAGES/'packages'/ident/'manifest.json';raw=path.read_bytes();manifest=json.loads(raw)
             self.assertEqual(hashlib.sha256(raw).hexdigest(),manifests[ident])
             self.assertEqual(manifest['source_sha256'],sources[ident])
             self.assertEqual(row['manifest_sha256'],manifests[ident])
             self.assertEqual(row['source_sha256'],sources[ident])
+
+    def test_delivered_ho_count_pins_match_all_original_scalar_subsets(self):
+        spec=importlib.util.spec_from_file_location('hocap_delivery_witness', ROOT/'scripts/prepare-hocap-delivery-proof.py')
+        witness=importlib.util.module_from_spec(spec);spec.loader.exec_module(witness)
+        text,report=witness.build(json.loads((ROOT/'preparation/selection-six/loading.json').read_text()), PACKAGES/'packages')
+        self.assertEqual(report['result'],'passed')
+        self.assertEqual(len(report['delivered_positive_counts']),8)
+        self.assertEqual({len(values) for values in report['delivered_positive_counts'].values()},{265})
+        self.assertEqual((RUNTIME/'HoCapDepthDeliveryProof.cs').read_text(),text)
 
     def test_registered_depth_targets_hands_and_mri_axes_exist_in_actual_packages(self):
         from assistant.semantic.package import VerifiedPackage, index, parse_json

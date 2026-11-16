@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Buffers.Binary;
 using System.Threading;
 namespace RerunXR.Client
 {
@@ -52,7 +53,13 @@ namespace RerunXR.Client
         static void ReadBlock(byte[] frame,int start,int length,Span<uint> words)
         {
             words.Clear();
-            for(int i=0;i<length;i++){var logical=start+i;uint value=frame[logical<4?logical:BinaryHeader.Size+logical-4];words[i>>2]|=value<<((i&3)*8);}
+            // Only the first block crosses the header/payload gap. The rest is
+            // contiguous payload, so assemble complete words with bounded reads
+            // rather than branching and shifting for every payload byte.
+            int word=0,offset=BinaryHeader.Size+start-4;
+            if(start==0){words[word++]=BinaryPrimitives.ReadUInt32LittleEndian(frame.AsSpan(0,4));offset=BinaryHeader.Size;length-=4;}
+            while(length>=4){words[word++]=BinaryPrimitives.ReadUInt32LittleEndian(frame.AsSpan(offset,4));offset+=4;length-=4;}
+            for(int tail=0;tail<length;tail++)words[word]|=(uint)frame[offset+tail]<<(tail*8);
         }
         static uint Rotate(uint value,int bits)=>(value>>bits)|(value<<(32-bits));
         static void G(Span<uint> v,int a,int b,int c,int d,uint x,uint y)

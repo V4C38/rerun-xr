@@ -496,6 +496,7 @@ namespace RerunXR.Presentation
                 PanelWindowController.PresentCanvas(panelCanvas,panelMotion,Ready||NetworkRecovery);
             }
             UpdatePresentation();
+            ObserveExampleLoading();
             UpdateRecordedSubjectPin();
             openingStableSeconds=OpeningSurfacesReady?openingStableSeconds+PresentationTime.DeltaTime:0;EnsureRecordedSubjectAnnotations();ObserveOpeningPlayback();
             if(Session?.IsLocal==true)localSceneApply?.RetainCpuInputs(Session);

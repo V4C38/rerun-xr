@@ -20,12 +20,12 @@ namespace RerunXR.Spikes.Editor
             {"mast3r-slam","70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52"},
         };
         static readonly Dictionary<string,string> ManifestPins=new Dictionary<string,string>{
-            {"go2-moving","2940d1f916d4137593c7ad0844c40c95ca3fad5067a93f01201ca8ffe2bb9a85"},
-            {"ur5-hanoi","2bff207210c35a978c04e75073de0bfbcf6c958aed5b1894662b3a9191ebc719"},
-            {"nuscenes","405dcc164291d586db5d61523e1878711551843b86b7283d5204651f9f2f8a9a"},
-            {"hocap","9b7568323c6616ab0bf7a0118dd7c208513d17f4054375c333aef2279ea77da8"},
+            {"go2-moving","debac1c8f7c21c319dcf7f158b56a04bd6b126fb57b75b19a14a05a8edc76247"},
+            {"ur5-hanoi","a03584a1f021770e507dcd0189d51f8d927b744aeadf63feb05fc4a590a19799"},
+            {"nuscenes","08ebdbe44493a25574a6cdcd0e19fd9af6ee1a16af7e008ea6c0c68b47ae7f83"},
+            {"hocap","8bca58fbd2544f22f888b1292d3cd4e4cefdd36b296f65d05d98007be13c7a92"},
             {"openneuro-mri","7d4c6b073f7e8d8a716ca0d7c656ddf8a1e0381ee6c65ea51e8b9f6c5196b7d5"},
-            {"mast3r-slam","a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09"},
+            {"mast3r-slam","9ad75c59d861a0810f1af56a40553343e773ade56a2699218926ff5c6a6eed2b"},
         };
         public static void RequireBound(WorkspacePresenter presenter,string id)
         {

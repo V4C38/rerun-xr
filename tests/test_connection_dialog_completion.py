@@ -196,8 +196,10 @@ class Audio { public int Muted;public void MuteImmediately(){Muted++;} }
 class Tour { public int Cancelled;public void CancelSampleIntroduction(){Cancelled++;} }
 class Motion { public bool OpeningHeld=true; }
 class Wizard { public int Reports;public string Error;public void ReportFailure(string error){Reports++;Error=error;} }
+class Metrics { public int Sets,Completions;public void Set(string name,string value){Sets++;}public void Complete(string result){Completions++;} }
 class Presenter {
  bool localPresentationFailed;public bool Ready=true;public string Status,PresentationError;
+ public Metrics exampleLoadMetrics=new Metrics();
  public Audio AudioRenderer=new Audio();public Tour Onboarding=new Tour();public Motion motion=new Motion();public Wizard ConnectionWizard;
  void EnsureConnectionWizard(){ConnectionWizard??=new Wizard();}
  /*FAIL*/
@@ -205,7 +207,7 @@ class Presenter {
 }
 class Program { static void Main(){
  var p=new Presenter();p.Fail();p.Fail();
- if(p.Ready||p.motion.OpeningHeld||p.AudioRenderer.Muted!=1||p.Onboarding.Cancelled!=1||p.ConnectionWizard.Reports!=1||p.ConnectionWizard.Error!="Upload rejected"||p.PresentationError!="Upload rejected")throw new Exception("local failure did not release recovery UI exactly once");
+ if(p.Ready||p.motion.OpeningHeld||p.AudioRenderer.Muted!=1||p.Onboarding.Cancelled!=1||p.ConnectionWizard.Reports!=1||p.ConnectionWizard.Error!="Upload rejected"||p.PresentationError!="Upload rejected"||p.exampleLoadMetrics.Sets!=1||p.exampleLoadMetrics.Completions!=1)throw new Exception("local failure did not release recovery UI and record diagnostics exactly once");
  Console.WriteLine("PASS local presentation failure releases intro, mutes audio and opens actionable recovery once");
 } }
 '''

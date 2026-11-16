@@ -20,7 +20,7 @@ import shutil
 import subprocess
 import sys
 
-GOLDEN_GO2_MANIFEST = '2940d1f916d4137593c7ad0844c40c95ca3fad5067a93f01201ca8ffe2bb9a85'
+GOLDEN_GO2_MANIFEST = 'debac1c8f7c21c319dcf7f158b56a04bd6b126fb57b75b19a14a05a8edc76247'
 
 REQUIRED_TUTORIAL_STEPS = ('Boot','Welcome','Introduction','Go2','Robot','Sees','Move','Scale','Camera','Play','RobotPlayback','Entities','AccumulatedMap','Wrist','Finish','Explore','Assistant','Done')
 

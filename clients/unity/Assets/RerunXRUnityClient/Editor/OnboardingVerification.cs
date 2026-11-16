@@ -253,7 +253,7 @@ namespace RerunXR.Spikes.Editor
                     SixRecordingProof.RequireBound(p,identity);Capture(p,"repeat-moving-"+reopenIndex);
                     bool hidMap=false;
                     if(identity=="go2-moving"){
-                        p.WorkspacePanels.SetFilter("3D");Need(p.WorkspacePanels.TutorialSourceControl("/world/prior_map",out var mapFrame,out var mapBounds,out var mapSource),"focused map control unavailable");
+                        Need(p.WorkspacePanels.TutorialSourceControl("/world/prior_map",out var mapFrame,out var mapBounds,out var mapSource),"focused map control unavailable");
                         Need(!p.WorkspacePanels.SourceVisible(mapSource),"normal Go2 load did not apply prior-map default off");
                         var mapRay=RayAt(mapFrame,mapBounds);p.WorkspacePanels.Pointer(mapRay,true,true);p.WorkspacePanels.Pointer(mapRay,false,false);
                         Need(p.WorkspacePanels.SourceVisible(mapSource),"focused map visibility handler did not enable the initially hidden map");

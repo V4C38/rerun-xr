@@ -2,6 +2,10 @@ using System.Globalization;
 using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 
+if(args.Length==1&&args[0]=="loading-integrity-only"){await PackageLoadingIntegrityChecks.Run();BundledArchiveChecks.Run();return;}
+if(args.Length==1&&args[0]=="resource-pipeline-only"){await LocalResourcePipelineChecks.Run();return;}
+if(args.Length==1&&args[0]=="content-id-only"){ResourceContentIdChecks.Run();return;}
+
 if(args.Length>0&&args[0]=="assistant-workspace"){await AssistantWorkspaceChecks.Run();return;}
 if(args.Length==2&&args[0]=="assistant-recording-guide"){await AssistantRecordingGuideChecks.Run(args[1]);return;}
 if(args.Length==1&&args[0]=="assistant-guide-contracts"){await AssistantRecordingGuideChecks.RunContracts();return;}
@@ -41,6 +45,10 @@ if(args.Length==1&&args[0]=="bundles-only")return;
 ReplayResponsivenessChecks.Run();
 if(args.Length==1&&args[0]=="responsiveness-only")return;
 await PackageChecks.Run();
+await PackageLoadingIntegrityChecks.Run();
+await LocalResourcePipelineChecks.Run();
+ResourceContentIdChecks.Run();
+RecordedEntityBrowserChecks.Run();
 await TensorVectorChecks.Run();
 await LocalTableChecks.Run();
 if (args.Length == 1 && args[0] == "package-only") return;

@@ -21,12 +21,12 @@ namespace RerunXR.Presentation
             {"mast3r-slam","70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52"},
         };
         static readonly Dictionary<string,string> ManifestPins=new Dictionary<string,string>{
-            {"go2-moving","2940d1f916d4137593c7ad0844c40c95ca3fad5067a93f01201ca8ffe2bb9a85"},
-            {"ur5-hanoi","2bff207210c35a978c04e75073de0bfbcf6c958aed5b1894662b3a9191ebc719"},
-            {"nuscenes","405dcc164291d586db5d61523e1878711551843b86b7283d5204651f9f2f8a9a"},
-            {"hocap","9b7568323c6616ab0bf7a0118dd7c208513d17f4054375c333aef2279ea77da8"},
+            {"go2-moving","debac1c8f7c21c319dcf7f158b56a04bd6b126fb57b75b19a14a05a8edc76247"},
+            {"ur5-hanoi","a03584a1f021770e507dcd0189d51f8d927b744aeadf63feb05fc4a590a19799"},
+            {"nuscenes","08ebdbe44493a25574a6cdcd0e19fd9af6ee1a16af7e008ea6c0c68b47ae7f83"},
+            {"hocap","8bca58fbd2544f22f888b1292d3cd4e4cefdd36b296f65d05d98007be13c7a92"},
             {"openneuro-mri","7d4c6b073f7e8d8a716ca0d7c656ddf8a1e0381ee6c65ea51e8b9f6c5196b7d5"},
-            {"mast3r-slam","a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09"},
+            {"mast3r-slam","9ad75c59d861a0810f1af56a40553343e773ade56a2699218926ff5c6a6eed2b"},
         };
         public static int CameraCount(string id)
         {
@@ -80,20 +80,22 @@ namespace RerunXR.Presentation
                     Need(paletteColors>16,"nuScenes GPU LiDAR has lost its source distance palette");
                     if(session.Timeline.Current.t>=session.ActiveTimeline.Bounds.AtFraction(.03))Need(staticHistoryPoints>35000,"nuScenes must present multiple causal static sweeps, not only one latest LiDAR frame");break;
                 case "hocap":
-                    Need(SourcePins[id]==HoCapDepthSourceProof.SourceSha256&&session.Scene.Timeline=="frame_index"&&session.Scene.Cursor.HasValue&&session.ActiveTimeline.name=="frame_index"&&session.ActiveTimeline.Bounds.Start==0&&session.ActiveTimeline.Bounds.End==790,"HO-Cap independent source-positive witness does not match source/timeline/cursor");
+                    Need(SourcePins[id]==HoCapDepthSourceProof.SourceSha256&&SourcePins[id]==HoCapDepthDeliveryProof.SourceSha256&&ManifestPins[id]==HoCapDepthDeliveryProof.ReplayManifestSha256&&session.Scene.Timeline=="frame_index"&&session.Scene.Cursor.HasValue&&session.ActiveTimeline.name=="frame_index"&&session.ActiveTimeline.Bounds.Start==0&&session.ActiveTimeline.Bounds.End==790,"HO-Cap independent source-positive witness does not match source/timeline/cursor");
                     foreach(string camera in HoCapDepthCameras)
                     {
                         string path="/world/cameras/"+camera+"/depth";
                         var clouds=readyDepths.Where(cloud=>(string)cloud.Source.Parameters["entity_path"]==path).ToArray();
-                        int expected=HoCapDepthSourceProof.ExpectedAt(camera,session.Scene.Cursor.Value);
+                        int expected=HoCapDepthDeliveryProof.ExpectedAt(camera,session.Scene.Cursor.Value);
+                        Need(expected<=HoCapDepthSourceProof.ExpectedAt(camera,session.Scene.Cursor.Value),"HO-Cap delivered subset exceeds independently witnessed original positive rays: "+camera);
                         Need(expected==0||clouds.Length>0,"HO-Cap source-positive registered depth GPU resource missing for "+camera);
                         bool primary=camera=="105322251564"||camera=="105322251225"||camera=="108222250342";
                         foreach(var cloud in clouds)
                         {
                             Need(cloud.Projection.source_resolution.SequenceEqual(primary?new[]{640,480}:new[]{320,240}),"HO-Cap depth camera source resolution changed: "+camera);
-                            // Only independently witnessed source-zero samples may be absent or
-                            // empty-ready. Match original native samples before testing real draws.
-                            Need(cloud.ValidatedResource.PositiveCount==expected,"HO-Cap ready positive rays differ from independent original source witness: "+camera+" cursor="+session.Scene.Cursor+" sample="+cloud.Source.Parameters["sample_time"]+" expected="+expected+" actual="+cloud.ValidatedResource.PositiveCount+" blob="+cloud.Blob);
+                            // Preserve original source-raster calibration, while checking the independently
+                            // witnessed delivered subset rather than the larger original grid.
+                            Need(cloud.ValidatedResource.Tile.Width==160&&cloud.ValidatedResource.Tile.Height==120,"HO-Cap delivered grid differs from qualified exact subset: "+camera);
+                            Need(cloud.ValidatedResource.PositiveCount==expected,"HO-Cap ready positive rays differ from independent delivered-subset witness: "+camera+" cursor="+session.Scene.Cursor+" sample="+cloud.Source.Parameters["sample_time"]+" expected="+expected+" actual="+cloud.ValidatedResource.PositiveCount+" blob="+cloud.Blob);
                             if(expected>0)Need(depths.Any(draw=>PathOf(draw)==path&&draw.BlobId==cloud.Blob&&Registered(draw)&&ValidDepthPixels(draw)>0),"HO-Cap positive camera perspective disappeared: "+camera);
                         }
                     }
@@ -113,7 +115,7 @@ namespace RerunXR.Presentation
                     var panels=p.TensorPanels.ToArray();Need(panels.Length==3&&panels.All(panel=>panel.Interactive&&panel.Resource?.Complete==true&&panel.Pixels.enabled),"MRI requires three actual original-value GPU slice panels");
                     Need(panels.Select(panel=>(int)panel.Parameters.Selection["sliders"][0]).OrderBy(axis=>axis).SequenceEqual(new[]{0,1,2}),"MRI slice views are not independent orthogonal axes");break;
             }
-            return new JObject{["id"]=id,["manifest_sha256"]=p.LocalPackageIdentity,["source_sha256"]=SourcePins[id],["rgb_planes"]=rgb,["camera_panels"]=p.RecordedCanvases.CanvasCount,["point_draws"]=points.Length,["point_draw_pairs"]=p.points.LastDrawPairs,["line_draws"]=lines.Length,["volume_draws"]=p.volumes?.DrawnVolumes??0,["tensor_panels"]=p.TensorPanels.Count(),["socket_free"]=true,["static_history_points"]=staticHistoryPoints,["source_depth_expected_positives"]=id=="hocap"?JObject.FromObject(HoCapDepthCameras.ToDictionary(camera=>camera,camera=>HoCapDepthSourceProof.ExpectedAt(camera,session.Scene.Cursor.Value))):null,["ready_registered_depth_paths"]=new JArray(readyDepths.Select(cloud=>(string)cloud.Source.Parameters["entity_path"]).Distinct().OrderBy(path=>path,StringComparer.Ordinal)),["registered_depth_paths"]=new JArray(depths.Where(Registered).Select(PathOf).Distinct().OrderBy(path=>path,StringComparer.Ordinal)),["depth_draws"]=depths.Length,["meaningful_registered_depth_draws"]=meaningfulDepth.Length,["depth_geometry_signature"]=DepthSignature(meaningfulDepth),["palette_distinct_colors"]=paletteColors,["stereo_verified"]=false,["presentation_scope"]="single-camera GPU presentation; two-eye MRI qualification is separate"};
+            return new JObject{["id"]=id,["manifest_sha256"]=p.LocalPackageIdentity,["source_sha256"]=SourcePins[id],["rgb_planes"]=rgb,["camera_panels"]=p.RecordedCanvases.CanvasCount,["point_draws"]=points.Length,["point_draw_pairs"]=p.points.LastDrawPairs,["line_draws"]=lines.Length,["volume_draws"]=p.volumes?.DrawnVolumes??0,["tensor_panels"]=p.TensorPanels.Count(),["socket_free"]=true,["static_history_points"]=staticHistoryPoints,["source_depth_expected_positives"]=id=="hocap"?JObject.FromObject(HoCapDepthCameras.ToDictionary(camera=>camera,camera=>HoCapDepthSourceProof.ExpectedAt(camera,session.Scene.Cursor.Value))):null,["delivered_depth_expected_positives"]=id=="hocap"?JObject.FromObject(HoCapDepthCameras.ToDictionary(camera=>camera,camera=>HoCapDepthDeliveryProof.ExpectedAt(camera,session.Scene.Cursor.Value))):null,["ready_registered_depth_paths"]=new JArray(readyDepths.Select(cloud=>(string)cloud.Source.Parameters["entity_path"]).Distinct().OrderBy(path=>path,StringComparer.Ordinal)),["registered_depth_paths"]=new JArray(depths.Where(Registered).Select(PathOf).Distinct().OrderBy(path=>path,StringComparer.Ordinal)),["depth_draws"]=depths.Length,["meaningful_registered_depth_draws"]=meaningfulDepth.Length,["depth_geometry_signature"]=DepthSignature(meaningfulDepth),["palette_distinct_colors"]=paletteColors,["stereo_verified"]=false,["presentation_scope"]="single-camera GPU presentation; two-eye MRI qualification is separate"};
         }
         static string PathOf(PickDraw draw)=>(string)draw.Entity.Parameters["entity_path"]??"";
         static int ValidDepthPixels(PickDraw draw)

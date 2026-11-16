@@ -627,5 +627,7 @@
   "Enter the six-digit PIN shown on the computer.": "请输入电脑上显示的六位 PIN。",
   "Enter the computer address. No PIN is needed.": "请输入电脑地址，无需 PIN。",
   "Finding the computer…": "正在查找电脑…",
-  "Connection timed out. Check the computer and Wi-Fi, then retry.": "连接超时。请检查电脑和 Wi-Fi，然后重试。"
+  "Connection timed out. Check the computer and Wi-Fi, then retry.": "连接超时。请检查电脑和 Wi-Fi，然后重试。",
+  "No current presentation": "当前无可显示内容",
+  "No recorded entities.": "没有录制实体。"
 }

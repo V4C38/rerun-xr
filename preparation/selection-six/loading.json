@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "input_index_sha256": "45efab5759bbe45f3cfb9ce548de91e00d463377f15609b6693d47c42a7079c4",
+  "input_packages": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/packages",
+  "recordings": [
+    {
+      "id": "go2-moving",
+      "profile": "go2-moving",
+      "input_manifest_sha256": "2940d1f916d4137593c7ad0844c40c95ca3fad5067a93f01201ca8ffe2bb9a85",
+      "input_archive_sha256": "6890053a7fef3cbdb2eff25e4fcec5e4f9799213be3085206251eac4857e73ca",
+      "portable_sha256": "74c7c352d0a930114ca70fb8acbd3e07a103a4c302bec23a5d862d4143978bfc",
+      "description": "Full existing source span and cadence; exact deterministic subset of the retained prior map capped at 200,000 points; original camera and live LiDAR retained.",
+      "maximum_unpacked_bytes": 223000000,
+      "maximum_required_framed_bytes": 3000000,
+      "maximum_archive_bytes": 80185793,
+      "output_manifest_sha256": "debac1c8f7c21c319dcf7f158b56a04bd6b126fb57b75b19a14a05a8edc76247",
+      "output_archive_sha256": "384e415ac4d2d5406df61a6974840fd14f3a806cd759c2c9a9a4d6554bb90315"
+    },
+    {
+      "id": "nuscenes",
+      "profile": "lossless",
+      "input_manifest_sha256": "405dcc164291d586db5d61523e1878711551843b86b7283d5204651f9f2f8a9a",
+      "input_archive_sha256": "92528925c81b05fec7f0d16cee8e39e963b975075eb76b87acadc5d98c5fef84",
+      "portable_sha256": "d1c7bda00894213c510e89c3072de198534cb69fafffecf058f5f9aeea8af17c",
+      "description": "Original source span, camera data and cadence unchanged; small independently authenticated state packs.",
+      "maximum_unpacked_bytes": 250000000,
+      "maximum_required_framed_bytes": 4500000,
+      "maximum_archive_bytes": 98754858,
+      "output_manifest_sha256": "08ebdbe44493a25574a6cdcd0e19fd9af6ee1a16af7e008ea6c0c68b47ae7f83",
+      "output_archive_sha256": "c13e01bf0a0c4e8e0946041de90fd7cd33ac67ce99744e488aeccc72165863e1"
+    },
+    {
+      "id": "hocap",
+      "profile": "hocap",
+      "input_manifest_sha256": "9b7568323c6616ab0bf7a0118dd7c208513d17f4054375c333aef2279ea77da8",
+      "input_archive_sha256": "668485c31c0cade1aca01feb85af7ba8408ab92e8bc6a559c4137685c9281c1a",
+      "portable_sha256": "ec2ad54c5d9a3fdebc1369734fde08ada72aa49d07801589a080e6c3602876ae",
+      "description": "All eight depth cameras and full original frame span/cadence retained; exact subset of retained depth grids at160x120, preserving source-pixel indices where present; original RGB and hand/object annotations retained.",
+      "maximum_unpacked_bytes": 210000000,
+      "maximum_required_framed_bytes": 800000,
+      "maximum_archive_bytes": 88017049,
+      "output_manifest_sha256": "8bca58fbd2544f22f888b1292d3cd4e4cefdd36b296f65d05d98007be13c7a92",
+      "output_archive_sha256": "156e45246e4ca7e99a9befe6b1851f5619d4c77fe1ee98ae21e2cc7134de9cd5"
+    },
+    {
+      "id": "ur5-hanoi",
+      "profile": "ur5-hanoi",
+      "input_manifest_sha256": "2bff207210c35a978c04e75073de0bfbcf6c958aed5b1894662b3a9191ebc719",
+      "input_archive_sha256": "17bafdcda5bb33c9541e3e3e53876da32f190e7b6760abee1e81a456c7857a48",
+      "portable_sha256": "daa68922433ab33dadf1a5323c133be96d11ccf7e7308c4bd736f3c268455b55",
+      "description": "Full original source-clock episode and cadence retained; exact subset of retained side depth at320x180 with corresponding calibration; original side/wrist RGB and thirteen robot channels retained.",
+      "maximum_unpacked_bytes": 200000000,
+      "maximum_required_framed_bytes": 200000,
+      "maximum_archive_bytes": 90576254,
+      "output_manifest_sha256": "a03584a1f021770e507dcd0189d51f8d927b744aeadf63feb05fc4a590a19799",
+      "output_archive_sha256": "b25f77be7393a75516b28be0ee73c12f0ec1466b565d684217a40e7457e52522"
+    },
+    {
+      "id": "openneuro-mri",
+      "profile": "unchanged",
+      "input_manifest_sha256": "7d4c6b073f7e8d8a716ca0d7c656ddf8a1e0381ee6c65ea51e8b9f6c5196b7d5",
+      "input_archive_sha256": "8fd6d1860329ca69f20384eea61e32c03c3829dd62a2be0c9f64e2c9aa6aefdb",
+      "portable_sha256": "de30c838acc34c7e8a3f72dba4f633d103f725c2f13fc2c70c4c5d1d0e9e35d6",
+      "description": "Original f16 volume, affine and presentation unchanged.",
+      "maximum_unpacked_bytes": 20463280,
+      "maximum_required_framed_bytes": 20447292,
+      "maximum_archive_bytes": 6587437,
+      "output_manifest_sha256": "7d4c6b073f7e8d8a716ca0d7c656ddf8a1e0381ee6c65ea51e8b9f6c5196b7d5",
+      "output_archive_sha256": "8fd6d1860329ca69f20384eea61e32c03c3829dd62a2be0c9f64e2c9aa6aefdb"
+    },
+    {
+      "id": "mast3r-slam",
+      "profile": "lossless",
+      "input_manifest_sha256": "a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09",
+      "input_archive_sha256": "8bde83ee379fce93f078055ec2b8872bb03999d235ea3394aa92da0b544fa6e3",
+      "portable_sha256": "c56a6c73f13b663cdd4695e26c0d107209545611bf57c55c9f69f6457fc89e60",
+      "description": "Original source frame span, imagery and geometry unchanged; small independently authenticated state packs.",
+      "maximum_unpacked_bytes": 36000000,
+      "maximum_required_framed_bytes": 5800000,
+      "maximum_archive_bytes": 15454051,
+      "output_manifest_sha256": "9ad75c59d861a0810f1af56a40553343e773ade56a2699218926ff5c6a6eed2b",
+      "output_archive_sha256": "71697ddb0edbb0d5b49df3f7b3e60c3351cc3a795bcca26a8c7419d1568d833e"
+    }
+  ]
+}

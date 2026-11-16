@@ -102,7 +102,6 @@ namespace RerunXR.Presentation
             if(next==TutorialStep.RobotPlayback){ShowSubjectAnnotation(true);BeginRobotPlaybackNarration();}
             if(next==TutorialStep.Move){owner.NavigationMenu.gameObject.SetActive(true);restoreWorkspace=false;recording=owner.LocalPackageIdentity;tutorialOwnsSource=true;silhouette.SourceEntity=owner.Session.Scene.Representations.FirstOrDefault(e=>(string)e.Parameters["entity_path"]=="/world/instantaneous_lidar")?.entity_idx;}
             if(next==TutorialStep.Scale){scaleOrigin=owner.Manipulator.ContentScale;}
-            if(next==TutorialStep.AccumulatedMap)owner.WorkspacePanels.SetFilter("3D");
             if(next==TutorialStep.Welcome)owner.NavigationMenu.gameObject.SetActive(true);
             if(next==TutorialStep.Welcome)ShowTourInvitation();
             if(next==TutorialStep.Library)owner.ConnectionWizard.ShowNormalHome();

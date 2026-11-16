@@ -103,14 +103,20 @@ namespace RerunXR.Client.Packages
         {
             if(target.Length>PackageManifest.MaximumFrameBytes&&!store.Manifest.AllowLargeF16Volumes)throw new InvalidDataException("Large F16 volume requires explicit package feature");
             ulong id = target.Id;
-            var bytes = await store.ReadAsync(target.FileId, target.Offset, target.Length, cancellation).ConfigureAwait(false);
+            var bytes = await (store is IPackageBlobRangeStore ranges
+                ? ranges.ReadBlobRangeAsync(target.FileId, target.Offset, target.Length, cancellation)
+                : store.ReadAsync(target.FileId, target.Offset, target.Length, cancellation)).ConfigureAwait(false);
             await PackageWork.Run(() =>
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (PackageManifest.ComputeHash(bytes) != PackageManifest.Hex(target.Sha256)) throw new InvalidDataException("Blob SHA256 mismatch");
+                var metrics = (store as LocalPackageStore)?.LoadMetrics;
+                using (metrics?.Measure("resource_sha256"))
+                    if (PackageManifest.ComputeHash(bytes) != PackageManifest.Hex(target.Sha256)) throw new InvalidDataException("Blob SHA256 mismatch");
                 var header = BinaryHeader.Read(bytes);
-                if (header.EntityIndex != 0 || header.BlobId != id || header.FourCC != target.FourCC || header.Minor != target.Minor || ResourceContentId.Compute(bytes, cancellation) != id)
+                if (header.EntityIndex != 0 || header.BlobId != id || header.FourCC != target.FourCC || header.Minor != target.Minor)
                     throw new InvalidDataException("Blob identity/header differs from index");
+                using (metrics?.Measure("resource_identity"))
+                    if (ResourceContentId.Compute(bytes, cancellation) != id) throw new InvalidDataException("Blob identity/header differs from index");
             }, cancellation).ConfigureAwait(false);
             return bytes;
         }

@@ -114,7 +114,7 @@ def source_identity():
     for name in ('rerunxr-sherpa.aar', 'rerunxr-onnxruntime.aar'):
         speech_runtime = Path('clients/unity/Assets/Plugins/Android') / name
         if speech_runtime.is_file(): paths.append(speech_runtime)
-    paths += [Path(__file__),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('tests/test_ui_localization.py'),Path('tests/test_data_credits.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py'),Path('scripts/verify-private-review-key.py'),Path('scripts/verify-private-voice-device.py'),Path('tests/test_private_voice_build.py'),Path('tests/test_ui_unity_log_failures.py'),Path('tests/test_ui_candidate_run.py'),Path('scripts/prepare-authored-narration.py'),Path('scripts/prepare-assistant-knowledge.py'),Path('scripts/verify-local-assistant-knowledge.py'),Path('scripts/python-unit-receipt.py'),Path('assistant/semantic/mobile.py'),Path('assistant/semantic/bundled-local-inputs.json')]
+    paths += [Path(__file__),Path('scripts/verify-example-loading.py'),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('tests/test_ui_localization.py'),Path('tests/test_data_credits.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py'),Path('scripts/verify-private-review-key.py'),Path('scripts/verify-private-voice-device.py'),Path('tests/test_private_voice_build.py'),Path('tests/test_ui_unity_log_failures.py'),Path('tests/test_ui_candidate_run.py'),Path('scripts/prepare-authored-narration.py'),Path('scripts/prepare-assistant-knowledge.py'),Path('scripts/verify-local-assistant-knowledge.py'),Path('scripts/python-unit-receipt.py'),Path('assistant/semantic/mobile.py'),Path('assistant/semantic/bundled-local-inputs.json')]
     return {str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(paths))}
 
 
@@ -129,6 +129,7 @@ def main():
     parser.add_argument('--defer-package',action='store_true',help='Build a fresh Android APK only after every software gate passes; default remains APK first')
     parser.add_argument('--private-voice',action='store_true',help='Require the authorized private OpenAI configuration in the Android APK')
     parser.add_argument('--selection-root',type=Path,help='Materialized selection output containing packages, archives and their receipts (or RERUN_XR_SELECTION_ROOT)')
+    parser.add_argument('--python-repair-coverage',type=Path,help='Consume retained completed Python-suite evidence plus explicit exact-input targeted repairs')
     parser.add_argument('--locales',default='en',help='Comma-separated UI locales to verify (English required by default; Chinese is opt-in)')
     parser.add_argument('--checks',default='localization,renders,windows,menu-depth,usability,onboarding,review-encoder',help='Comma-separated check groups')
     args=parser.parse_args()
@@ -235,7 +236,9 @@ def main():
         else:gates.check('android-package',qualify_android,phase='apk',log=output/'android.log')
     if not args.package_only:
         unit_environment=dict(os.environ,RERUN_XR_PACKAGE_TEST_ROOT=str(output/'package-tests'),RERUN_XR_AUDIO_WORKER_SOURCE=str(Path('server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs').resolve()))
-        gates.run('python-unit-tests',[sys.executable,'scripts/python-unit-receipt.py','--receipt',str(output.parent/'python-unit-tests.json')],env=unit_environment,check=True)
+        python_check=[sys.executable,'scripts/python-unit-receipt.py','--receipt',str(output.parent/'python-unit-tests.json')]
+        if args.python_repair_coverage:python_check+=['--repair-coverage',str(args.python_repair_coverage)]
+        gates.run('python-unit-tests',python_check,env=unit_environment,check=True)
         gates.run('managed-loop-policy',['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','loop-only'],check=True)
         if 'review-encoder' in args.checks.split(','):
             log=output/'review-encoder.log'
@@ -267,6 +270,7 @@ def main():
             examples=selection_root/'packages'
             environment=dict(os.environ,RERUN_XR_UI_EXAMPLE_ROOT=str(examples),RERUN_XR_TEST_PACKAGE=str(examples/'openneuro-mri'),RERUN_XR_MRI_RETURN_PACKAGE=str(examples/'go2-moving'),RERUN_XR_MRI_VERIFY_OUTPUT=str(output/'mri-drag'),RERUN_XR_VOLUME_VERIFY_OUTPUT=str(output/'volume-rendering'))
             gates.run('prepared-package',['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','package-prepared',str(examples/'go2-moving')],check=True)
+            gates.run('example-loading',[sys.executable,'scripts/verify-example-loading.py','--selection-root',str(selection_root)],check=True)
             for name,method in [
                 ('hmd-layout','RerunXR.Spikes.Editor.HmdLayoutVerification.Run'),
                 ('panel-grab','RerunXR.Spikes.Editor.PanelGrabVerification.Run'),

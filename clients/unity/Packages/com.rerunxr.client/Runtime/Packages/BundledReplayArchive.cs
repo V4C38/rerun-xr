@@ -17,12 +17,12 @@ namespace RerunXR.Client.Packages
     {
         public const long MaximumUnpackedBytes = 1024L * 1024 * 1024;
         public static void Extract(string archive, string destination, long archiveBytes, string archiveHash,
-            long unpackedBytes, string manifestHash, CancellationToken cancellation, Action<double>? progress = null)
+            long unpackedBytes, string manifestHash, CancellationToken cancellation, Action<double>? progress = null, ExampleLoadMetrics? metrics = null)
         {
             if (unpackedBytes <= 0 || unpackedBytes > MaximumUnpackedBytes || archiveBytes <= 0 ||
                 !HashText(archiveHash) || !HashText(manifestHash) || Directory.Exists(destination))
                 throw new InvalidDataException("Invalid bundled archive admission");
-            if (new FileInfo(archive).Length != archiveBytes || FileHash(archive, cancellation) != archiveHash)
+            if (new FileInfo(archive).Length != archiveBytes)
                 throw new InvalidDataException("Bundled archive identity differs from index");
             try
             {
@@ -36,7 +36,8 @@ namespace RerunXR.Client.Packages
                         (prefix[4] & 4) == 0 || (prefix[4] & 3) != 0)
                         throw new InvalidDataException("Bundle requires checksummed dictionary-free zstd");
                     input.Position = 0;
-                    using (var decoded = new DecompressionStream(input, 65536, true, true))
+                    using var hashed = new HashingInput(input, archiveBytes, cancellation, metrics);
+                    using (var decoded = new DecompressionStream(hashed, 65536, true, true))
                     {
                         decoded.SetParameter(ZSTD_dParameter.ZSTD_d_windowLogMax, 23);
                         using (var reader = new BinaryReader(decoded, new UTF8Encoding(false, true), true))
@@ -64,7 +65,7 @@ namespace RerunXR.Client.Packages
                                     while (remaining > 0)
                                     {
                                         int take = (int)Math.Min(remaining, buffer.Length); ReadExact(decoded, buffer, take, cancellation);
-                                        output.Write(buffer, 0, take); hash.TransformBlock(buffer, 0, take, buffer, 0); remaining -= take;progress?.Invoke((total+(long)size-remaining)/(double)unpackedBytes);
+                                        output.Write(buffer, 0, take); hash.TransformBlock(buffer, 0, take, buffer, 0);metrics?.AddBytes("extracted",take); remaining -= take;progress?.Invoke((total+(long)size-remaining)/(double)unpackedBytes);
                                     }
                                     hash.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
                                     string actual = Hex(hash.Hash!);
@@ -76,6 +77,11 @@ namespace RerunXR.Client.Packages
                             if (total != unpackedBytes || decoded.ReadByte() != -1) throw new InvalidDataException("Bundle size or trailer differs from index");
                         }
                     }
+                    // Decoder read-ahead is charged when it reaches the hashing stream.
+                    // Drain any physical bytes it did not consume before accepting identity.
+                    var remainder = new byte[65536];
+                    while (hashed.Read(remainder, 0, remainder.Length) != 0) { }
+                    if (hashed.Finish() != archiveHash) throw new InvalidDataException("Bundled archive identity differs from index");
                 }
                 if (!files.TryGetValue("manifest.json", out var manifest) || manifest.Hash != manifestHash || manifest.Length > 1024 * 1024)
                     throw new InvalidDataException("Bundle manifest differs from index");
@@ -98,14 +104,36 @@ namespace RerunXR.Client.Packages
             name.Split('/').All(part => part.Length > 0 && part != "." && part != ".." && !part.Any(char.IsControl));
         static bool HashText(string value) => value != null && value.Length == 64 && value.All(c => c >= '0' && c <= '9' || c >= 'a' && c <= 'f');
         static string Hex(byte[] value) => BitConverter.ToString(value).Replace("-", "").ToLowerInvariant();
-        static string FileHash(string path, CancellationToken cancellation)
+        sealed class HashingInput : Stream
         {
-            using (var input = File.OpenRead(path)) using (var hash = SHA256.Create())
+            readonly Stream input;
+            readonly long expected;
+            readonly CancellationToken cancellation;
+            readonly ExampleLoadMetrics? metrics;
+            readonly SHA256 hash = SHA256.Create();
+            long count;
+            public HashingInput(Stream input, long expected, CancellationToken cancellation, ExampleLoadMetrics? metrics)
+            { this.input=input;this.expected=expected;this.cancellation=cancellation;this.metrics=metrics; }
+            public override int Read(byte[] buffer, int offset, int length)
             {
-                var buffer = new byte[65536]; int count;
-                while ((count = input.Read(buffer, 0, buffer.Length)) > 0) { cancellation.ThrowIfCancellationRequested(); hash.TransformBlock(buffer, 0, count, buffer, 0); }
-                hash.TransformFinalBlock(Array.Empty<byte>(), 0, 0); return Hex(hash.Hash!);
+                cancellation.ThrowIfCancellationRequested();
+                int read=input.Read(buffer,offset,length);
+                count=checked(count+read);
+                if(count>expected)throw new InvalidDataException("Bundled archive grew during extraction");
+                if(read!=0){using(metrics?.Measure("archive_sha256"))hash.TransformBlock(buffer,offset,read,buffer,offset);metrics?.AddBytes("archive_read",read);}
+                return read;
             }
+            public string Finish(){cancellation.ThrowIfCancellationRequested();if(count!=expected)throw new InvalidDataException("Bundled archive length differs from index");hash.TransformFinalBlock(Array.Empty<byte>(),0,0);return Hex(hash.Hash!);}
+            protected override void Dispose(bool disposing){if(disposing)hash.Dispose();base.Dispose(disposing);}
+            public override bool CanRead=>true;
+            public override bool CanSeek=>false;
+            public override bool CanWrite=>false;
+            public override long Length=>expected;
+            public override long Position{get=>count;set=>throw new NotSupportedException();}
+            public override void Flush()=>throw new NotSupportedException();
+            public override long Seek(long offset,SeekOrigin origin)=>throw new NotSupportedException();
+            public override void SetLength(long value)=>throw new NotSupportedException();
+            public override void Write(byte[] buffer,int offset,int count)=>throw new NotSupportedException();
         }
         static void ReadExact(Stream input, byte[] bytes, int count, CancellationToken cancellation)
         {

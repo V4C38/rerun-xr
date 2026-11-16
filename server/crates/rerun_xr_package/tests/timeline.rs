@@ -309,3 +309,111 @@ fn incremental_cursor_rejects_malformed_indexes_payloads_and_chain_limits() -> R
     }
     Ok(())
 }
+
+#[test]
+fn deltas_omit_unchanged_optional_metadata_but_keep_clears() -> Result<()> {
+    let temporary = tempfile::tempdir()?;
+    let root = temporary.path().join("optional");
+    let mut writer = PackageWriter::create(&root)?;
+    let mut timeline = TimelineWriter::new(&mut writer, 0, "log_time".into(), [0, 3])?;
+    for time in 0..4 {
+        let clearing = time == 3;
+        timeline.append(
+            json!({"timeline":"log_time","t":time,"entities":[{"view_id":1,"entity_idx":2,"kind":"points","params":{"value":time}}],"pinholes":if clearing {json!([])} else {json!([{"source":1}])},"decimated":if clearing {json!([])} else {json!([2])}}),
+            if clearing { json!({"views":[{"view_id":1}]}) } else {json!({"views":[]})},
+            json!({"original":true}),
+        )?;
+        timeline.source_step(time)?;
+    }
+    let directory_id = timeline.finish()?;
+    let report_id = writer.write("metadata/report.json", b"{}")?;
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../../../tests/fixtures/package-v1.json"))?;
+    let mut manifest: Manifest = serde_json::from_str(fixture["manifest_json"].as_str().unwrap())?;
+    manifest.report_file = report_id;
+    let identity = writer.finish(manifest)?;
+    let reader = PackageReader::open(&root, Some(&identity), &BTreeSet::from(["scene_v1".into()]))?;
+    let directory = read_directory(&reader, directory_id)?;
+    let page = &directory.transitions[0];
+    let index = reader.read(
+        page.file_id,
+        0,
+        reader.file(page.file_id)?.length.try_into()?,
+    )?;
+    let records =
+        rerun_xr_package::index::decode(&index, rerun_xr_package::index::Kind::Transitions)?;
+    for (ordinal, raw) in records.chunks_exact(32).enumerate() {
+        let record = rerun_xr_package::index::StateRecord::read(raw)?;
+        let delta: Value = serde_json::from_slice(&reader.read(
+            record.file_id,
+            record.offset,
+            record.length as usize,
+        )?)?;
+        if ordinal == 0 {
+            for field in ["pinholes", "blueprint", "decimated"] {
+                assert!(delta.get(field).is_none(), "unchanged {field} was repeated");
+            }
+        } else {
+            assert_eq!(delta["pinholes"], json!([]));
+            assert_eq!(delta["decimated"], json!([]));
+            assert_eq!(delta["blueprint"], json!({"views":[{"view_id":1}]}));
+        }
+        assert_eq!(delta["provenance_updates"], json!({"original":true}));
+    }
+    let state = reconstruct(&reader, &directory, 3)?;
+    assert_eq!(state.scene["pinholes"], json!([]));
+    assert_eq!(state.scene["decimated"], json!([]));
+    assert_eq!(state.blueprint, json!({"views":[{"view_id":1}]}));
+    assert_eq!(
+        reconstruct(&reader, &directory, 0)?.scene["pinholes"],
+        json!([{"source":1}])
+    );
+    Ok(())
+}
+
+#[test]
+fn state_pack_authentication_is_bounded_without_splitting_records() -> Result<()> {
+    let temporary = tempfile::tempdir()?;
+    let root = temporary.path().join("small-state-packs");
+    let mut writer = PackageWriter::create(&root)?;
+    let mut timeline = TimelineWriter::new(&mut writer, 0, "log_time".into(), [0, 7])?;
+    for time in 0..8 {
+        let size = if time == 7 { 700_000 } else { 180_000 };
+        timeline.append(json!({"timeline":"log_time","t":time,"entities":[{"view_id":1,"entity_idx":2,"kind":"points","params":{"value":time,"padding":"x".repeat(size)}}]}), json!({"views":[]}), json!({}))?;
+        timeline.source_step(time)?;
+    }
+    let directory_id = timeline.finish()?;
+    let report_id = writer.write("metadata/report.json", b"{}")?;
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../../../tests/fixtures/package-v1.json"))?;
+    let mut manifest: Manifest = serde_json::from_str(fixture["manifest_json"].as_str().unwrap())?;
+    manifest.report_file = report_id;
+    let identity = writer.finish(manifest)?;
+    let reader = PackageReader::open(&root, Some(&identity), &BTreeSet::from(["scene_v1".into()]))?;
+    reader.verify_files()?;
+    let packs = reader
+        .manifest
+        .files
+        .iter()
+        .filter(|file| file.path.starts_with("timelines/") && file.path.ends_with(".pack"))
+        .collect::<Vec<_>>();
+    assert!(packs.len() >= 4);
+    assert_eq!(
+        packs.iter().filter(|file| file.length > 512 * 1024).count(),
+        1,
+        "only the oversized single record may exceed the state target"
+    );
+    let directory = read_directory(&reader, directory_id)?;
+    for time in [7, 0, 3, 6, 1, 7] {
+        let state = reconstruct(&reader, &directory, time)?;
+        assert_eq!(state.scene["entities"][0]["params"]["value"], json!(time));
+        assert_eq!(
+            state.scene["entities"][0]["params"]["padding"]
+                .as_str()
+                .unwrap()
+                .len(),
+            if time == 7 { 700_000 } else { 180_000 }
+        );
+    }
+    Ok(())
+}

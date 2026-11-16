@@ -3,6 +3,7 @@ pub mod blobs;
 pub mod components;
 pub mod index;
 pub mod json;
+pub mod loading_derivative;
 pub mod recheckpoint;
 pub mod spool;
 pub mod state;

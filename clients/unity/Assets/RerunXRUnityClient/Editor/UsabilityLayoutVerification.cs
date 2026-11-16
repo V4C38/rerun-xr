@@ -84,6 +84,14 @@ namespace RerunXR.Spikes.Editor
                 browser.SetViewPage(4);
                 Need(browser.ViewPageOffset==4&&!At(101)&&!At(101.499)&&At(101.5),"recycled window identity reused previous button admission");
                 browser.SetViewPage(0);Need(!At(102)&&At(102.5),"returning window page did not restart admission");
+                var catalogue=new JObject{["store_id"]="window-page-admission",["entities"]=new JArray(new JObject{["entity_idx"]=7,["path"]="/recorded"})};
+                browser.Apply(layout,catalogue,new[]{new SceneEntity{entity_idx=7,view_id=0,kind="points"}});
+                var row=browser.Chrome.GetComponentsInChildren<RoundedPanelGraphic>().First(graphic=>graphic.name=="Source row");
+                ButtonActivationGuard.Bind(row);var rowGuard=row.GetComponent<ButtonActivationGuard>();EditModeLifecycle.Invoke(rowGuard,"OnEnable");
+                bool RowAt(double now){Canvas.ForceUpdateCanvases();return (bool)ready.Invoke(rowGuard,new object[]{now})!;}
+                Need(!RowAt(103)&&RowAt(103.5),"entity row initial admission failed");
+                browser.Apply(layout,catalogue,Array.Empty<SceneEntity>());Need(!RowAt(104)&&RowAt(104.5),"row availability change retained previous button admission");
+                browser.Apply(layout,catalogue,new[]{new SceneEntity{entity_idx=7,view_id=0,kind="points"}});Need(!RowAt(105)&&RowAt(105.5),"newly actionable row bypassed visibility admission");
             }finally{UnityEngine.Object.DestroyImmediate(root);}
         }
         public static void Run()
@@ -138,7 +146,7 @@ namespace RerunXR.Spikes.Editor
                 var browser=root.AddComponent<ReplayWorkspacePanels>();browser.enabled=false;browser.Initialize(theme);browser.SetAnchor(motion.transform);
                 var catalogue=new JObject{["store_id"]="ui-usability",["entities"]=new JArray(Enumerable.Range(1,20).Select(i=>new JObject{["entity_idx"]=i,["path"]="/world/"+i.ToString("D2"),["source"]="source"}))};
                 var blueprint=JObject.Parse("{\"source\":\"recording\",\"root_container\":99,\"views\":[{\"view_id\":0,\"class\":\"Spatial3D\",\"name\":\"Scene\"},{\"view_id\":1,\"class\":\"EntityTree\",\"name\":\"Entities\"}],\"containers\":[{\"container_id\":99,\"kind\":\"Horizontal\",\"children\":[{\"view_id\":0,\"share\":9},{\"view_id\":1,\"share\":1}]}]}");
-                browser.Apply(blueprint,catalogue,Enumerable.Range(1,20).Select(i=>new SceneEntity{entity_idx=(uint)i,view_id=0,kind="points"}));browser.SetFilter("");
+                browser.Apply(blueprint,catalogue,Enumerable.Range(1,20).Select(i=>new SceneEntity{entity_idx=(uint)i,view_id=0,kind="points"}));
                 var update=typeof(ReplayWorkspacePanels).GetMethod("LateUpdate",BindingFlags.Instance|BindingFlags.NonPublic)!;update.Invoke(browser,null);
                 var panel=browser.Chrome.transform;var driver=panel.GetComponent<MotionSystem>();driver.enabled=false;driver.SetReducedMotion(true);
                 for(int i=1;i<=80;i++)driver.EvaluateAt(i*.05);update.Invoke(browser,null);
@@ -150,12 +158,27 @@ namespace RerunXR.Spikes.Editor
                 float browserWorldWidth=ReplayWorkspacePanels.BrowserSize.x*driver.targetScale;
                 Need(panel.GetComponent<RectTransform>().sizeDelta==ReplayWorkspacePanels.BrowserSize&&browserWorldWidth>=.72f*.9f,"entity browser fell below the reduced readable width: "+browserWorldWidth);
                 controls+=CheckLayout("browser controls",ReplayWorkspacePanels.BrowserRect,browser.BrowserControlBounds);
-                Need(!panel.GetComponent<PanelWindowController>().CanClose,"browser close action must be disabled");int defaultRows=browser.RowCapacity;
-                foreach(var dimensions in new[]{new Vector2(800,800),new Vector2(800,1040),new Vector2(1000,1440)}){browser.ResizeBrowser(dimensions);var hiddenPage=panel.Find("Previous entity page").GetComponent<RectTransform>();Need(!hiddenPage.gameObject.activeSelf&&!browser.BrowserControlBounds.Contains(new Rect(hiddenPage.anchoredPosition-hiddenPage.sizeDelta/2,hiddenPage.sizeDelta)),"hidden pagination remains an interactive layout target");controls+=CheckLayout("resized browser",RerunPanelChrome.Bounds(dimensions),browser.BrowserControlBounds);Need(browser.VisibleRowCount==Math.Min(browser.RowCapacity,20),"row pool does not fill available height");}
+                Need(!panel.GetComponent<PanelWindowController>().CanClose,"browser close action must be disabled");int defaultRows=browser.RowCapacity;Need(defaultRows>=8&&browser.RecycledRowCount<=32,"default entity list wastes its available vertical space");
+                foreach(var dimensions in new[]{new Vector2(800,800),new Vector2(800,1040),new Vector2(1000,1440),new Vector2(1600,2400)}){browser.ResizeBrowser(dimensions);var hiddenPage=panel.Find("Previous entity page").GetComponent<RectTransform>();Need(!hiddenPage.gameObject.activeSelf&&!browser.BrowserControlBounds.Contains(new Rect(hiddenPage.anchoredPosition-hiddenPage.sizeDelta/2,hiddenPage.sizeDelta)),"hidden pagination remains an interactive layout target");controls+=CheckLayout("resized browser",RerunPanelChrome.Bounds(dimensions),browser.BrowserControlBounds);Need(browser.VisibleRowCount==Math.Min(browser.RowCapacity,20)&&browser.RecycledRowCount<=32,"row pool does not fill available height within its bound");}
                 Need(browser.RowCapacity>defaultRows,"taller browser did not admit additional source rows");browser.ResizeBrowser(ReplayWorkspacePanels.BrowserSize);
                 for(int row=0;row<5;row++)Need(browser.SourceVisibilityRect(row).width>=60&&browser.SourceVisibilityRect(row).height>=60,"entity visibility target is undersized");
                 Need(browser.SourceRowRect(browser.RowCapacity-1).yMin> -browser.ContentSize.y/2+84,"entity rows overlap reserved paging footer");
                 Need(panel.Find("Next entity page").gameObject.activeSelf,"bottom page-down control missing");
+                var completeCatalog=new JObject{["store_id"]="complete-browser",["entities"]=new JArray(Enumerable.Range(1,55).Select(i=>new JObject{["entity_idx"]=i,["path"]="/world/"+i.ToString("D2")}))};
+                browser.Apply(blueprint,completeCatalog,new[]{new SceneEntity{entity_idx=1,view_id=0,kind="points"}});
+                Need(browser.CatalogEntryCount==55&&browser.CanToggleSource(1)&&!browser.CanToggleSource(2),"whole catalogue did not distinguish current presentation from inactive recorded entries");
+                var visited=new System.Collections.Generic.HashSet<uint>();int attempts=0;
+                do {foreach(var id in browser.VisibleSourceIds)visited.Add(id);if(browser.FirstVisibleEntry+browser.RowCapacity>=browser.CatalogEntryCount)break;browser.ScrollSources(browser.RowCapacity);Need(++attempts<55,"catalogue paging did not advance");}while(true);
+                Need(visited.Count==55&&!panel.Find("Next entity page").gameObject.activeSelf&&panel.Find("Previous entity page").gameObject.activeSelf,"contextual paging cannot reach the entire recording catalogue");
+                uint topId=browser.VisibleSourceIds[0];browser.Apply(blueprint,completeCatalog,Array.Empty<SceneEntity>());
+                Need(browser.VisibleSourceIds[0]==topId&&browser.CatalogEntryCount==55&&!browser.CanToggleSource(1),"cursor availability update moved the whole-recording catalogue");
+                browser.ScrollSources(-10000);Need(!panel.Find("Previous entity page").gameObject.activeSelf,"first catalogue page still shows scroll up");
+                bool inactiveVisible=browser.SourceVisible(1);Click(browser,panel,browser.SourceRowRect(0));Need(browser.SourceVisible(1)==inactiveVisible,"inactive catalogue row toggled nonexistent presentation");
+                browser.Apply(blueprint,catalogue,Enumerable.Range(1,20).Select(i=>new SceneEntity{entity_idx=(uint)i,view_id=0,kind="points"}));
+                var threeWindows=(JObject)blueprint.DeepClone();((JArray)threeWindows["views"]!).Add(new JObject{["view_id"]=2,["class"]="Spatial2D",["name"]="Camera"});((JArray)threeWindows["views"]!).Add(new JObject{["view_id"]=3,["class"]="TimeSeries",["name"]="Signals"});
+                browser.Apply(threeWindows,catalogue,Enumerable.Range(1,20).Select(i=>new SceneEntity{entity_idx=(uint)i,view_id=0,kind="points"}));
+                Need(browser.RowCapacity==8,"default 920-unit browser must fit eight rows with three window controls");
+                browser.Apply(blueprint,catalogue,Enumerable.Range(1,20).Select(i=>new SceneEntity{entity_idx=(uint)i,view_id=0,kind="points"}));
                 var actionables=ActionableEntityDescriptor.Build(new[]{new SceneEntity{entity_idx=999,view_id=3,kind="graph",Parameters=JObject.Parse("{\"graph\":{\"nodes\":[{\"entity_idx\":1},{\"entity_idx\":2}]}}")},new SceneEntity{entity_idx=3,kind="transform"}},catalogue);
                 Need(actionables.Length==2&&actionables.All(item=>item.Chart)&&!actionables.Any(item=>item.Key.EntityIndex==999),"grouped contributors or nonvisual entity filtering failed");
                 Need(ActionableEntityDescriptor.FriendlyName("/world/prior_map")=="Prior map","canonical source path leaked into fallback display name");

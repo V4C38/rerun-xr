@@ -277,27 +277,27 @@
       "recording_ids": [
         "nuscenes"
       ],
-      "source_sha256": "0c4970bf8673e60bcc7b2db007f1fdd78f4dd393e8f24ff1d05b393ac52a4067",
-      "output_sha256": "65b36f542e9fe407061eed80760721ace2fef1d7e7a7e5e38f73ab03b62a6409",
+      "source_sha256": "78d13400b134a085b3a295935ca08d0eeec2a900e2b42060a4f188ac9e49f70f",
+      "output_sha256": "a6939c5286d00cf9d91fcba309108f0c46978c608c67866b63dd540be0323fc3",
       "source_archive_sha256": null,
       "source_files_sha256": null,
       "copyright_license_identified": true,
       "distribution_cleared": true,
-      "source_license": "CC0-1.0",
-      "notice_file": "assets/hero-car/data-notice.json",
-      "evidence_sha256": "a0b304af124ba26248e3dd8e97bbf9f6d52716cef09b168def81005a833d35bd",
+      "source_license": "CC-BY-4.0",
+      "notice_file": "assets/hero-car-research-vehicle-v1/data-notice.json",
+      "evidence_sha256": "fb7e4c02b4f765ed20761a5484934376aea717c3591f553e060deb35b584619d",
       "publisher_evidence": [
         {
-          "file": "assets/hero-car/source-provenance.json",
-          "sha256": "ffc500d4abd24bed928f03907ef0700aa25d170647a7c9ca22d44310a976378b"
+          "file": "assets/hero-car-research-vehicle-v1/source-provenance.json",
+          "sha256": "b53491b8f7d808c822fd7c90c77cdafe8127d76b9229d178cfeaa864537d5325"
         },
         {
-          "file": "assets/hero-car/source-license.txt",
-          "sha256": "7e6f9b8e2667f27a89196bbdd459730da2ee38d15b2f4c3c9af2c0b3d129f145"
+          "file": "assets/hero-car-research-vehicle-v1/source-license.txt",
+          "sha256": "2dd1c895592dd3e6143c648795c4e0a9800580f616cf91264221b3e1b8eb57c7"
         },
         {
-          "file": "assets/hero-car/official-source-page.html",
-          "sha256": "967bbf6d1183f10394c75261ebdb23b78378e58cc64e1a6d7d5c2b7a35067540"
+          "file": "assets/hero-car-research-vehicle-v1/official-source-page.json",
+          "sha256": "ead793d0eb3c8bd4734b60aa89a72bd6fb09166433c9204a4a23c5e88f266d5d"
         }
       ],
       "conditions": [

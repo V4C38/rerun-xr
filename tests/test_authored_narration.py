@@ -76,8 +76,8 @@ class AuthoredNarrationTests(unittest.TestCase):
 
     def test_short_go2_intro_and_wrist_instruction_match_authored_captions(self):
         lines={row['id']:row['text'] for row in self.catalogue['lines']}
-        self.assertEqual(lines['example.go2-moving.transition'],'Follow Go2 through the office.')
-        self.assertEqual(lines['example.go2-moving.transition.zh'],'跟随 Go2 穿行办公室。')
+        self.assertEqual(lines['example.go2-moving.transition'],'The robot explores an office in Hong Kong, recording its movement and surroundings.')
+        self.assertEqual(lines['example.go2-moving.transition.zh'],'机器人正在探索香港的一间办公室，记录自身运动和周围环境。')
         self.assertEqual(lines['guidance.wrist'],'Open the main menu by clicking the button on your wrist.')
         self.assertEqual(lines['guidance.wrist.zh'],'点击手腕上的按钮，打开主菜单。')
 

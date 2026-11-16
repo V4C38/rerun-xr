@@ -21,13 +21,13 @@
     },
     {
       "id": "example.go2-moving.title",
-      "text": "This is a Unitree Go2 robot.",
+      "text": "This is a Unitree Go2, a quadruped equipped with LiDAR and a camera.",
       "language": "en",
       "kind": "screen"
     },
     {
       "id": "example.go2-moving.transition",
-      "text": "Follow Go2 through the office.",
+      "text": "The robot explores an office in Hong Kong, recording its movement and surroundings.",
       "language": "en",
       "kind": "screen"
     },
@@ -175,13 +175,13 @@
     },
     {
       "id": "example.go2-moving.title.zh",
-      "text": "这是一台宇树 Go2 机器人。",
+      "text": "这是一台宇树 Go2 四足机器人，配备激光雷达和相机。",
       "language": "zh",
       "kind": "screen"
     },
     {
       "id": "example.go2-moving.transition.zh",
-      "text": "跟随 Go2 穿行办公室。",
+      "text": "机器人正在探索香港的一间办公室，记录自身运动和周围环境。",
       "language": "zh",
       "kind": "screen"
     },
@@ -311,121 +311,121 @@
     },
     {
       "id": "example.ur5-hanoi.title",
-      "text": "This robot manipulates coloured rings using depth cameras.",
+      "text": "This is a UR5e robot arm. Six rotating joints position its gripper.",
       "language": "en",
       "kind": "screen"
     },
     {
       "id": "example.ur5-hanoi.title.zh",
-      "text": "这个机器人利用深度相机操作彩色圆环。",
+      "text": "这是一台 UR5e 机械臂，通过六个旋转关节调整夹爪的位置。",
       "language": "zh",
       "kind": "screen"
     },
     {
       "id": "example.ur5-hanoi.transition",
-      "text": "Explore the measured 3D workbench alongside the side and wrist camera views.",
+      "text": "The arm picks up and places coloured rings on a workbench, requiring precise positioning and gripping.",
       "language": "en",
       "kind": "screen"
     },
     {
       "id": "example.ur5-hanoi.transition.zh",
-      "text": "结合侧面和腕部相机视图，探索通过测量得到的三维工作台。",
+      "text": "机械臂在工作台上抓取和放置彩色圆环，需要精确定位和抓握。",
       "language": "zh",
       "kind": "screen"
     },
     {
       "id": "example.nuscenes.title",
-      "text": "This vehicle records a street with LiDAR, radar and six cameras.",
+      "text": "This recording vehicle uses LiDAR, radar and six cameras to measure its surroundings.",
       "language": "en",
       "kind": "screen"
     },
     {
       "id": "example.nuscenes.title.zh",
-      "text": "这辆车通过激光雷达、雷达和六台相机记录街道。",
+      "text": "这辆数据采集车通过激光雷达、雷达和六台相机测量周围环境。",
       "language": "zh",
       "kind": "screen"
     },
     {
       "id": "example.nuscenes.transition",
-      "text": "Explore the changing 3D street, moving traffic and synchronized camera views.",
+      "text": "The vehicle moves through a city street, recording traffic and buildings through synchronized sensor measurements.",
       "language": "en",
       "kind": "screen"
     },
     {
       "id": "example.nuscenes.transition.zh",
-      "text": "探索不断变化的三维街道、行驶中的车辆和同步的相机视图。",
+      "text": "车辆行驶在城市街道上，通过同步的传感器测量记录交通和建筑物。",
       "language": "zh",
       "kind": "screen"
     },
     {
       "id": "example.hocap.title",
-      "text": "This hand model introduces recorded hand–object interaction.",
+      "text": "Colour and depth cameras record hand–object interactions, with annotations identifying hand joints and object positions.",
       "language": "en",
       "kind": "screen"
     },
     {
       "id": "example.hocap.title.zh",
-      "text": "这个手部模型帮助我们了解记录中的手物交互。",
+      "text": "彩色和深度相机记录手与物体的交互，标注提供手部关节和物体位置。",
       "language": "zh",
       "kind": "screen"
     },
     {
       "id": "example.hocap.transition",
-      "text": "Explore the measured workbench, camera views, hand joints and object poses.",
+      "text": "A person manipulates everyday objects on a workbench while their hand movements are recorded.",
       "language": "en",
       "kind": "screen"
     },
     {
       "id": "example.hocap.transition.zh",
-      "text": "探索测量得到的工作台、相机视图、手部关节和物体位姿。",
+      "text": "一名参与者在工作台上操作日常物品，同时记录其手部运动。",
       "language": "zh",
       "kind": "screen"
     },
     {
       "id": "example.openneuro-mri.title",
-      "text": "This MRI scanner captures images inside the body.",
+      "text": "An MRI scanner uses magnetic fields and radio waves to image structures inside the body.",
       "language": "en",
       "kind": "screen"
     },
     {
       "id": "example.openneuro-mri.title.zh",
-      "text": "这台 MRI 扫描仪采集身体内部的图像。",
+      "text": "MRI 扫描仪利用磁场和无线电波，对身体内部结构进行成像。",
       "language": "zh",
       "kind": "screen"
     },
     {
       "id": "example.openneuro-mri.transition",
-      "text": "Explore three perpendicular slices. Move each cut independently, or adjust their colours and contrast together.",
+      "text": "This structural brain scan reveals internal anatomy through three perpendicular slices.",
       "language": "en",
       "kind": "screen"
     },
     {
       "id": "example.openneuro-mri.transition.zh",
-      "text": "探索三个相互垂直的切片。独立移动各个切面，或同步调整它们的颜色和对比度。",
+      "text": "这份脑部结构扫描通过三个相互垂直的切片展示内部解剖结构。",
       "language": "zh",
       "kind": "screen"
     },
     {
       "id": "example.mast3r-slam.title",
-      "text": "This recording reconstructs a scene from camera images.",
+      "text": "MASt3R-SLAM estimates camera motion and reconstructs 3D geometry from camera images.",
       "language": "en",
       "kind": "screen"
     },
     {
       "id": "example.mast3r-slam.title.zh",
-      "text": "这段记录通过相机图像重建场景。",
+      "text": "MASt3R-SLAM 根据相机图像估计相机运动，并重建三维几何结构。",
       "language": "zh",
       "kind": "screen"
     },
     {
       "id": "example.mast3r-slam.transition",
-      "text": "Follow the estimated camera motion through the reconstructed room.",
+      "text": "The camera moves through a room, revealing its estimated trajectory and reconstructed surroundings.",
       "language": "en",
       "kind": "screen"
     },
     {
       "id": "example.mast3r-slam.transition.zh",
-      "text": "沿着估计的相机运动，探索重建的房间。",
+      "text": "相机在房间内移动，展示估计的运动轨迹和重建的周围环境。",
       "language": "zh",
       "kind": "screen"
     }

@@ -6,7 +6,7 @@ actual z-buffer. No source camera calibration or measured scene depth is inferre
 from the illustrative hardware models.
 """
 from __future__ import annotations
-import argparse,hashlib,json,struct,uuid
+import argparse,hashlib,json,struct,uuid,os
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 RESOURCES=ROOT/'clients/unity/Assets/RerunXRUnityClient/Resources'
@@ -136,6 +136,31 @@ def render_mesh(path,width=512,height=288):
   color=u[...,None]*lit_colors[ids[0]]+v[...,None]*lit_colors[ids[1]]+w[...,None]*lit_colors[ids[2]]
   rgb[top:bottom+1,left:right+1][keep]=color[keep];region[keep]=candidate[keep];covered[top:bottom+1,left:right+1][keep]=True
  return np.clip(np.round(rgb),0,255).astype('uint8'),np.round(depth*65535).astype('uint16'),int(covered.sum())
+def vehicle_manifest():
+ path=RESOURCES/'RerunXR/Brand/ResearchVehicle/index.json'
+ manifest=json.loads(path.read_text())
+ for part in manifest['parts']:
+  if not part.get('files'):raise ValueError('Missing vehicle geometry/texture hashes')
+  for name,sha in part['files'].items():
+   if Path(name).name!=name or digest(path.parent/name)!=sha:raise ValueError('Stale vehicle part: '+name)
+ return path
+
+def render_vehicle(args):
+ import numpy as np
+ from PIL import Image
+ folder=args.vehicle_render_dir
+ evidence=json.loads((folder/'menu-provenance.json').read_text())
+ manifest=vehicle_manifest()
+ if evidence['material_manifest_sha256']!=digest(manifest) or not evidence['production_shader'] or evidence['depth_origin']!='bottom-left':raise ValueError('Stale Unity vehicle render')
+ for name,key in [('menu-color.png','color_sha256'),('menu-depth.f32','depth_sha256')]:
+  if digest(folder/name)!=evidence[key]:raise ValueError('Stale Unity capture: '+name)
+ rgb=np.asarray(Image.open(folder/'menu-color.png').convert('RGB'))
+ depth=np.flipud(np.fromfile(folder/'menu-depth.f32',dtype='<f4').reshape(288,512))
+ if rgb.shape!=(288,512,3) or not np.isfinite(depth).all() or depth.min()<.09 or depth.max()>1.001:raise ValueError('Invalid Unity RGB/depth capture')
+ coverage=int((depth<.999).sum())
+ if not 10000<coverage<120000:raise ValueError('Invalid vehicle framing')
+ return rgb,np.round(np.clip(depth,0,1)*65535).astype('uint16'),coverage
+
 def generate(args):
  from PIL import Image
  OUTPUT.mkdir(parents=True,exist_ok=True);ART.mkdir(parents=True,exist_ok=True);meta(ART)
@@ -152,7 +177,7 @@ def generate(args):
    retained=dict(retained,source_resource=source,source_sha256=retained['presentation_sha256'],source_size=retained['presentation_size'])
    images.append(retained);continue
   path=RESOURCES/('RerunXR/Brand/'+model+'.bytes')
-  if model not in rendered:rendered[model]=render_mesh(path)
+  if model not in rendered:rendered[model]=render_vehicle(args) if name=='nuscenes' else render_mesh(path)
   rgb,depth,coverage=rendered[model]
   resource='RerunXR/MenuIllustrations/'+name
   color=RESOURCES/(resource+'.png');Image.fromarray(rgb).save(color);meta_rgb(color)
@@ -161,6 +186,12 @@ def generate(args):
   source_path=RESOURCES/(source+'.png')
   provenance=source_path.with_name(name+'.provenance.json');provenance.write_text(json.dumps(dict(source='Licensed illustrative intro model render',mesh_resource='RerunXR/Brand/'+model,mesh_sha256=digest(path),mesh_provenance_sha256=digest(path.with_name(model+'-provenance.json')),output_sha256=digest(source_path),render='Same orthographic source-mesh RGB/depth rasterizer as menu relief; no recorded camera image or inferred depth'),indent=2)+'\n');meta(provenance)
   images.append(dict(source_resource=source,source_sha256=digest(source_path),source_size=list(Image.open(source_path).size),presentation_resource=resource,presentation_sha256=digest(color),presentation_size=[512,288],depth_resource='RerunXR/MenuDepth/'+name,depth_sha256=digest(dp),max_depth_metres=.15,mesh_resource='RerunXR/Brand/'+model,mesh_sha256=digest(path),mesh_provenance_sha256=digest(path.with_name(model+'-provenance.json')),covered_pixels=coverage,depth_semantics='Exact orthographic z-buffer of the presentation mesh; background=far plane; authored shallow relief, not recording depth'))
+  if name=='nuscenes':
+   material_path=vehicle_manifest()
+   binding=dict(material_manifest_resource='RerunXR/Brand/ResearchVehicle/index',material_manifest_sha256=digest(material_path),mesh_role='Simplified compatibility proxy; RGB and depth use the full material presentation')
+   images[-1].update(binding)
+   images[-1]['depth_semantics']='Exact orthographic z-buffer from Unity full textured presentation geometry; background=far plane; authored relief, not recording depth'
+   proof=json.loads(provenance.read_text());proof.update(binding);proof['render']='Production Unity materials and matching full-geometry depth capture';provenance.write_text(json.dumps(proof,indent=2)+'\n')
   print(name,coverage,'mesh pixels',flush=True)
  manifest=dict(schema=2,model=dict(name='Authored intro mesh rasterizer',implementation='scripts/prepare-menu-depth.py',depth_source='licensed/original hero mesh geometry; no ML or camera photograph inference'),images=images)
  (OUTPUT/'index.json').write_text(json.dumps(manifest,indent=2)+'\n');meta(OUTPUT/'index.json');verify()
@@ -175,10 +206,11 @@ def verify():
   if digest(original)!=record['source_sha256'] or list(Image.open(original).size)!=record['source_size']:raise ValueError('Stale source: '+name)
   if digest(presentation)!=record['presentation_sha256'] or digest(depth)!=record['depth_sha256'] or digest(mesh)!=record['mesh_sha256']:raise ValueError('Stale presentation mesh/depth: '+name)
   if digest(mesh.with_name(mesh.stem+'-provenance.json'))!=record['mesh_provenance_sha256']:raise ValueError('Stale mesh provenance')
+  if name=='nuscenes' and (record.get('material_manifest_sha256')!=digest(vehicle_manifest())):raise ValueError('Stale full vehicle presentation')
   data=np.asarray(Image.open(depth))
   if data.shape!=(288,512) or data.max()<=data.min() or data.max()>65535 or record['max_depth_metres']!=strength:raise ValueError('Invalid bounded authored depth')
   if Image.open(presentation).size!=Image.open(depth).size:raise ValueError('Mismatched presentation/depth dimensions')
  if digest(RESOURCES/'RerunXR/Brand/MenuHero.jpg')!=BRAND_HERO_SHA256:raise ValueError('Pinned menu artwork changed')
  print('PASS: six curated authored mesh RGB/depth pairs, source and geometry hashes')
 if __name__=='__main__':
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('--generate',action='store_true');p.add_argument('--only',nargs='+',choices=list(MODELS),help='Regenerate selected model RGB/depth pairs; verify retained pairs unchanged');p.add_argument('--cache',type=Path,help='Deprecated: no model/cache required');a=p.parse_args();generate(a) if a.generate else verify()
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--generate',action='store_true');p.add_argument('--only',nargs='+',choices=list(MODELS),help='Regenerate selected model RGB/depth pairs; verify retained pairs unchanged');p.add_argument('--vehicle-render-dir',type=Path,default=Path(os.environ.get('RERUN_XR_BUILDS','/Volumes/M2_EXT_1/Development/Builds'))/'recording-intros/vehicle');p.add_argument('--cache',type=Path,help='Deprecated: no model/cache required');a=p.parse_args();generate(a) if a.generate else verify()

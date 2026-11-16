@@ -1,8 +1,4 @@
-Silver five-door compact hatchback by Innerscene.
-Public domain: CC0 1.0 Universal.
-https://www.innerscene.com/tools/library/3d-parts/silver-five-door-compact-hatchback-6bf4a878
-https://creativecommons.org/publicdomain/zero/1.0/
-
-The original publisher states: "Public domain (CC0). Free to use, modify and redistribute for any purpose, including commercially, with no credit required."
-
-Illustrative unbranded substitute, not Renault Zoe geometry or a calibrated sensor rig. Original component geometry and source material colours with opaque dark-blue glazing for the non-transmissive display shader; authored display scale, smooth normals and TXR2 encoding.
+Tesla 2018 Model 3 by Ameer Studio. CC BY 4.0.
+https://creativecommons.org/licenses/by/4.0/
+https://sketchfab.com/3d-models/tesla-2018-model-3-5ef9b845aaf44203b6d04e2c677e444f
+Changes: display scale, coordinate conversion, white paint. Illustrative research platform, not the nuScenes recording vehicle.

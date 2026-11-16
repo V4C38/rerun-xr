@@ -1,35 +1,28 @@
 {
-  "source": "Silver five-door compact hatchback by Innerscene",
-  "creator": "Innerscene",
-  "title": "Silver five-door compact hatchback",
-  "source_url": "https://www.innerscene.com/tools/library/3d-parts/silver-five-door-compact-hatchback-6bf4a878",
-  "source_download_url": "https://files.innerscene.com/library/silver-five-door-compact-hatchback-6bf4a878/d40c0ce1ee7464556dc8/silver-five-door-compact-hatchback.glb",
-  "source_sha256": "0c4970bf8673e60bcc7b2db007f1fdd78f4dd393e8f24ff1d05b393ac52a4067",
-  "license": "CC0-1.0",
-  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "source_dimensions_m": [
-    4.264859830960631,
-    1.5851422569248825,
-    2.1169200241565704
-  ],
-  "source_nodes": 315,
-  "changes": "Original detailed component geometry, source smooth normals and UV material colours sampled to vertices; glazing given an opaque dark-blue display finish; handedness conversion, 0.60 m display length and TXR2 encoding. No geometry decimation. Illustrative unbranded substitute, not Renault Zoe geometry or a calibrated sensor rig.",
-  "source_orientation": "Source and display length along X; front toward negative X; Y up. Introduction yaw -30 degrees shows front quarter.",
+  "source": "Tesla 2018 Model 3 by Ameer Studio with authored illustrative sensing hardware",
+  "creator": "Ameer Studio",
+  "title": "Research vehicle based on Tesla 2018 Model 3",
+  "source_url": "https://sketchfab.com/3d-models/tesla-2018-model-3-5ef9b845aaf44203b6d04e2c677e444f",
+  "source_download_url": "https://raw.githubusercontent.com/jamesalmeida/tesla-infotainment/main/public/car-models/tesla-model-3-2018.glb",
+  "source_sha256": "78d13400b134a085b3a295935ca08d0eeec2a900e2b42060a4f188ac9e49f70f",
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "changes": "Coordinate conversion, display scale, white paint and illustrative rooftop sensor hardware. Full material-preserving hero; simplified source geometry for menu relief. Not the original nuScenes vehicle or calibrated sensor geometry.",
   "format": "TXR2",
-  "vertices": 133465,
-  "triangles": 130902,
+  "vertices": 117162,
+  "triangles": 205083,
   "features": {
-    "vehicle_body": [
+    "lidar": [
       0,
-      0.15,
-      -0.1
+      0.233,
+      0
     ],
-    "wheels": [
-      -0.19,
-      0.061,
-      -0.13
+    "camera": [
+      -0.0415,
+      0.205,
+      0
     ]
   },
-  "output_sha256": "65b36f542e9fe407061eed80760721ace2fef1d7e7a7e5e38f73ab03b62a6409",
+  "output_sha256": "a6939c5286d00cf9d91fcba309108f0c46978c608c67866b63dd540be0323fc3",
   "presentation": "Licensed illustrative source geometry; authored scale, pose and materials, not recording calibration or verified hardware identity"
 }

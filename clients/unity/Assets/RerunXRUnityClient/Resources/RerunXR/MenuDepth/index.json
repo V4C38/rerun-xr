@@ -52,25 +52,28 @@
     },
     {
       "source_resource": "RerunXR/MenuIllustrations/nuscenes",
-      "source_sha256": "649d49bf69896d6cafbb63dd9c2bbd82bc87899bccb032438921af14380bed53",
+      "source_sha256": "c92098781edc44cf1e5b26c7b9e5323b914bc064718ab5f733b11faf03d2bc7e",
       "source_size": [
         512,
         288
       ],
       "presentation_resource": "RerunXR/MenuIllustrations/nuscenes",
-      "presentation_sha256": "649d49bf69896d6cafbb63dd9c2bbd82bc87899bccb032438921af14380bed53",
+      "presentation_sha256": "c92098781edc44cf1e5b26c7b9e5323b914bc064718ab5f733b11faf03d2bc7e",
       "presentation_size": [
         512,
         288
       ],
       "depth_resource": "RerunXR/MenuDepth/nuscenes",
-      "depth_sha256": "9dcd2f848be4807cbfddb5de61322336e54688bf9a64475478cc2dd7bc003cdf",
+      "depth_sha256": "b924a6329d76749aa6b50d2d65dfb8d6023cea42f9e309450f9c845fc3a63c5b",
       "max_depth_metres": 0.15,
       "mesh_resource": "RerunXR/Brand/SensorVehicle",
-      "mesh_sha256": "65b36f542e9fe407061eed80760721ace2fef1d7e7a7e5e38f73ab03b62a6409",
-      "mesh_provenance_sha256": "ffc500d4abd24bed928f03907ef0700aa25d170647a7c9ca22d44310a976378b",
-      "covered_pixels": 46632,
-      "depth_semantics": "Exact orthographic z-buffer of the presentation mesh; background=far plane; authored shallow relief, not recording depth"
+      "mesh_sha256": "a6939c5286d00cf9d91fcba309108f0c46978c608c67866b63dd540be0323fc3",
+      "mesh_provenance_sha256": "b53491b8f7d808c822fd7c90c77cdafe8127d76b9229d178cfeaa864537d5325",
+      "covered_pixels": 45255,
+      "depth_semantics": "Exact orthographic z-buffer from Unity full textured presentation geometry; background=far plane; authored relief, not recording depth",
+      "material_manifest_resource": "RerunXR/Brand/ResearchVehicle/index",
+      "material_manifest_sha256": "a30bac1cbdaaef43e5198870b49cca6d68c4f440107a540246752782eee2b6e5",
+      "mesh_role": "Simplified compatibility proxy; RGB and depth use the full material presentation"
     },
     {
       "source_resource": "RerunXR/MenuIllustrations/hocap",

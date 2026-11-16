@@ -1,8 +1,11 @@
 {
   "source": "Licensed illustrative intro model render",
   "mesh_resource": "RerunXR/Brand/SensorVehicle",
-  "mesh_sha256": "65b36f542e9fe407061eed80760721ace2fef1d7e7a7e5e38f73ab03b62a6409",
-  "mesh_provenance_sha256": "ffc500d4abd24bed928f03907ef0700aa25d170647a7c9ca22d44310a976378b",
-  "output_sha256": "649d49bf69896d6cafbb63dd9c2bbd82bc87899bccb032438921af14380bed53",
-  "render": "Same orthographic source-mesh RGB/depth rasterizer as menu relief; no recorded camera image or inferred depth"
+  "mesh_sha256": "a6939c5286d00cf9d91fcba309108f0c46978c608c67866b63dd540be0323fc3",
+  "mesh_provenance_sha256": "b53491b8f7d808c822fd7c90c77cdafe8127d76b9229d178cfeaa864537d5325",
+  "output_sha256": "c92098781edc44cf1e5b26c7b9e5323b914bc064718ab5f733b11faf03d2bc7e",
+  "render": "Production Unity materials and matching full-geometry depth capture",
+  "material_manifest_resource": "RerunXR/Brand/ResearchVehicle/index",
+  "material_manifest_sha256": "a30bac1cbdaaef43e5198870b49cca6d68c4f440107a540246752782eee2b6e5",
+  "mesh_role": "Simplified compatibility proxy; RGB and depth use the full material presentation"
 }

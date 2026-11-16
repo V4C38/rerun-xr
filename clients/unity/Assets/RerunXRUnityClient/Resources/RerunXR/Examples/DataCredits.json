@@ -179,15 +179,15 @@
       "asset_credits": [
         {
           "id": "hero-car",
-          "title": "Silver five-door compact hatchback (illustrative substitute)",
-          "creator": "Innerscene",
-          "source_url": "https://www.innerscene.com/tools/library/3d-parts/silver-five-door-compact-hatchback-6bf4a878",
-          "license": "CC0-1.0",
-          "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
-          "changes": "Original detailed component geometry, source smooth normals and UV material colours sampled to vertices; glazing given an opaque dark-blue display finish; handedness conversion, 0.60 m display length and TXR2 encoding. No geometry decimation. Illustrative unbranded substitute, not Renault Zoe geometry or a calibrated sensor rig.",
-          "original_notice_text": "Silver five-door compact hatchback by Innerscene.\nPublic domain: CC0 1.0 Universal.\nhttps://www.innerscene.com/tools/library/3d-parts/silver-five-door-compact-hatchback-6bf4a878\nhttps://creativecommons.org/publicdomain/zero/1.0/\n\nThe original publisher states: \"Public domain (CC0). Free to use, modify and redistribute for any purpose, including commercially, with no credit required.\"\n\nIllustrative unbranded substitute, not Renault Zoe geometry or a calibrated sensor rig. Original component geometry and source material colours with opaque dark-blue glazing for the non-transmissive display shader; authored display scale, smooth normals and TXR2 encoding.\n",
-          "source_sha256": "0c4970bf8673e60bcc7b2db007f1fdd78f4dd393e8f24ff1d05b393ac52a4067",
-          "output_sha256": "65b36f542e9fe407061eed80760721ace2fef1d7e7a7e5e38f73ab03b62a6409",
+          "title": "Research vehicle based on Tesla 2018 Model 3 (illustrative substitute)",
+          "creator": "Ameer Studio",
+          "source_url": "https://sketchfab.com/3d-models/tesla-2018-model-3-5ef9b845aaf44203b6d04e2c677e444f",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "changes": "Coordinate conversion, display scale, white paint and illustrative rooftop sensor hardware. Full material-preserving hero; simplified source geometry for menu relief. Not the original nuScenes vehicle or calibrated sensor geometry.",
+          "original_notice_text": "Tesla 2018 Model 3 by Ameer Studio. CC BY 4.0.\nhttps://creativecommons.org/licenses/by/4.0/\nhttps://sketchfab.com/3d-models/tesla-2018-model-3-5ef9b845aaf44203b6d04e2c677e444f\nChanges: display scale, coordinate conversion, white paint. Illustrative research platform, not the nuScenes recording vehicle.\n",
+          "source_sha256": "78d13400b134a085b3a295935ca08d0eeec2a900e2b42060a4f188ac9e49f70f",
+          "output_sha256": "a6939c5286d00cf9d91fcba309108f0c46978c608c67866b63dd540be0323fc3",
           "resource": "RerunXR/Brand/SensorVehicle",
           "recording_ids": [
             "nuscenes"
@@ -198,27 +198,27 @@
             "recording_ids": [
               "nuscenes"
             ],
-            "source_sha256": "0c4970bf8673e60bcc7b2db007f1fdd78f4dd393e8f24ff1d05b393ac52a4067",
-            "output_sha256": "65b36f542e9fe407061eed80760721ace2fef1d7e7a7e5e38f73ab03b62a6409",
+            "source_sha256": "78d13400b134a085b3a295935ca08d0eeec2a900e2b42060a4f188ac9e49f70f",
+            "output_sha256": "a6939c5286d00cf9d91fcba309108f0c46978c608c67866b63dd540be0323fc3",
             "source_archive_sha256": null,
             "source_files_sha256": null,
             "copyright_license_identified": true,
             "distribution_cleared": true,
-            "source_license": "CC0-1.0",
-            "notice_file": "assets/hero-car/data-notice.json",
-            "evidence_sha256": "a0b304af124ba26248e3dd8e97bbf9f6d52716cef09b168def81005a833d35bd",
+            "source_license": "CC-BY-4.0",
+            "notice_file": "assets/hero-car-research-vehicle-v1/data-notice.json",
+            "evidence_sha256": "fb7e4c02b4f765ed20761a5484934376aea717c3591f553e060deb35b584619d",
             "publisher_evidence": [
               {
-                "file": "assets/hero-car/source-provenance.json",
-                "sha256": "ffc500d4abd24bed928f03907ef0700aa25d170647a7c9ca22d44310a976378b"
+                "file": "assets/hero-car-research-vehicle-v1/source-provenance.json",
+                "sha256": "b53491b8f7d808c822fd7c90c77cdafe8127d76b9229d178cfeaa864537d5325"
               },
               {
-                "file": "assets/hero-car/source-license.txt",
-                "sha256": "7e6f9b8e2667f27a89196bbdd459730da2ee38d15b2f4c3c9af2c0b3d129f145"
+                "file": "assets/hero-car-research-vehicle-v1/source-license.txt",
+                "sha256": "2dd1c895592dd3e6143c648795c4e0a9800580f616cf91264221b3e1b8eb57c7"
               },
               {
-                "file": "assets/hero-car/official-source-page.html",
-                "sha256": "967bbf6d1183f10394c75261ebdb23b78378e58cc64e1a6d7d5c2b7a35067540"
+                "file": "assets/hero-car-research-vehicle-v1/official-source-page.json",
+                "sha256": "ead793d0eb3c8bd4734b60aa89a72bd6fb09166433c9204a4a23c5e88f266d5d"
               }
             ],
             "conditions": [
@@ -230,7 +230,7 @@
             "notices/hero-car/data-notice.json",
             "notices/hero-car/source-provenance.json",
             "notices/hero-car/source-license.txt",
-            "notices/hero-car/official-source-page.html"
+            "notices/hero-car/official-source-page.json"
           ]
         }
       ]
@@ -773,15 +773,15 @@
     },
     {
       "id": "hero-car",
-      "title": "Silver five-door compact hatchback (illustrative substitute)",
-      "creator": "Innerscene",
-      "source_url": "https://www.innerscene.com/tools/library/3d-parts/silver-five-door-compact-hatchback-6bf4a878",
-      "license": "CC0-1.0",
-      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
-      "changes": "Original detailed component geometry, source smooth normals and UV material colours sampled to vertices; glazing given an opaque dark-blue display finish; handedness conversion, 0.60 m display length and TXR2 encoding. No geometry decimation. Illustrative unbranded substitute, not Renault Zoe geometry or a calibrated sensor rig.",
-      "original_notice_text": "Silver five-door compact hatchback by Innerscene.\nPublic domain: CC0 1.0 Universal.\nhttps://www.innerscene.com/tools/library/3d-parts/silver-five-door-compact-hatchback-6bf4a878\nhttps://creativecommons.org/publicdomain/zero/1.0/\n\nThe original publisher states: \"Public domain (CC0). Free to use, modify and redistribute for any purpose, including commercially, with no credit required.\"\n\nIllustrative unbranded substitute, not Renault Zoe geometry or a calibrated sensor rig. Original component geometry and source material colours with opaque dark-blue glazing for the non-transmissive display shader; authored display scale, smooth normals and TXR2 encoding.\n",
-      "source_sha256": "0c4970bf8673e60bcc7b2db007f1fdd78f4dd393e8f24ff1d05b393ac52a4067",
-      "output_sha256": "65b36f542e9fe407061eed80760721ace2fef1d7e7a7e5e38f73ab03b62a6409",
+      "title": "Research vehicle based on Tesla 2018 Model 3 (illustrative substitute)",
+      "creator": "Ameer Studio",
+      "source_url": "https://sketchfab.com/3d-models/tesla-2018-model-3-5ef9b845aaf44203b6d04e2c677e444f",
+      "license": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "changes": "Coordinate conversion, display scale, white paint and illustrative rooftop sensor hardware. Full material-preserving hero; simplified source geometry for menu relief. Not the original nuScenes vehicle or calibrated sensor geometry.",
+      "original_notice_text": "Tesla 2018 Model 3 by Ameer Studio. CC BY 4.0.\nhttps://creativecommons.org/licenses/by/4.0/\nhttps://sketchfab.com/3d-models/tesla-2018-model-3-5ef9b845aaf44203b6d04e2c677e444f\nChanges: display scale, coordinate conversion, white paint. Illustrative research platform, not the nuScenes recording vehicle.\n",
+      "source_sha256": "78d13400b134a085b3a295935ca08d0eeec2a900e2b42060a4f188ac9e49f70f",
+      "output_sha256": "a6939c5286d00cf9d91fcba309108f0c46978c608c67866b63dd540be0323fc3",
       "resource": "RerunXR/Brand/SensorVehicle",
       "recording_ids": [
         "nuscenes"
@@ -792,27 +792,27 @@
         "recording_ids": [
           "nuscenes"
         ],
-        "source_sha256": "0c4970bf8673e60bcc7b2db007f1fdd78f4dd393e8f24ff1d05b393ac52a4067",
-        "output_sha256": "65b36f542e9fe407061eed80760721ace2fef1d7e7a7e5e38f73ab03b62a6409",
+        "source_sha256": "78d13400b134a085b3a295935ca08d0eeec2a900e2b42060a4f188ac9e49f70f",
+        "output_sha256": "a6939c5286d00cf9d91fcba309108f0c46978c608c67866b63dd540be0323fc3",
         "source_archive_sha256": null,
         "source_files_sha256": null,
         "copyright_license_identified": true,
         "distribution_cleared": true,
-        "source_license": "CC0-1.0",
-        "notice_file": "assets/hero-car/data-notice.json",
-        "evidence_sha256": "a0b304af124ba26248e3dd8e97bbf9f6d52716cef09b168def81005a833d35bd",
+        "source_license": "CC-BY-4.0",
+        "notice_file": "assets/hero-car-research-vehicle-v1/data-notice.json",
+        "evidence_sha256": "fb7e4c02b4f765ed20761a5484934376aea717c3591f553e060deb35b584619d",
         "publisher_evidence": [
           {
-            "file": "assets/hero-car/source-provenance.json",
-            "sha256": "ffc500d4abd24bed928f03907ef0700aa25d170647a7c9ca22d44310a976378b"
+            "file": "assets/hero-car-research-vehicle-v1/source-provenance.json",
+            "sha256": "b53491b8f7d808c822fd7c90c77cdafe8127d76b9229d178cfeaa864537d5325"
           },
           {
-            "file": "assets/hero-car/source-license.txt",
-            "sha256": "7e6f9b8e2667f27a89196bbdd459730da2ee38d15b2f4c3c9af2c0b3d129f145"
+            "file": "assets/hero-car-research-vehicle-v1/source-license.txt",
+            "sha256": "2dd1c895592dd3e6143c648795c4e0a9800580f616cf91264221b3e1b8eb57c7"
           },
           {
-            "file": "assets/hero-car/official-source-page.html",
-            "sha256": "967bbf6d1183f10394c75261ebdb23b78378e58cc64e1a6d7d5c2b7a35067540"
+            "file": "assets/hero-car-research-vehicle-v1/official-source-page.json",
+            "sha256": "ead793d0eb3c8bd4734b60aa89a72bd6fb09166433c9204a4a23c5e88f266d5d"
           }
         ],
         "conditions": [
@@ -824,7 +824,7 @@
         "notices/hero-car/data-notice.json",
         "notices/hero-car/source-provenance.json",
         "notices/hero-car/source-license.txt",
-        "notices/hero-car/official-source-page.html"
+        "notices/hero-car/official-source-page.json"
       ]
     },
     {
@@ -1128,26 +1128,6 @@
       "sha256": "a10f34027d417f8f7b9102b74b42976031f0246f3090444728ab322bc4632aaf"
     },
     {
-      "path": "notices/hero-car/data-notice.json",
-      "bytes": 1588,
-      "sha256": "a0b304af124ba26248e3dd8e97bbf9f6d52716cef09b168def81005a833d35bd"
-    },
-    {
-      "path": "notices/hero-car/source-provenance.json",
-      "bytes": 1668,
-      "sha256": "ffc500d4abd24bed928f03907ef0700aa25d170647a7c9ca22d44310a976378b"
-    },
-    {
-      "path": "notices/hero-car/source-license.txt",
-      "bytes": 661,
-      "sha256": "7e6f9b8e2667f27a89196bbdd459730da2ee38d15b2f4c3c9af2c0b3d129f145"
-    },
-    {
-      "path": "notices/hero-car/official-source-page.html",
-      "bytes": 51335,
-      "sha256": "967bbf6d1183f10394c75261ebdb23b78378e58cc64e1a6d7d5c2b7a35067540"
-    },
-    {
       "path": "notices/hero-hand/data-notice.json",
       "bytes": 18550,
       "sha256": "9d06248f144c179280ff011d7f2c95e22b17dec68db0901c39c4778a19b023d3"
@@ -1201,6 +1181,26 @@
       "path": "notices/hero-camera/official-source-page.html",
       "bytes": 52897,
       "sha256": "2936e4ff9be2a3686da62cad8b086d970f28e1226e4d94f476564198e4c20fef"
+    },
+    {
+      "path": "notices/hero-car/data-notice.json",
+      "bytes": 1124,
+      "sha256": "fb7e4c02b4f765ed20761a5484934376aea717c3591f553e060deb35b584619d"
+    },
+    {
+      "path": "notices/hero-car/source-provenance.json",
+      "bytes": 1289,
+      "sha256": "b53491b8f7d808c822fd7c90c77cdafe8127d76b9229d178cfeaa864537d5325"
+    },
+    {
+      "path": "notices/hero-car/source-license.txt",
+      "bytes": 304,
+      "sha256": "2dd1c895592dd3e6143c648795c4e0a9800580f616cf91264221b3e1b8eb57c7"
+    },
+    {
+      "path": "notices/hero-car/official-source-page.json",
+      "bytes": 5309,
+      "sha256": "ead793d0eb3c8bd4734b60aa89a72bd6fb09166433c9204a4a23c5e88f266d5d"
     }
   ]
 }

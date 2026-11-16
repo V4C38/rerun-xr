@@ -1,0 +1,778 @@
+{
+  "parts": [
+    {
+      "resource": "part-0",
+      "name": "Carpet_Light.0",
+      "color": [
+        0.1411764705882353,
+        0.1411764705882353,
+        0.1411764705882353,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 7168,
+      "files": {
+        "part-0.bytes": "9a3805b4ef066ef0d6726fe5e9fdc17bc0f7d8d0152d34b7103f4d0458d84db4"
+      }
+    },
+    {
+      "resource": "part-1",
+      "name": "LCDs.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 568,
+      "albedo": "part-1-albedo",
+      "files": {
+        "part-1.bytes": "7dca821d3d6b7e045729b62c9435eccaeaeabf4d30c0fdfdc2f2d095d0d139c7",
+        "part-1-albedo.png": "7d2ce8cd76a784b7784133d89676baa2d844f43eede1596053ab1fee7fed0cbc"
+      }
+    },
+    {
+      "resource": "part-2",
+      "name": "Putih.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 112522,
+      "albedo": "part-2-albedo",
+      "files": {
+        "part-2.bytes": "976d52c0ccefe14873e898967bbf4bd7a3648a5b7f82bbc7018c97c61e435244",
+        "part-2-albedo.png": "50d8114e319a3dffbc8d29a1af77ce17027afafed3119327a4dafddb0cf933ce"
+      }
+    },
+    {
+      "resource": "part-3",
+      "name": "aluminium_light.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 11876,
+      "albedo": "part-3-albedo",
+      "files": {
+        "part-3.bytes": "b7824b6f7dfbe12a7bf994defe433aabc56ec26146f3177d3cfead9319b7caf7",
+        "part-3-albedo.png": "1db4455690419e9ea8d6aeb6b5ca9decb99aa59c0095693d8e1f1505ed9d79c7"
+      }
+    },
+    {
+      "resource": "part-4",
+      "name": "back_chrome_light.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 19060,
+      "albedo": "part-4-albedo",
+      "files": {
+        "part-4.bytes": "c7dcee0a58055151176ec13446baedfc5fcdf9ff8549b42e16bda6d53eca3ff6",
+        "part-4-albedo.png": "0e1fc6cc2ca6144990083da17057508a9bff7c0a0dc83d8a79de338cf75c357b"
+      }
+    },
+    {
+      "resource": "part-5",
+      "name": "belt.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 2720,
+      "albedo": "part-5-albedo",
+      "files": {
+        "part-5.bytes": "d292b25e5225a8bccd0a4bfb990b8f635cfee4e134e34ddc95c256cb64a132e3",
+        "part-5-albedo.png": "616c8c516ff8d8f19251ebdc98af05c09d16c1e361e12cbb4a12ff7b85a60a29"
+      }
+    },
+    {
+      "resource": "part-6",
+      "name": "breaklight_l",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 6985,
+      "albedo": "part-6-albedo",
+      "files": {
+        "part-6.bytes": "9c68bad06f31f70bab53a59eb4004244e0559faa5fc3e0bb77456f1fb462c00f",
+        "part-6-albedo.png": "3663ce4bf9bd7e3cdf86b2d8f9fd9b674d314c18d8f2f5f8a5272c543c6726ee"
+      }
+    },
+    {
+      "resource": "part-7",
+      "name": "camera-housing",
+      "color": [
+        0.07058823529411765,
+        0.09019607843137255,
+        0.10980392156862745,
+        1.0
+      ],
+      "metallic": 0.25,
+      "roughness": 0.22,
+      "glass": false,
+      "triangles": 768,
+      "files": {
+        "part-7.bytes": "53bc4842b6e76e0f92052e8b4ae0bcc32f06b1f690613e433c24d5b53717d448"
+      }
+    },
+    {
+      "resource": "part-8",
+      "name": "camera-lens",
+      "color": [
+        0.10588235294117647,
+        0.18823529411764706,
+        0.2235294117647059,
+        1.0
+      ],
+      "metallic": 0.7,
+      "roughness": 0.08,
+      "glass": false,
+      "triangles": 768,
+      "files": {
+        "part-8.bytes": "b74fc7992e8dbb5ee504bb68aa7471efb58c25bf4e28699225ba8ae92fbdc2c7"
+      }
+    },
+    {
+      "resource": "part-9",
+      "name": "chassis.0",
+      "color": [
+        0.8,
+        0.8,
+        0.8,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 76,
+      "files": {
+        "part-9.bytes": "cfc985b7d7e78537dd43972661ed19bdb1c3187c07fcb0a0ddaa0e054f55fedb"
+      }
+    },
+    {
+      "resource": "part-10",
+      "name": "door_lf.0",
+      "color": [
+        0.07450980392156863,
+        0.07450980392156863,
+        0.07450980392156863,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 960,
+      "files": {
+        "part-10.bytes": "d27e480591d448f427b3304eab852bd7558e15ed3e0344322157ff7ef5e80c72"
+      }
+    },
+    {
+      "resource": "part-11",
+      "name": "door_lf.5",
+      "color": [
+        0.043137254901960784,
+        0.043137254901960784,
+        0.043137254901960784,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 792,
+      "files": {
+        "part-11.bytes": "a3b5fadbe9b00798405dc78d3863bb0338fea57ffb1c3be81b941eaf6af8604d"
+      }
+    },
+    {
+      "resource": "part-12",
+      "name": "dvorright.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 136220,
+      "albedo": "part-12-albedo",
+      "files": {
+        "part-12.bytes": "0016ffb9d619b04a68fda2c0e303449b406a41c91586ca0d12da0dc8180eb9f6",
+        "part-12-albedo.png": "5023b5cb98473dd0981edd64ae3158b6c4f8cb9c9c3ac9b52c18a559a6ff17d5"
+      }
+    },
+    {
+      "resource": "part-13",
+      "name": "glass.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        0.6235294117647059
+      ],
+      "metallic": 0.0,
+      "roughness": 0.22002778639135645,
+      "glass": true,
+      "triangles": 9208,
+      "albedo": "part-13-albedo",
+      "files": {
+        "part-13.bytes": "0d0b4223206f0c7104517cb03fccdd097a3f6acdcd8ae3fb24a222760bc0d17e",
+        "part-13-albedo.png": "a2c318481060d957cf9a639d3cf58f820406845cf11675567b5bb80f4b524bbc"
+      }
+    },
+    {
+      "resource": "part-14",
+      "name": "glass.1",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        0.6627450980392157
+      ],
+      "metallic": 0.0,
+      "roughness": 0.2625889985346782,
+      "glass": true,
+      "triangles": 4488,
+      "albedo": "part-14-albedo",
+      "files": {
+        "part-14.bytes": "a795e8a634f53d5dc0a4e67b2c8887fb91162ab3f4d9f385518f965fa63a067b",
+        "part-14-albedo.png": "a2c318481060d957cf9a639d3cf58f820406845cf11675567b5bb80f4b524bbc"
+      }
+    },
+    {
+      "resource": "part-15",
+      "name": "hub_rb.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 5590,
+      "albedo": "part-15-albedo",
+      "files": {
+        "part-15.bytes": "aa5f7a9681536e336700a22e9d17554a3fd192eda94f9646d028e4a2633bc83e",
+        "part-15-albedo.png": "bb1528a7b7974468f19b8758b94714591f1c504b1e849494c1c58e5294ed81d0"
+      }
+    },
+    {
+      "resource": "part-16",
+      "name": "hub_rf.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6925175796713128,
+      "glass": false,
+      "triangles": 5024,
+      "albedo": "part-16-albedo",
+      "files": {
+        "part-16.bytes": "2f49b086d60f68b608b350208a8501fe85ad091241ff6ca6bfb3fc6ef1eb2bbd",
+        "part-16-albedo.png": "bb1528a7b7974468f19b8758b94714591f1c504b1e849494c1c58e5294ed81d0"
+      }
+    },
+    {
+      "resource": "part-17",
+      "name": "hub_rf.1",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 4,
+      "albedo": "part-17-albedo",
+      "files": {
+        "part-17.bytes": "cd149b16e6f13a9ac5042d625232053785aa4ff91522ca317fd6a37384cfa683",
+        "part-17-albedo.png": "a48842b3133ac0cd97bca3195dab0e2894d049ada892bf176897b581d244b5a5"
+      }
+    },
+    {
+      "resource": "part-18",
+      "name": "indicator_lr",
+      "color": [
+        0.7098039215686275,
+        1.0,
+        0.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 312,
+      "files": {
+        "part-18.bytes": "ad32915b56f27d1c22613df4b6cc3a7c63498d841091d38273e50e0e77ddafb0"
+      }
+    },
+    {
+      "resource": "part-19",
+      "name": "lidar-base",
+      "color": [
+        0.27450980392156865,
+        0.30196078431372547,
+        0.3215686274509804,
+        1.0
+      ],
+      "metallic": 0.45,
+      "roughness": 0.22,
+      "glass": false,
+      "triangles": 192,
+      "files": {
+        "part-19.bytes": "ef5b899d0495953af093c8a8a2834ede6c3c95e2f4e4ffad22627d04bac7baec"
+      }
+    },
+    {
+      "resource": "part-20",
+      "name": "lidar-cap",
+      "color": [
+        0.7254901960784313,
+        0.7568627450980392,
+        0.7764705882352941,
+        1.0
+      ],
+      "metallic": 0.45,
+      "roughness": 0.22,
+      "glass": false,
+      "triangles": 192,
+      "files": {
+        "part-20.bytes": "9b9302882e4e47b129bc74bc6a1d54041b19d16d3b477e6fcd3136f7c8864ff6"
+      }
+    },
+    {
+      "resource": "part-21",
+      "name": "lidar-window",
+      "color": [
+        0.050980392156862744,
+        0.0784313725490196,
+        0.09411764705882353,
+        1.0
+      ],
+      "metallic": 0.45,
+      "roughness": 0.22,
+      "glass": false,
+      "triangles": 192,
+      "files": {
+        "part-21.bytes": "6ee7474f059a40760bba0046aa07b4407c877eff0a7ef4533d196068201d134a"
+      }
+    },
+    {
+      "resource": "part-22",
+      "name": "light_pantulan.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 592,
+      "albedo": "part-22-albedo",
+      "files": {
+        "part-22.bytes": "c9d9315107853109b7435b9829b33b0ccfff41e1b219bbbcd1cad743d9ec6095",
+        "part-22-albedo.png": "10e653e39941bcc341f9212bd6502176e9f827959c0af2e1fddef71834d5df36"
+      }
+    },
+    {
+      "resource": "part-23",
+      "name": "mirror_inside.0",
+      "color": [
+        0.8,
+        0.8,
+        0.8,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.20178726690136128,
+      "glass": false,
+      "triangles": 1008,
+      "files": {
+        "part-23.bytes": "42fe79a0cb1853689dbfd775c04ab043729ea76f5a0be071ec1f670d90c035fa"
+      }
+    },
+    {
+      "resource": "part-24",
+      "name": "movsteer_1.0.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 36072,
+      "albedo": "part-24-albedo",
+      "files": {
+        "part-24.bytes": "dd583120287b9462ec4655a9f2396688871795fe87fdd5719896fe1b1a6d8cf1",
+        "part-24-albedo.png": "19d4771589338f61335ede11303a219054193dda1a23d3fc5d67cb5329e7f3e1"
+      }
+    },
+    {
+      "resource": "part-25",
+      "name": "movsteer_1.0.1",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.7191704819753267,
+      "roughness": 0.4206735007813023,
+      "glass": false,
+      "triangles": 57564,
+      "albedo": "part-25-albedo",
+      "files": {
+        "part-25.bytes": "07e5c8c262b311edc8468e9cd6bf9472b9c3624f72efd0a5b736d6979daabb80",
+        "part-25-albedo.png": "1db4455690419e9ea8d6aeb6b5ca9decb99aa59c0095693d8e1f1505ed9d79c7"
+      }
+    },
+    {
+      "resource": "part-26",
+      "name": "pantulans.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 496,
+      "albedo": "part-26-albedo",
+      "files": {
+        "part-26.bytes": "6de25edc957a77923e289484fa23e7246b7be9705e46bcb4820826d329ec7d6b",
+        "part-26-albedo.png": "407c558957bbfffe5ee968f9c0cd29283741d717ddb44505437018777f47b983"
+      }
+    },
+    {
+      "resource": "part-27",
+      "name": "platnomor.1",
+      "color": [
+        0.6392156862745098,
+        0.6392156862745098,
+        0.6392156862745098,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 148,
+      "files": {
+        "part-27.bytes": "f4afa97ab1eb1973a28ea23cad2ee694a0722d437dfa66bb2318a9331cf5891e"
+      }
+    },
+    {
+      "resource": "part-28",
+      "name": "primary",
+      "color": [
+        0.82,
+        0.84,
+        0.86,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.28082951802467326,
+      "glass": false,
+      "triangles": 124027,
+      "files": {
+        "part-28.bytes": "89cc60e864916593c8de243faac92db8c50102ea22608457f0b16e624d583f45"
+      }
+    },
+    {
+      "resource": "part-29",
+      "name": "primary.001",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 10616,
+      "albedo": "part-29-albedo",
+      "files": {
+        "part-29.bytes": "d8fe5c4e8c2e4b6bdc63beaee437465b3b31bd2e31fe81acb9afd7839d197468",
+        "part-29-albedo.png": "cc883c07fd9cbf67c83fa1372eeba5cb851e53cdfdd4087a06eb0736ab5aabff"
+      }
+    },
+    {
+      "resource": "part-30",
+      "name": "primary.002",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 15005,
+      "albedo": "part-30-albedo",
+      "files": {
+        "part-30.bytes": "293e421553bbd10f8a68ca1969ecfd5489e320ac746bcab551f6f447b60de3ed",
+        "part-30-albedo.png": "a8bbf0f387c7d00340dd52acc7dfecb04928764d2223152c5b7e2c38dd8b6d76"
+      }
+    },
+    {
+      "resource": "part-31",
+      "name": "primary.004",
+      "color": [
+        0.23529411764705882,
+        1.0,
+        0.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 32,
+      "files": {
+        "part-31.bytes": "8a175288efa8bfde5ff56e741f10a17c0382f68db24511ae9645c63ceab5a66d"
+      }
+    },
+    {
+      "resource": "part-32",
+      "name": "right_rear_light",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 5118,
+      "albedo": "part-32-albedo",
+      "files": {
+        "part-32.bytes": "d05d6c67c0582e2be1ce889a478d8b4abc3e6e57b16ab6bc5b60178efa6bd54c",
+        "part-32-albedo.png": "3663ce4bf9bd7e3cdf86b2d8f9fd9b674d314c18d8f2f5f8a5272c543c6726ee"
+      }
+    },
+    {
+      "resource": "part-33",
+      "name": "satin_red.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 2320,
+      "albedo": "part-33-albedo",
+      "files": {
+        "part-33.bytes": "4a538375694211f3a2165317b49dd671bc2e4765e5dd66e3ce10eccff92293dc",
+        "part-33-albedo.png": "407c558957bbfffe5ee968f9c0cd29283741d717ddb44505437018777f47b983"
+      }
+    },
+    {
+      "resource": "part-34",
+      "name": "sensor-pod-body",
+      "color": [
+        0.8235294117647058,
+        0.8431372549019608,
+        0.8588235294117647,
+        1.0
+      ],
+      "metallic": 0.2,
+      "roughness": 0.35,
+      "glass": false,
+      "triangles": 2816,
+      "files": {
+        "part-34.bytes": "69de6a6264aafc2534fe1a6a56faa15bc9c6d04759ddde5443031bbdce5ff12f"
+      }
+    },
+    {
+      "resource": "part-35",
+      "name": "tembus_red.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        0.8156862745098039
+      ],
+      "metallic": 0.0,
+      "roughness": 0.7661633017218952,
+      "glass": false,
+      "triangles": 12256,
+      "albedo": "part-35-albedo",
+      "files": {
+        "part-35.bytes": "2942d68a4f1a667096a347c0529f07f5737bb49b990b5dc644a977d4341fa7ef",
+        "part-35-albedo.png": "cb6c0445a8dd3bdd66ca7b1dcb3e418135f5b45eb7c643dfcbc58d1bb0b30667"
+      }
+    },
+    {
+      "resource": "part-36",
+      "name": "texture_Buttons.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 3168,
+      "albedo": "part-36-albedo",
+      "files": {
+        "part-36.bytes": "83ce2829332c1fd81e1de83aa39996d8c6d48861869a9b33346f1cc5159eb948",
+        "part-36-albedo.png": "8b0521fdb2c3d8549e0091accdb80060cf1c5fe12ef06f6d99b4d2be6bd71263"
+      }
+    },
+    {
+      "resource": "part-37",
+      "name": "wheels.0",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.8235020314518136,
+      "glass": false,
+      "triangles": 1076,
+      "albedo": "part-37-albedo",
+      "files": {
+        "part-37.bytes": "583a0434c4406a1cdfeeb8f9b8266fa74369142f02f7e10a8685c0ac19e0eafb",
+        "part-37-albedo.png": "1db4455690419e9ea8d6aeb6b5ca9decb99aa59c0095693d8e1f1505ed9d79c7"
+      }
+    },
+    {
+      "resource": "part-38",
+      "name": "wheels.2",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 7680,
+      "albedo": "part-38-albedo",
+      "files": {
+        "part-38.bytes": "a986fbefa404f37183554a4a77aa7a47922d9d885f493386cb9c459307c409b9",
+        "part-38-albedo.png": "854170fda4640884d94aacea0f09fe9ee4091925e5d2869a6346fe2007343bc7"
+      }
+    },
+    {
+      "resource": "part-39",
+      "name": "wheels.3",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 5760,
+      "albedo": "part-39-albedo",
+      "files": {
+        "part-39.bytes": "593796958c81f1481494485ed2377d4727df663396ee625abfb5a9f42e15e1f7",
+        "part-39-albedo.png": "d976091bc8917e0e186f6fed0e2b4cd62abbab3d8894dbcbbba24d6017ea9879"
+      }
+    },
+    {
+      "resource": "part-40",
+      "name": "wheels.4",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.6,
+      "glass": false,
+      "triangles": 3024,
+      "albedo": "part-40-albedo",
+      "files": {
+        "part-40.bytes": "82f749e8d8e86fccb64f804ec7289fe14f484130d519fa9d15c0e02e2f0c2686",
+        "part-40-albedo.png": "714830baaceca178d428fd0cb515d612b40e040952acf0926c3fbf06a0b322c7"
+      }
+    },
+    {
+      "resource": "part-41",
+      "name": "wheels.6",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.683772233983162,
+      "glass": false,
+      "triangles": 74780,
+      "albedo": "part-41-albedo",
+      "files": {
+        "part-41.bytes": "861f380cf52e8e3137c431eaaab3cca5232a5c1878b9dbbc89c2768f26c1151e",
+        "part-41-albedo.png": "bba9ecb712f192e577fb9b49469f3e1ffbd1edf9e62d919ee3c331aef8a07a68"
+      }
+    }
+  ],
+  "scale": 0.0011410087890441761,
+  "illustrative": true,
+  "source": "Tesla 2018 Model 3 by Ameer Studio",
+  "source_url": "https://sketchfab.com/3d-models/tesla-2018-model-3-5ef9b845aaf44203b6d04e2c677e444f",
+  "license": "CC-BY-4.0",
+  "source_sha256": "78d13400b134a085b3a295935ca08d0eeec2a900e2b42060a4f188ac9e49f70f"
+}

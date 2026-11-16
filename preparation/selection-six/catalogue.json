@@ -278,7 +278,7 @@
       "presentation_profile": {
         "schema": 1,
         "source_sha256": "92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5",
-        "initial_content_multiplier": 8,
+        "initial_content_multiplier": 6.4,
         "subject_anchor_path": "/world/ego",
         "default_pin": true,
         "pin_available": true,

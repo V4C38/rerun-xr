@@ -5,7 +5,7 @@
 The persistent110mm glass/core/wisp sphere grows in with the logo. Voice interaction
 unlocks only after tutorial completion or skip and works across menus and recordings.
 English/Mandarin transcription, model reasoning and live speech use OpenAI directly;
-all four provided recordings and their verified knowledge companions stay on the
+all six current recordings and their verified knowledge companions stay on the
 headset. A PC is optional. The selected Alloy Round 2 profile is shared by live
 speech and 72 cached narration clips (36 per language). No local speech models are required. Spoken
 subtitles are disabled. The sphere follows the current subject, animates from actual
@@ -31,7 +31,7 @@ cannot silently replace it. Actual microphone-frame and word timestamps refine a
 reference when calibrated; otherwise activation remains the explicit fallback.
 
 The standalone OpenAI Responses loop runs directly from the headset using the
-private test credential. The paired host remains optional. Typed tools query evidence, focus and
+private test credential. The host remains optional. Typed tools query evidence, focus and
 highlight sources, display numbered/color-coded groups, move the timeline, control
 playback, construct plots and show original-frame 3D paths. `xr_narrate_focus`
 sequences short explanations with the corresponding visual focus and waits for
@@ -44,6 +44,8 @@ successful visual receipt. A confirmed preview cursor is reported separately fro
 an exact original event-frame replay.
 
 ## Data and examples
+
+The current six-recording delivery is documented in [bundled examples](BUNDLED_EXAMPLES.md). The specialist table and MRI inference details below record the earlier four-recording milestone; they describe retained capabilities and evidence, not the current catalogue or current MRI volume. Current MRI is a static 256×156×256 f16 volume with orthogonal slices, without inferred anatomy.
 
 Every native prepared export emits a semantic preparation job. The configured
 trusted-root worker extracts a source-bound SQLite companion, typed observations,
@@ -78,10 +80,10 @@ qualified wheel. The base worker uses Python's standard library. MRI preparation
 uses separately installed scientific dependencies; model weights and recordings
 are not included in the wheel.
 
-The standalone APK includes the four portable recording knowledge companions.
+The standalone APK includes the six portable recording knowledge companions.
 No PC or semantic broker is required for bundled recordings. An optional worker
 can prepare imported recordings, export portable companions and serve trusted
-PC-connected sources. Configure its own pairing token when using that gateway.
+PC-connected sources. Configure its loopback worker bearer token when using that gateway.
 
 Live reasoning, transcription and TTS use OpenAI. The private review credential
 is read from `~/.config/rerun-xr/pico-assistant/openai-api-key` (0600), or explicit
@@ -134,7 +136,7 @@ the configured repository directory by default. Reuse the configured shared Carg
 and sequential Unity caches. Qualification reports and captures for this task are
 under `Builds/ai-assistant`; the final user review is in `Development/Review Data`.
 
-Live OpenAI reasoning against all four local recording companions passed using
+At the historical four-recording milestone, live OpenAI reasoning against its four local recording companions passed using
 the private key. PICO microphone/audio routing, gaze timing, network playback,
 latency, memory pressure and long-session stability still require physical-headset
 qualification. Unity rendering and capture/API fixtures are software evidence.

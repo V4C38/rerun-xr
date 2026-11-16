@@ -1,5 +1,9 @@
 # Authentic M2 recording corpus
 
+This is the retained regression corpus, not the active application catalogue.
+See [bundled examples](../BUNDLED_EXAMPLES.md) for current recordings.
+
+
 Binary recordings, converted files and per-file provenance live under
 `$RERUN_XR_DATASETS/m2` on the external SSD. [m2.json](m2.json) tracks checksums,
 origin, license status and streams. It does not designate any demo as accepted.

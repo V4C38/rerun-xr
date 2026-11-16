@@ -34,7 +34,7 @@ FPS, and a 90 Hz runtime does not prove the app submits 90 frames per second.
 
 Production mesh draws now submit the original triangle index stream directly to
 the GPU. Previously every index invoked a vertex shader that fetched an index
-again, preventing post-transform vertex-cache reuse. ARKit retains all 1,119,791
+again, preventing post-transform vertex-cache reuse. The historical ARKit regression fixture retains all 1,119,791
 triangles and its 602,786 source vertices. The change reuses its existing GPU
 allocation with index/raw buffer targets; it creates no reduced mesh or extra
 geometry copy. Picking retains the original triangle order. Production shader
@@ -91,7 +91,7 @@ longer chains. Existing recordings can be losslessly re-encoded with
 `rerun_xr_package` `recheckpoint` Cargo example). The tool preserves asset IDs,
 compares every original boundary and adjacent timestamp plus sensor-step indexes,
 and publishes its output only after verification. Source packages stay intact.
-The three moving bundled examples have been re-encoded; MRI stays unchanged.
+The current five moving bundled examples use bounded state packs; MRI stays unchanged. State packs target 512 KiB (a single record up to 4 MiB may stand alone), blob packs remain 8 MiB, and unchanged optional metadata is omitted from deltas. Pinned bundled demand authentication and physically ordered reads avoid whole-recording scans on open. See [the current delivery and measurements](EXAMPLE_LOADING.md); ARKit above remains a historical regression fixture, not bundled content.
 
 Eight reusable file handles avoid repeatedly opening and checking the same packs.
 Reads retain two-worker/byte admission, serialized shared-handle offsets,

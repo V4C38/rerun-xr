@@ -39,7 +39,7 @@ Local macOS ARM64 acceptance: all eight cases passed against host SHA256
 27 checks and seven seeks each. Evidence is on the external SSD at
 `Builds/sdk-matrix-next/portable-final`. The manual GitHub workflow
 `.github/workflows/sdk-compatibility.yml` repeats this matrix on Ubuntu using
-locked host dependencies and isolated SDK environments. The actual [Linux x86_64 run](https://github.com/V4C38/pico-rerun-integration/actions/runs/39691128976) passed all eight cases at commit `ec35d34`. Its downloaded logs,
+locked host dependencies and isolated SDK environments. The actual [Linux x86_64 run](https://github.com/V4C38/pico-rerun-xr/actions/runs/39691128976) passed all eight cases at commit `ec35d34`. Its downloaded logs,
 original SDK recordings and verification receipts are retained at
 `Builds/sdk-matrix-next/linux-39691128976`. This confirms the producer matrix;
 optimized distribution installation and Linux ARM64 qualification remain separate.

@@ -12,4 +12,14 @@ The UI reuses ConnectWizard pointer kind 20, including controller rays, hand nea
 
 Verification: RecordingBrowserChecks covers malformed catalogs/headers, atomic publication, original IDs, initial choice, reopen, reverse, cancel-to-captured-cursor, 1,000 bounded model switches, stale queued source controls and a real WebSocket source reset. RecordingBrowserReplayVerification.Run is the production Unity entry point for the two-recording authored SDK supplement. It exercises actual pointer selection/cancel, hidden-view reset, source isolation, reopen/reverse and screenshots. Hardware execution remains a separate gate.
 
-Integrated Unity verification passes ten actual pointer dispatches through initial cancel/back navigation, source switch/reopen/reverse, captured-cursor cancellation, original source isolation and subscription acknowledgements. Server regressions pass same-source activation fencing, cross-source serial continuity, ordinary delivery inheritance and invalid-request rollback. Fresh development-signed ARM64 IL2CPP APK `7b983d069422b6cb8d0af52d10cd23d1a4f892e5863f5c2a14d3cbfd0a40db04` passes the complete package guard chain. The multi-store regression source preserves all 45 original decoded SDK messages in one indexed RRD; independently concatenated RRD stream paging has a separate compatibility regression.
+The following is historical recording-browser milestone evidence; see [current integration evidence](SIX_RECORDINGS_INTEGRATION.md) for the latest APK. Integrated Unity verification passes ten actual pointer dispatches through initial cancel/back navigation, source switch/reopen/reverse, captured-cursor cancellation, original source isolation and subscription acknowledgements. Server regressions pass same-source activation fencing, cross-source serial continuity, ordinary delivery inheritance and invalid-request rollback. Fresh development-signed ARM64 IL2CPP APK `7b983d069422b6cb8d0af52d10cd23d1a4f892e5863f5c2a14d3cbfd0a40db04` passes the complete package guard chain. The multi-store regression source preserves all 45 original decoded SDK messages in one indexed RRD; independently concatenated RRD stream paging has a separate compatibility regression.
+
+## Recorded entities within one recording
+
+This host recording selector is distinct from **Recorded entities**. The entity
+panel lists the entire recording catalogue plus current contributors, retaining
+original IDs and inactive entries labelled “No current presentation” without an
+eye toggle. It uses the available body height, normally eight rows in the default
+three/four-window layout, with at most 32 recycled visible rows. Contextual Page
+up/down buttons and a range label reach all entries; optional controls reserve
+space only when visible. See [UI regression checks](UI_REGRESSIONS.md).

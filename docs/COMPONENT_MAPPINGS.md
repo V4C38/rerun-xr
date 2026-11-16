@@ -1,5 +1,10 @@
 # Recorded categorical component mappings
 
+Build hashes and acceptance counts on this page record the original feature
+milestone. See [current integration evidence](SIX_RECORDINGS_INTEGRATION.md) for
+the latest inspected runtime, catalogue and APK.
+
+
 The minor-1 `component_mappings` extension is scoped to `StateTimeline` and
 `BarChart`. Negotiation also requires the corresponding provider and multi-view.
 Legacy peers keep the existing payload and explicit unsupported-mapping cards.

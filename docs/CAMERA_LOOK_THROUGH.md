@@ -1,5 +1,10 @@
 # Calibrated camera views
 
+Build hashes and acceptance counts on this page record the original feature
+milestone. See [current integration evidence](SIX_RECORDINGS_INTEGRATION.md) for
+the latest inspected runtime, catalogue and APK.
+
+
 Camera image, depth and video panels expose **Look through camera** in their title row when a delivered pinhole links to that source. The entity browser's **Camera** action provides the same access when a recorded layout hides title bars. Clicking ordinary image content still selects and fits its source bounds.
 
 The action opens one monoscopic scene viewport. It uses the original camera's right/down/forward affine pose, focal lengths, principal point and resolution, including an off-center projection. It preserves headset pose, workspace placement, playback cursor and source identity. It renders the visible spatial membership using shared completed GPU resources; it neither subscribes hidden views nor duplicates source blobs. Source camera image planes and video planes are excluded from this scene pass so they cannot cover the calibrated scene with a near image quad. Its own pinhole frustum is suppressed in this pass. Ordinary spatial rendering remains unchanged.

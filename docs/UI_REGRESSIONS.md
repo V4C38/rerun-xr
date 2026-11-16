@@ -11,7 +11,7 @@ scripts/verify-ui.py --android --private-voice`. This mode requires the configur
 local credential, verifies its packaged resource and runs an uncached live voice
 chain; public CI and public APKs remain credential-free.
 For a separately materialized recording selection, pass `--selection-root`
-with the same output directory used by `integrate-selection.py`, or set
+with the same output directory used by the preparation pipeline, or set
 `RERUN_XR_SELECTION_ROOT`. The replay suites and APK inspection use that one
 selection root; existing qualified package directories are preserved.
 Empty-panel renders establish layout, not populated-data acceptance. Library
@@ -21,13 +21,15 @@ the real bundled archives.
 Run `scripts/dev run -- python3 scripts/verify-local.py --existing-build` for the
 retained Rust/WebSocket/managed replay fixtures. `dotnet run --project
 clients/dotnet/RerunXRClient.Tests -- loop-only` independently checks the playback
-loop policy; this check also runs in `ui-regressions.yml`.
+loop policy. The automatic [unit-test workflow](../.github/workflows/unit-tests.yml)
+runs the Python/managed client and Rust suites; Unity/Android qualification uses
+the local gate above.
 
 ## Navigation contract
 
 Home opens Desktop connection, Local replays, Settings or Panels. Connection
-opens QR scan or computer/PIN selection; manual entry and pairing approval stay
-in that branch. An already connected host exposes its recordings from connection
+opens QR scan or six-digit PIN location; manual host address entry stays
+in that branch. These use plain LAN HTTP/WebSocket without computer approval. An already connected host exposes its recordings from connection
 options. Local replays expose installed/bundled recordings and, when configured,
 the downloadable example catalogue and its details. Settings contains resource
 cache and saved hosts. Panels restores closed/minimized windows without closing
@@ -67,10 +69,22 @@ Playback loop is one app-session setting shared by both timelines, initially
 off; it repeats the full finite recording and preserves speed. Source/timeline
 changes, pending seeks, pause and ineligible sources reset its restart latch.
 
+Recorded entities uses the complete catalogue plus current contributors, retaining
+original IDs. Inactive rows show “No current presentation” and no eye toggle.
+Available panel height determines row count (normally eight with three/four
+windows, at most 32 recycled rows). Contextual Page up/down buttons and range text
+reach the remaining entries. Tests cover complete catalogue coverage, page bounds,
+resize, source switching and visibility actions. Optional controls occupy space
+only while shown. This is separate from the five-recordings-per-page host browser.
+
+Every visible button uses the shared 0.5-second admission delay. Hiding/showing or
+focus/pause recovery restarts admission; an early rejected press must be released
+before another press can activate it.
+
 ## Evidence boundaries
 
 The audit renders fourteen menu pages, thirteen recorded/workspace panels,
-a populated README and both timelines. Layout assertions cover 118 controls,
+a populated README and both timelines. Layout assertions cover production controls,
 including header clearance, minimum hit size, containment and overlap. Frames
 grow above existing data/control areas, and workspace fit uses those real sizes.
 The inspector, linked playback and teleoperation use larger text and standard
@@ -88,11 +102,12 @@ not establish physical headset readability, tracking quality, sustained playback
 throughput or Wi-Fi/thermal acceptance. Android installation and in-headset input
 must be reported separately from Editor and package checks.
 
-The subsequent headset corrections and stronger original-data checks are described
-in UI_FOLLOWUP.md. The current gate also includes continuous MRI
-drag, original-example playback/plots, and the managed pause-boundary regression.
-
-The subsequent interaction, camera-depth, cancellation and CI changes are recorded in UI polish. Portable unit suites run through `python3 scripts/run-unit-tests.py`, matching the automatic GitHub workflow.
+The current gate includes continuous MRI drag, original-example playback/plots,
+and the managed pause-boundary regression. `UiExamplesReplayVerification` invokes
+`RecordingCancellationVerification.Check`; do not launch a competing duplicate
+cancellation scenario. [Loading evidence](EXAMPLE_LOADING.md) records the final
+content delivery and source-bound benchmark. Portable unit suites run through
+`python3 scripts/run-unit-tests.py`, matching the automatic GitHub workflow.
 
 ## English and Simplified Chinese
 
@@ -139,3 +154,20 @@ Latin/Chinese overlay and saves `mixed-script-overlay.png`; review inspection mu
 also check actual narration frames in the encoded video.
 Keep TMP-managed fallback materials cached; do not copy/reassign them on every
 text reveal frame. Their parent-owned overlay material supplies the font styling.
+
+## Final-pass and repair workflow
+
+Finish implementation before the full relevant validation pass. The current
+selection is `Development/Builds/example-loading`; use
+`--selection-root /Volumes/M2_EXT_1/Development/Builds/example-loading`.
+`--defer-package` places packaging after software qualification instead of the
+default early build. After targeted repairs, rerun affected checks and actual
+dependents only. `--package-only` builds/inspects the APK using separately retained
+software evidence; it does not rerun software checks.
+
+When a failed Python full pass has separately proven targeted repairs, the
+explicit `--python-repair-coverage SPEC` receipt records that provenance as
+`passed_with_targeted_repairs`; never edit a receipt to imply a fresh full pass.
+[Current integration evidence](SIX_RECORDINGS_INTEGRATION.md) identifies the
+qualified build. Its fresh visual review is English; Chinese visual qualification
+remains opt-in even though both language catalogues receive structural checks.

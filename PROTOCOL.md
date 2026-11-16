@@ -949,13 +949,14 @@ explicit failures, not empty observations. Exact source timestamps are decimal
 strings. Command delivery remains distinct from renderer presentation and actual
 narrator audio playback.
 
-`POST /v1/assistant/speech` provisions the local speech pack over the same paired
-TLS gateway. It does not accept model tools or recording paths. The fixed worker
+`POST /v1/assistant/speech` provisions the local speech pack over the same plain
+LAN HTTP gateway. The host supplies the bearer credential to its loopback worker.
+The route does not accept model tools or recording paths. The fixed worker
 pack is explicitly configured by `--speech-pack`; its manifest and all inventoried
 files are hash-verified before serving. The manifest operation returns its exact
 base64 bytes and SHA-256. The chunk operation accepts an exact inventoried `path`,
 integer `offset`, and integer `limit` of 1–262144; it returns exact bytes as base64
 with the path, offset and total length. The headset validates the pinned manifest,
 exact lengths and complete file hashes before atomic installation. Speech inference
-remains local, and installed packs work offline. Existing 2 MiB admission and paired
+remains local, and installed packs work offline. Existing 2 MiB admission and host
 credential substitution apply; this route requires no OpenAI key.

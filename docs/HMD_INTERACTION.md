@@ -9,3 +9,9 @@ Wrist gear controls reopen navigation. The menu follows the head until grabbed; 
 QR connection setup uses PICO CameraPack on Android. Permission denial, unsupported capture and startup timeout retain manual address/PIN entry. See [connection setup](CONNECTIVITY.md).
 
 For rendering budgets and quality adaptation, see [headset performance](HMD_PERFORMANCE.md).
+
+**Recorded entities** lists the complete recording catalogue, including entries
+without a current presentation. It fills the available panel height and exposes
+contextual Page up/down controls when more rows exist; see [the browser guide](RECORDING_BROWSER.md#recorded-entities-within-one-recording).
+Every visible button rejects activation for its first 0.5 seconds through the
+shared admission owner. Release an early press before pressing again.

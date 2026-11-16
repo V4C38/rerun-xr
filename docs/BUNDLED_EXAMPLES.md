@@ -1,100 +1,56 @@
-# Bundled offline recordings
+# Bundled examples
 
-The target catalogue contains six source-verified recordings: Hong Kong Go2,
-AIST towel folding, PandaSet street sensors, HO-Cap hand–object interaction,
-OpenNeuro structural MRI and MASt3R-SLAM reconstruction. Mid360 is absent because
-the publisher's actual source object is unavailable. The former ARKitScenes,
-URDF, apartment Go2 and full-face MRI are retired from this catalogue.
+The current development catalogue contains six recordings, in this menu order:
 
-The immutable source preparation remains under `Builds/selection-seven/handoff`.
-App-ready bounded-checkpoint derivatives, canonical RXBA archives and verification
-receipts are under `Builds/selection-six-integration`. Recheckpointing compares
-all original boundary/adjacent states, source-step index bytes and retained
-resources. It preserves original source hashes, clocks, provider omissions and
-`complete=false`. Source RRDs are never included in the APK.
+| ID | Content and retained span | Display delivery |
+| --- | --- | --- |
+| `go2-moving` | Hong Kong Go2; approximately 59.994 s from source 449–509 s | Prior-only map capped at 200,000 exact source points; original live LiDAR, RGB and poses retained. Opens at +0.04 s. |
+| `nuscenes` | Street sensors; 19.149566 s on the recorded clock | Six 640×360 cameras, LiDAR, radar and annotations; lossless timeline repack. |
+| `hocap` | Hand–object interaction; source frames 0–790, every third frame plus endpoint (265 samples) | Eight depth cameras at 160×120; original RGB retained. Approximately 26.33 s authored playback does not establish capture FPS. |
+| `ur5-hanoi` | UR5e manipulation; 103.298 s, 1,030 samples on the source clock | Side depth 320×180; both 640×360 RGB streams and 13 robot channels retained. |
+| `openneuro-mri` | Static 256×156×256 f16 volume | Original package; three independent orthogonal slices. |
+| `mast3r-slam` | Source frames 1200–2522 | Original 512×288 imagery and reconstruction; lossless timeline repack. Capture FPS and metric scale are not verified. |
 
-Run these worktree-aware commands through the configured environment:
+The Go2 ID refers to the Hong Kong recording. Apartment Go2, ARKitScenes, URDF,
+AIST and PandaSet are previous selections or regression fixtures, not entries in
+this catalogue. Mid360 remains unavailable. Source/store/manifest identities
+prevent old recording state from being reused for a replacement source.
 
-```sh
-python3 scripts/integrate-selection.py prepare
-python3 scripts/integrate-selection.py archive
-python3 scripts/prepare-selection-knowledge.py
-python3 scripts/integrate-selection.py materialize
-python3 scripts/integrate-selection.py verify-apk --apk /absolute/path/to/build.apk
-```
+## Preparation and integrity
 
-The native `prepare` step uses the shared release `rerun_xr_package` recheckpoint
-example, which invokes the same current implementation as the desktop preparer.
-It never changes the original prepared package. Semantic specialists regenerate
-their actual companions after recheckpointing, against the final manifest hashes.
-`prepare-bundled-examples.py` remains a compatibility entrypoint; its old four-source
-fetch/re-export implementation has been retired.
+Use [the loading recipe and commands](EXAMPLE_LOADING.md). The tracked recipe is
+`preparation/selection-six/loading.json`; retained inputs are in
+`Development/Builds/recording-corrections/packages` and generated delivery is in
+`Development/Builds/example-loading`. Several original RRDs are unavailable, so
+this is a verified package-to-package derivation, not a fresh source acquisition.
+The older `integrate-selection.py` pipeline is not the current reproduction path.
 
-The index is mirrored in Resources and StreamingAssets and includes six canonical
-`<id>.rxba.zst` archive names. Each archive is independently round-trip checked
-against every manifest member. The existing one-delta reconstruction limit,
-1 GiB uncompressed content, 4096-file count, safe paths and 8 MiB zstd-window
-bounds remain enforced. The decimal APK cap is **599,000,000 bytes**. Final size
-is checked from the actual APK, including intros, narration and local knowledge.
+All six compressed archives total 349,194,880 bytes. No recording is shortened or
+further temporally subsampled for this loading change. Exact depth subsets and
+the Go2 map subset reduce display payloads without inventing observations;
+source-index mappings and adjusted intrinsics retain the sampled rays. Original
+RGB, clocks, source identities and semantic facts remain source-bound.
 
-## Independent bundled qualification
+Pinned bundled packages authenticate metadata and state before use, then validate
+resources on demand. Generic imports retain full verification. Cold extraction
+hashes the archive while decompressing and publishes only validated complete
+output. Resource reads are physically ordered with at most two jobs; cancellation
+retains bounded ownership. See [loading](EXAMPLE_LOADING.md) for limits and timings.
 
-An incomplete generic export does not become complete through successful app
-integration. The signed application index carries an independent runtime receipt
-bound to source, playback manifest, archive, semantic revision and portable
-companion hashes. Each software qualification check defaults to false until its
-matching proof is supplied through `--runtime-proof`. Public release requires all
-runtime checks and a separately reviewed, source-bound redistribution clearance.
-Normal imported/downloaded incomplete packages retain their original restrictions.
+Bundled portable knowledge works without a computer. Preparation and rendering
+coverage remain explicit: registered UR5e depth does not establish robot-base
+registration or fabricated forward kinematics; MRI slices are not inferred
+anatomy; MASt3R does not establish a calibrated metric trajectory.
 
-Publisher notices and their exact source evidence are copied to StreamingAssets
-under `RerunXRExamples/notices`, with a hash-bound `data-notices.json` catalogue.
-The authored changes describe calibrated HO-Cap depth/cloud/hand/object derivations,
-AIST's nominal clock, sampled PandaSet points, MRI f16 narrowing and the bounded
-MASt3R reconstruction accurately. Data retains its own licence, separately from
-MIT application code.
+## Rights and qualification
 
-AIST, PandaSet, HO-Cap and MRI have identified source grants and retained notices.
-Hong Kong and MASt3R recording-specific redistribution grants remain unresolved.
-They can be exercised in local/editor development qualification, but the single
-six-recording public-release gate remains closed until clearance is documented.
-No automatic private/public catalogue split is generated.
+[The current rights ledger](SIX_RECORDINGS_RIGHTS.md) is authoritative. Go2's
+Apache-2.0 contribution grant is identified; MASt3R rights remain unresolved and
+block public distribution of the complete catalogue. nuScenes retains its
+noncommercial share-alike licence and dataset terms. Delivery transformations do
+not clear rights or repair incomplete original-source qualification.
 
-## Presentation
-
-Hong Kong opens its late, mature-map excerpt. PandaSet begins 0.2 seconds after
-its initial camera-only prefix. AIST uses its explicitly derived nominal clock;
-HO-Cap retains original frame indices with presentation cadence. MRI is static
-navigation with three independent slices. MASt3R retains original frame indices
-without inventing capture FPS or metric scale. True-size controls are offered
-only for source-verified metric recordings. Spatial-fit bounds are derived into
-the application index without modifying source manifests or semantic bindings.
-
-Only the current six archive inventory is accepted in final APK verification;
-obsolete replay archives are rejected rather than silently carried forward.
-
-## Installed cache retirement
-
-Once all six runtime qualifications are supplied, the catalogue enables a narrow
-app-owned cache migration. It waits for the replacement scene to become ready,
-then retires only superseded hash directories under known bundled IDs. A source
-request/generation change aborts migration. Current catalogue/active identities,
-unknown IDs, custom imports, linked paths and active package readers are retained.
-Package roots stay leased through disposal until borrowed read/verification jobs
-finish, preventing cache deletion beneath those jobs.
-
-After replacement qualification, materializing into a checkout that previously
-contained the old generated recordings must use `materialize --retire-obsolete`.
-Install the new six-entry AssistantKnowledge registry/resources first. The flag
-validates all six archives, thumbnails, knowledge bindings, credits, notices and
-optional anchors before preflighting any deletion. It removes only the known
-retired ARKitScenes/URDF/old-MRI archives and knowledge JSON/meta files, plus the
-old generated Go2 ZIP alias. Custom files, imports, source datasets, builds and
-tracked presentation assets are preserved. The default remains non-deleting.
-Retirement records removed paths, logical bytes and actual filesystem free-space
-before/after; concurrent build activity can affect the measured free-space delta.
-
-Readable data credits are mirrored into `RerunXR/Examples/DataCredits` for the
-runtime credits view. The mirror retains exact publisher text where supplied,
-including the full PandaSet Dataset Terms, with source credits and a separate
-accurate description of the application-derived presentation changes.
+[Current integration evidence](SIX_RECORDINGS_INTEGRATION.md) identifies the
+qualified runtime, APK and review media. Software and Unity evidence do not
+establish physical-headset performance. Earlier seven-recording preparation and
+rights documents are historical records, not the active catalogue.

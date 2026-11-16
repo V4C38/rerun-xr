@@ -26,3 +26,19 @@ The optional `scripts/dev` launcher uses a local workspace configuration; it is 
 Keep compiler caches and generated artifacts outside source control. Preserve dataset provenance and third-party notices.
 
 Ordinary Android builds do not embed provider credentials. Public packages are checked by `python3 scripts/verify-public-apk.py --apk PATH`. Explicit private builds require `RERUN_XR_PRIVATE_OPENAI=1` and must not be distributed publicly.
+
+## Current content and documentation workflow
+
+Use the [documentation index](README.md), [catalogue](BUNDLED_EXAMPLES.md),
+[loading recipe](EXAMPLE_LOADING.md) and [qualified build](SIX_RECORDINGS_INTEGRATION.md).
+The active materialized selection root is `Development/Builds/example-loading`.
+Reuse the configured external `CARGO_TARGET_DIR`; install runnable preparation
+tools in `Development/Toolchains/rerun-xr/bin`, outside disposable build outputs.
+
+Complete implementation before one full relevant validation pass. Repair failures
+with affected checks and actual dependents, retaining valid unchanged results.
+Before Unity UI commits, run the required UI/Android gate and inspect screenshots;
+create and inspect requested review media before committing, then bind hashes.
+For documentation-only changes, inspect formatting, diffs, links and referenced
+images; do not run application builds or tests. Documentation commits do not
+change an existing APK or the runtime identity bound to review media.

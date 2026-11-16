@@ -12,7 +12,7 @@ descriptor avoids circular hashes and does not modify the immutable playback
 manifest. Duplicate exports can have separate jobs and share one semantic content
 identity.
 
-Start the paired host worker with administrator-selected directories:
+Start the host worker with administrator-selected directories:
 
 ```sh
 python3 -m assistant.broker \
@@ -44,19 +44,28 @@ need partitioning rather than silently dropping evidence.
 
 `prepare-selection-knowledge.py` invokes this same preparation stage after final
 package attachments and fit transforms. Its catalogue includes semantic identity,
-profile, paired-host transport and source verification. `--semantic-mode off` is
+profile, host transport and source verification. `--semantic-mode off` is
 an explicit diagnostic bypass. A future upload service must enqueue through this
 same post-publication stage.
 
+## Current bundled delivery
+
+The active six recordings and source limitations are listed in [bundled examples](BUNDLED_EXAMPLES.md).
+The current [loading derivative pipeline](EXAMPLE_LOADING.md) rebinds verified
+portable snapshots to new replay hashes while retaining existing source facts.
+It does not rerun inference or claim fresh acquisition of missing originals.
+ARKit/URDF specialist examples below describe supported imported or historical
+recordings, not the current catalogue.
+
 ## Standalone bundled knowledge
 
-All four bundled examples have local query companions installed with the app.
+All six bundled examples have local query companions installed with the app.
 The headset uses `AssistantLocalQueryClient` through the same
-`IAssistantQueryClient` contract as the optional paired host. It verifies the
+`IAssistantQueryClient` contract as the optional host. It verifies the
 companion checksum and exact active source/replay/StoreID/semantic binding before
 answering recording queries. It does not run Python, SQLite, segmentation or an
 LLM on the headset. Cloud reasoning and live speech still require internet;
-questions about these four recordings do not require a paired computer.
+questions about these six recordings do not require a connected computer.
 
 `scripts/prepare-assistant-knowledge.py` materializes the flat Unity Resources
 registry and companions from the exact external inputs pinned in
@@ -97,7 +106,7 @@ clears, missing samples and nonfinite values remain explicit. The XY trajectory
 operation advertises source scalar axes; a physical world frame and units are
 not inferred from plot names.
 
-All four bundled profiles have actual source inventory, initial representation
+All six bundled profiles have actual source inventory, initial representation
 evidence and original prepared measurement/text streams where the package exports
 them. Coverage remains partial because native component preparation follows
 blueprint-selected providers. Broad raw-source enumeration, frame-resolved robot

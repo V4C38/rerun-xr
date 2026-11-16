@@ -1,5 +1,10 @@
 # Native spatial presentation parity
 
+Build hashes and acceptance counts on this page record the original feature
+milestone. See [current integration evidence](SIX_RECORDINGS_INTEGRATION.md) for
+the latest inspected runtime, catalogue and APK.
+
+
 This feature implements TransformAxes3D and round line caps/joins, and closes native primitive broadcasting/style differences. Source semantics are pinned to Rerun `da3164fcb09437b5b32375460a8626cd3f960ddd` (`crates/views/re_view_spatial/src/visualizers/transform_axes_3d.rs`, `utilities/proc_mesh_vis.rs`, `shared_fallbacks.rs`, and `crates/viewer_support/re_renderer/shader/lines.wgsl`). The synthetic SDK corpus is regression evidence, not an authentic robotic recording.
 
 ## Source, wire, and presentation
@@ -13,10 +18,12 @@ This feature implements TransformAxes3D and round line caps/joins, and closes na
 
 ## Portable and ordinary-source verification
 
+These commands reuse the configured external Cargo target directory; do not create or copy a compiler cache for each verification run.
+
 ```sh
-scripts/dev run env CARGO_TARGET_DIR="$RERUN_XR_BUILDS/paging-next/cargo" CARGO_INCREMENTAL=0 cargo test --manifest-path server/Cargo.toml -p rerun_xr_ingest --all-features axes::tests -j1
-scripts/dev run env CARGO_TARGET_DIR="$RERUN_XR_BUILDS/paging-next/cargo" CARGO_INCREMENTAL=0 cargo test --manifest-path server/Cargo.toml -p rerun-xr-server spatial_parity_tests -j1
-scripts/dev run env CARGO_TARGET_DIR="$RERUN_XR_BUILDS/paging-next/cargo" CARGO_INCREMENTAL=0 cargo run --manifest-path server/Cargo.toml -p rerun_xr_ingest --all-features --example export-spatial-parity -- "$RERUN_XR_BUILDS/spatial-parity/source.rrd"
+scripts/dev run env CARGO_INCREMENTAL=0 cargo test --manifest-path server/Cargo.toml -p rerun_xr_ingest --all-features axes::tests -j1
+scripts/dev run env CARGO_INCREMENTAL=0 cargo test --manifest-path server/Cargo.toml -p rerun-xr-server spatial_parity_tests -j1
+scripts/dev run env CARGO_INCREMENTAL=0 cargo run --manifest-path server/Cargo.toml -p rerun_xr_ingest --all-features --example export-spatial-parity -- "$RERUN_XR_BUILDS/spatial-parity/source.rrd"
 ```
 
 `python3 scripts/generate-spatial-parity-goldens.py` independently emits little-endian wire fixtures and analytic cap/head probes. `scripts/verify-spatial-parity.py --server HOST --recording SOURCE.rrd --reference tests/fixtures/spatial-parity.json --output OUTPUT.json` owns and reaps an ordinary paged host (add `--eager` for eager replay). It verifies current placement, exact native payloads, inherited colors, zero radii, stable per-view IDs/shared blobs, repeated/reverse seeks, clears, hidden-view suppression, and legacy diagnostics. `OUTPUT.render.json` contains the exact public-wire primitive frames for the production GPU helper.

@@ -1,5 +1,10 @@
 # Seven-recording external preparation
 
+> Historical preparation brief. The branch ownership and staged selection below
+> describe an earlier handoff, not the current application. Use [current bundled
+> examples](BUNDLED_EXAMPLES.md), [loading preparation](EXAMPLE_LOADING.md) and
+> [integration evidence](SIX_RECORDINGS_INTEGRATION.md) for implementation today.
+
 This branch owns offline source/conversion and staged handoff artifacts only.
 It must not modify the active Unity project, Resources, StreamingAssets, installed
 catalogues, current assistant knowledge registry, review videos or shared build outputs.

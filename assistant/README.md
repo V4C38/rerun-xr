@@ -1,6 +1,6 @@
 # Assistant host components
 
-The paired-host model adapter uses Python's standard library and keeps provider credentials on
+The host-side model adapter uses Python's standard library and keeps provider credentials on
 the host. Explicitly authorized private PICO APKs can instead call OpenAI directly as described below.
 Recording preparation and source access are separate concerns from model
 inference. Install the worker separately from the native host; it then runs from
@@ -30,19 +30,20 @@ installation.
 ## OpenAI adapter
 
 Set `OPENAI_API_KEY` and `RERUN_XR_ASSISTANT_TOKEN` in the host environment. The latter
-must contain at least 32 characters and is a separate client credential. Never
-commit either value. The paired-host configuration does not embed the provider key in the APK.
+must contain at least 32 characters and authenticates the loopback worker. Never
+commit either value. The host-side configuration does not embed the provider key in the APK.
 
 ```sh
 python3 -m assistant.broker --port 9890
 ```
 
-The adapter listens on loopback. The native host exposes the same endpoints over
-its existing paired TLS listener when `RERUN_XR_ASSISTANT_TOKEN` is configured.
-Give both processes the same worker token; the native host substitutes that token
-after validating the client's existing paired credential. `RERUN_XR_ASSISTANT_PORT`
-selects the loopback worker port (9890 by default). This mode uses the paired
-host URL/certificate and does not deliver the worker token or OpenAI key to the headset.
+The adapter listens on loopback. The native host proxies these endpoints over
+its plain LAN HTTP listener when `RERUN_XR_ASSISTANT_TOKEN` is configured.
+Give both processes the same worker token; the native host supplies that bearer
+credential to the worker. `RERUN_XR_ASSISTANT_PORT` selects the loopback worker
+port (9890 by default). The headset connection has no paired certificate or
+client credential. The worker token and OpenAI key remain on the host. See
+[connection setup](../docs/CONNECTIVITY.md).
 
 For the user's explicitly authorized private PICO APKs, set `RERUN_XR_PRIVATE_OPENAI=1` explicitly. Only then the Android build reads
 `~/.config/rerun-xr/pico-assistant/openai-api-key` when present. Ordinary builds do not read this file. A scoped build step
@@ -57,10 +58,10 @@ private headset, not public distribution. The direct client sends requests only 
 `https://api.openai.com/v1/responses`, with the same bounded tools and canonical
 `system-prompt.txt` instructions as the host adapter. Run
 `python3 scripts/prepare-assistant-policy.py --verify` to check the portable policy export.
-The four bundled recordings include local source-bound knowledge and require no paired host;
-PC pairing remains optional for streaming, imports and desktop preparation.
+The six bundled recordings include local source-bound knowledge and require no computer;
+a computer connection remains optional for streaming, imports and desktop preparation.
 
-`POST /v1/assistant/responses` requires a bearer client token. The JSON body accepts
+Direct access to the loopback worker’s `POST /v1/assistant/responses` requires its bearer token. The native host gateway supplies that token for headset requests. The JSON body accepts
 `model`, `input`, `tools`, and `context`. Models are limited to [`gpt-6.1-sol`](https://developers.openai.com/api/docs/models/gpt-6.1-sol) and
 [`gpt-6-astra`](https://developers.openai.com/api/docs/models/gpt-6-astra); tools must be custom functions with `xr_` names. Provider-hosted shell
 and other built-in tools are not accepted. The adapter enforces a 2 MiB request/
@@ -115,8 +116,8 @@ presentation require their separate qualification gates.
 
 ## Standalone cloud speech
 
-The headset includes all four recordings and their verified portable knowledge
-companions. Pairing a PC is optional; menus, examples and recording playback work
+The headset includes all six recordings and their verified portable knowledge
+companions. Connecting a PC is optional; menus, examples and recording playback work
 offline. Dynamic AI conversation requires internet access to OpenAI.
 
 Speech recognition uses `gpt-transcribe`; live synthesis uses `gpt-4o-mini-tts`

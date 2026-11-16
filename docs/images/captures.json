@@ -1,0 +1,36 @@
+{
+  "runtime_commit": "0489bcb9b21234432ef89f9c3f47727f87b8e074",
+  "capture_kind": "Unity application rendering",
+  "captures": [
+    {
+      "file": "rerun-xr-go2.png",
+      "source": "12-go2-moving-replay.png",
+      "sha256": "b5e9c3dbdbec98b805ae7f7793b93eb39ca7ffd0f38b42e5e0d621e81474bb87"
+    },
+    {
+      "file": "rerun-xr-nuscenes.png",
+      "source": "16-nuscenes-replay.png",
+      "sha256": "ba90b61d9526e741250034ad1f64da09a721533d6c9f96576591d3d4f72abe86"
+    },
+    {
+      "file": "rerun-xr-hocap.png",
+      "source": "18-hocap-replay.png",
+      "sha256": "09444f772191611806a4d384c2c84d64873a1fead7e890ffa4450f78e30998d6"
+    },
+    {
+      "file": "rerun-xr-ur5.png",
+      "source": "14-ur5-hanoi-replay.png",
+      "sha256": "376f4aa8a97bb80c055ed6c846b48ef23bcd6ff4a1f7a3c4010d7987c4ce23ae"
+    },
+    {
+      "file": "rerun-xr-mri.png",
+      "source": "20-openneuro-mri-replay.png",
+      "sha256": "e82000622c60fc9cb7aba0d63c92b7b0451164d6c29116c43c5d2998c0adac47"
+    },
+    {
+      "file": "rerun-xr-mast3r.png",
+      "source": "22-mast3r-slam-replay.png",
+      "sha256": "5f8bae29cc8802a9c2c1688d4cd73b04e8400af0798f6dac28399b427289de7f"
+    }
+  ]
+}

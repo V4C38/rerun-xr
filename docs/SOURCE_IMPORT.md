@@ -1,5 +1,10 @@
 # Ordinary source importing
 
+Build hashes and acceptance counts on this page record the original feature
+milestone. See [current integration evidence](SIX_RECORDINGS_INTEGRATION.md) for
+the latest inspected runtime, catalogue and APK.
+
+
 `rerun-xr-server open PATH_OR_HTTP_URL` uses the pinned Rerun source/importer dispatcher for non-RRD files and dataset directories. `--file` remains equivalent. Local `.rrd` files retain the accepted bounded paging path; `--eager-file` selects the direct recording reader, and `.rbl` uses that direct reader. URLs always use the source path, including URLs whose suffix is `.rrd`.
 
 The host enables the pinned image, video, MCAP, LeRobot, Parquet and Puffin importer features; MCAP also enables upstream URDF. Existing always-available audio, mesh/point-cloud and text importers remain registered. This matches the upstream CLI importer set rather than implementing a second file decoder. Native AssetAudio, AssetVideo, Mesh3D/Asset3D and other imported archetypes use their accepted source/provider/rendering paths. Local raw assets retain their original parent directory as the bounded CPU resource base for sibling OBJ/MTL/glTF resources; HTTP sources do not fetch external mesh dependencies implicitly.

@@ -1,5 +1,10 @@
 # Independent retained placements
 
+Build hashes and acceptance counts on this page record the original feature
+milestone. See [current integration evidence](SIX_RECORDINGS_INTEGRATION.md) for
+the latest inspected runtime, catalogue and APK.
+
+
 Geometry and its transform owners have separate source clocks. Lowering point,
 mesh, image or depth delivery does not lower the transform clock implicitly.
 Tree transforms, pinhole calibration and coordinate-frame owners use their own

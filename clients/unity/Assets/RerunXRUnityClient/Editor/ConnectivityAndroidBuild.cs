@@ -7,7 +7,7 @@ using UnityEditor.Android;
 using UnityEditor.Build;
 namespace RerunXR.Spikes.Editor
 {
-    /// <summary>Adds the verified connect-code intent to the actual configured Unity activity.</summary>
+    /// <summary>Enables plain LAN connections and attaches the connect-code intent to Unity's activity.</summary>
     public sealed class ConnectivityAndroidBuild:IPostGenerateGradleAndroidProject
     {
         public int callbackOrder=>900;
@@ -29,6 +29,7 @@ namespace RerunXR.Spikes.Editor
             var activities=manifest.Root?.Element("application")?.Elements("activity");if(activities==null)return false;
             var activity=activities.FirstOrDefault(item=>item.Elements("intent-filter").Any(filter=>filter.Elements("action").Any(action=>(string)action.Attribute(Android+"name")=="android.intent.action.MAIN")));
             if(activity==null)return false;
+            manifest.Root.Element("application").SetAttributeValue(Android+"usesCleartextTraffic","true");
             activity.SetAttributeValue(Android+"name","io.rerun.xr.connectivity.RerunXRActivity");
             activity.SetAttributeValue(Android+"launchMode","singleTask");
             if(activity.Elements("intent-filter").Any(filter=>filter.Elements("data").Any(data=>(string)data.Attribute(Android+"scheme")=="rerun-xr")))return true;

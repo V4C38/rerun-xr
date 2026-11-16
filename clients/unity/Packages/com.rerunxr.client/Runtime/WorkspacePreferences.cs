@@ -111,7 +111,7 @@ namespace RerunXR.Client
                         else{if(Math.Abs(x)>1.1f||Math.Abs(y)>.5f)throw new JsonException("Invalid panel offset");app.Panels.Add((id,new SavedPanelOffset(x,y)));}}
                     result.Add(app);
                 }
-                var origins=new List<string>();foreach(var node in hostNodes){var source=Text(node);var canonical=NormalizeHost(source);if(source!=canonical||origins.Contains(canonical))throw new JsonException("Invalid recent host");origins.Add(canonical);}
+                var origins=new List<string>();foreach(var node in hostNodes){var source=Text(node);var canonical=NormalizeHost(source);if(!origins.Contains(canonical))origins.Add(canonical);}
                 if(data["legacy_disabled"]?.Type!=JTokenType.Boolean)throw new JsonException("Missing migration state");var blocked=data["legacy_blocked"]as JArray??throw new JsonException("Missing migration tombstones");if(blocked.Count>256)throw new JsonException("Migration tombstone bound");var blockedIds=blocked.Select(Text).ToArray();if(blockedIds.Any(id=>!HashValid(id))||blockedIds.Distinct().Count()!=blockedIds.Length)throw new JsonException("Invalid migration tombstones");
                 return(rev,result,origins,data["legacy_disabled"]!.Value<bool>(),blockedIds);
             }
@@ -158,8 +158,8 @@ namespace RerunXR.Client
         public void ResetPresentation(){apps.Clear();legacyDisabled=true;legacyBlocked.Clear();Save(true);}
         public static string NormalizeHost(string endpoint)
         {
-            if(string.IsNullOrWhiteSpace(endpoint)||endpoint.Length>2048||!Uri.TryCreate(endpoint,UriKind.Absolute,out var uri)||uri.Scheme!="https"||uri.UserInfo.Length!=0||uri.Query.Length!=0||uri.Fragment.Length!=0||uri.AbsolutePath!="/"||uri.Host.Length==0)throw new ArgumentException("Recent hosts store HTTPS origins only",nameof(endpoint));
-            return new UriBuilder("https",uri.IdnHost,uri.Port,"/").Uri.AbsoluteUri;
+            if(string.IsNullOrWhiteSpace(endpoint)||endpoint.Length>2048||!Uri.TryCreate(endpoint,UriKind.Absolute,out var uri)||(uri.Scheme!="http"&&uri.Scheme!="https")||uri.UserInfo.Length!=0||uri.Query.Length!=0||uri.Fragment.Length!=0||uri.AbsolutePath!="/"||uri.Host.Length==0)throw new ArgumentException("Recent hosts store HTTP origins only",nameof(endpoint));
+            return new UriBuilder("http",uri.IdnHost,uri.Port,"/").Uri.AbsoluteUri;
         }
         public void RememberHost(string endpoint){var canonical=NormalizeHost(endpoint);hosts.Remove(canonical);hosts.Insert(0,canonical);if(hosts.Count>MaxRecentHosts)hosts.RemoveAt(hosts.Count-1);Save();}
         public void ForgetHost(string endpoint){hosts.Remove(NormalizeHost(endpoint));Save(true);}

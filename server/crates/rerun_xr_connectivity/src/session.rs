@@ -1,6 +1,5 @@
 //! Task-scoped WS lifetime: admission is held through upgrade and every source query.
 use crate::{
-    credentials::secret_matches,
     host::Host,
     status::{ClientRegistration, StatusRegistry},
 };
@@ -75,30 +74,6 @@ impl SessionGate {
         }
     }
 }
-pub fn authorize(token: &str, identity: Option<&Value>, legacy_token: &str) -> bool {
-    CURRENT
-        .try_with(|current| {
-            if let Some(host) = &current.gate.host {
-                let Some(identity) = identity.and_then(Value::as_object) else {
-                    return false;
-                };
-                let Some(server) = identity.get("server_id").and_then(Value::as_str) else {
-                    return false;
-                };
-                let Some(source) = identity.get("source_id").and_then(Value::as_str) else {
-                    return false;
-                };
-                let Some(fp) = identity.get("certificate_sha256").and_then(Value::as_str) else {
-                    return false;
-                };
-                secret_matches(&host.credentials().identity.certificate_sha256, fp)
-                    && host.credentials().authorizes(token, server, source)
-            } else {
-                secret_matches(legacy_token, token)
-            }
-        })
-        .unwrap_or_else(|_| secret_matches(legacy_token, token))
-}
 pub fn identity() -> Value {
     CURRENT
         .try_with(|current| {
@@ -106,16 +81,14 @@ pub fn identity() -> Value {
                 .gate
                 .host
                 .as_ref()
-                .map(|host| {
-                    serde_json::to_value(&host.credentials().identity).unwrap_or(Value::Null)
-                })
+                .map(|host| serde_json::to_value(&host.run().identity).unwrap_or(Value::Null))
                 .unwrap_or(Value::Null)
         })
         .unwrap_or(Value::Null)
 }
-pub fn authenticated(name: &str) -> Result<()> {
+pub fn connected(name: &str) -> Result<()> {
     CURRENT
-        .try_with(|current| current.registration.authenticate(name))
+        .try_with(|current| current.registration.connect(name))
         .unwrap_or(Ok(()))
 }
 pub fn publish(frame: &Value) -> Result<()> {
@@ -176,7 +149,6 @@ pub fn hello_timeout() -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::credentials::RunCredentials;
     #[tokio::test]
     async fn upgraded_sessions_hold_admission_and_cancel_before_bounded_drain() -> Result<()> {
         let gate = SessionGate::new(None, CancellationToken::new());
@@ -207,24 +179,15 @@ mod tests {
         Ok(())
     }
     #[tokio::test]
-    async fn secure_hello_binds_token_run_source_leaf_and_keeps_status_task_local() -> Result<()> {
-        let run = RunCredentials::new("rrd:source-a", b"actual-leaf", None)?;
+    async fn plain_hello_keeps_functional_identity_and_status_task_local() -> Result<()> {
+        let run = crate::credentials::RunIdentity::new("rrd:source-a")?;
         let host = Host::new(run.clone(), "Host".into(), "127.0.0.1", 9880, 9881)?;
         let gate = SessionGate::new(Some(host), CancellationToken::new());
         gate.scope(async {
-            let public = serde_json::to_value(&run.identity)?;
-            assert!(authorize(run.token().expose(), Some(&public), "unused"));
-            assert!(!authorize("wrong", Some(&public), "unused"));
-            assert!(!authorize(run.token().expose(), None, "unused"));
-            for field in ["source_id", "server_id", "certificate_sha256"] {
-                let mut wrong = public.clone();
-                wrong[field] = Value::String("00".repeat(32));
-                assert!(!authorize(run.token().expose(), Some(&wrong), "unused"));
-            }
-            assert_eq!(identity(), public);
-            authenticated("PICO <script>")?;
+            assert_eq!(identity(), serde_json::to_value(&run.identity)?);
+            connected("PICO")?;
             publish(&serde_json::json!({"type":"scene","entities":[]}))?;
-            assert_eq!(gate.status().summary()?.clients[0].name, "PICO <script>");
+            assert_eq!(gate.status().summary()?.clients[0].name, "PICO");
             Ok(())
         })
         .await?;

@@ -10,6 +10,12 @@ if(args.Length==2&&args[0]=="initial-cursor-prepared"){await BundledInitialCurso
 if(args.Length==1&&args[0]=="source-anchors-only"){SourcePoseAnchorChecks.Run();return;}
 if(args.Length==1&&args[0]=="bundled-retirement-only"){BundledRetirementChecks.Run();return;}
 if(args.Length==1&&args[0]=="volume-only"){VolumeChecks.Run();return;}
+if(args.Length==1&&args[0]=="recovery-only"){await TransportRecoveryChecks.Run();return;}
+if(args.Length==1&&args[0]=="connectivity-only"){await ConnectivityChecks.Run(Array.Empty<string>());return;}
+if(args.Length==1&&args[0]=="managed-tail")goto ManagedTail;
+if(args.Length==1&&args[0]=="managed-after-recovery")goto ManagedAfterRecovery;
+if(args.Length==1&&args[0]=="managed-after-cache")goto ManagedAfterCache;
+if(args.Length==1&&args[0]=="cache-only"){await ResourceCacheChecks.Run();return;}
 if(args.Length==1&&args[0]=="assistant-speech-only"){await CloudSpeechChecks.Run();return;}
 if(args.Length==2&&args[0]=="assistant-direct-live"){await OpenAiLiveCheck.Run(args[1]);return;}
 if(args.Length==3&&args[0]=="assistant-local-knowledge"){await AssistantLocalQueryChecks.Run(args[1],args[2]);return;}
@@ -48,13 +54,16 @@ if (args.Length == 2 && args[0] == "local-plots") { await LocalPlotChecks.Run(ar
 if (args.Length == 2 && args[0] == "package-generated") { await PackageChecks.RunGenerated(args[1]); return; }
 if (args.Length == 2 && args[0] == "package-prepared") { await PackageChecks.RunPrepared(args[1]); return; }
 
+ManagedTail:
 await TransportRecoveryChecks.Run();
+ManagedAfterRecovery:
 await ReplayControlChecks.Run();
 static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 static void Reject(Action action, string message) { try { action(); } catch (InvalidDataException) { return; } throw new Exception(message); }
 static void RejectControl(Action action,string message){try{action();}catch(ControlRequestException error)when(error.Code=="request_failed"){return;}throw new Exception(message);}
 
 await ResourceCacheChecks.Run();
+ManagedAfterCache:
 LineRadiusSceneChecks.Run();
 SpatialParityChecks.Run();
 CameraProjectionChecks.Run();

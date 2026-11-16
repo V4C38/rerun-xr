@@ -244,7 +244,7 @@ pub(crate) fn apply(
             candidate.geo.retain_views(&candidate.subscribed, changed);
             frames.push(json!({"type":"subscription","views":views}));
         }
-        Request::Hello { .. } => bail!("Session is already authenticated"),
+        Request::Hello { .. } => bail!("Session is already connected"),
         Request::Blob { .. } | Request::VideoAck { .. } | Request::ClientPose(_) => unreachable!(),
     }
     Ok(frames)

@@ -43,7 +43,7 @@ namespace RerunXR.Spikes.Editor
         {
             Directory.CreateDirectory(Output);
             EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);
-            var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.endpoint="ws://127.0.0.1:1/ws";p.token="";
+            var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.endpoint="ws://127.0.0.1:1/ws";
             SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(8).Ticks.ToString(CultureInfo.InvariantCulture));
             EditorApplication.isPlaying=true;
         }
@@ -128,7 +128,7 @@ namespace RerunXR.Spikes.Editor
                 Need(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"presentation failed");
                 if(p.ConnectionFailure!=null)throw new InvalidOperationException("Table host connection failed",p.ConnectionFailure);
                 if(stage==0&&Host){File.WriteAllText(Path.Combine(Control,"host-start.request"),"");stage=100;return;}
-                if(stage==100){if(!File.Exists(Path.Combine(Control,"host-ready")))return;p.endpoint=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_URL");p.token=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_TOKEN");p.Connect();stage=101;return;}
+                if(stage==100){if(!File.Exists(Path.Combine(Control,"host-ready")))return;p.endpoint=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_URL");p.Connect();stage=101;return;}
                 if(stage==101){if(!p.Ready||p.Session?.Layout==null)return;request=ConfigureHost(p);stage=1;return;}
                 if(stage==0){request=p.OpenLocalPackageAsync(Environment.GetEnvironmentVariable("RERUN_XR_TEST_PACKAGE"),CancellationToken.None,true);stage=1;return;}
                 if(!p.Ready||p.Loading)return;

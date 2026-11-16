@@ -23,27 +23,24 @@ namespace RerunXR.Client.Assistant
         Task<JToken> QueryAsync(AssistantStamp context,string? recordingId,string operation,JObject arguments,AssistantRecordingFacts? expectedRecording,CancellationToken cancellation);
     }
 
-    /// <summary>Authenticated host gateway. Owns no provider API key and follows no redirects.</summary>
+    /// <summary>Local HTTP host gateway. Owns no provider API key and follows no redirects.</summary>
     public sealed class AssistantServiceClient : IAssistantModelClient,IAssistantQueryClient,IDisposable
     {
         const int MaximumBytes=2*1024*1024;
-        readonly HttpClient client;readonly Uri origin;readonly string token;readonly bool ownsClient;
+        readonly HttpClient client;readonly Uri origin;readonly bool ownsClient;
         public string Model { get; }
-        public AssistantServiceClient(ConnectionCredentials credentials,string model="gpt-6.1-sol")
+        public AssistantServiceClient(ConnectionTarget target,string model="gpt-6.1-sol")
         {
-            if(credentials==null||credentials.BootstrapCode!=null)throw new ArgumentException("Resolved pairing credentials required");
-            Model=ValidateModel(model);origin=new UriBuilder("https",credentials.Endpoint.IdnHost,credentials.Endpoint.Port,"/").Uri;token=credentials.Token;ownsClient=true;
-            var handler=new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false};
-            handler.ServerCertificateCustomValidationCallback=(request,certificate,chain,errors)=>certificate!=null&&request.RequestUri?.GetLeftPart(UriPartial.Authority)==origin.GetLeftPart(UriPartial.Authority)&&credentials.ValidateLeaf(certificate,DateTime.UtcNow);
-            client=new HttpClient(handler){Timeout=TimeSpan.FromSeconds(75)};
+            if(target==null)throw new ArgumentNullException(nameof(target));
+            Model=ValidateModel(model);origin=target.HttpOrigin;ownsClient=true;
+            client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false}){Timeout=TimeSpan.FromSeconds(75)};
         }
-        /// <summary>Injected transport for hosted gateways/tests; the caller owns its TLS and redirect policy.</summary>
-        public AssistantServiceClient(HttpClient transport,Uri origin,string backendToken,string model="gpt-6.1-sol")
+        /// <summary>Injected HTTP transport for tests; caller owns its lifetime.</summary>
+        public AssistantServiceClient(HttpClient transport,Uri origin,string model="gpt-6.1-sol")
         {
             client=transport??throw new ArgumentNullException(nameof(transport));
-            if(origin==null||!origin.IsAbsoluteUri||origin.UserInfo.Length!=0||origin.Query.Length!=0||origin.Fragment.Length!=0||(origin.Scheme!="https"&&!(origin.Scheme=="http"&&origin.IsLoopback)))throw new ArgumentException("HTTPS assistant origin required (HTTP permitted on loopback only)");
-            if(backendToken==null||backendToken.Length<24||backendToken.Length>256||backendToken.Any(c=>c<'!'||c>'~'))throw new ArgumentException("Invalid backend credential");
-            this.origin=new Uri(origin.GetLeftPart(UriPartial.Authority)+"/");token=backendToken;Model=ValidateModel(model);
+            if(origin==null||!origin.IsAbsoluteUri||origin.Scheme!="http"||origin.UserInfo.Length!=0||origin.Query.Length!=0||origin.Fragment.Length!=0)throw new ArgumentException("HTTP assistant origin required");
+            this.origin=new Uri(origin.GetLeftPart(UriPartial.Authority)+"/");Model=ValidateModel(model);
         }
         static string ValidateModel(string value)=>value=="gpt-6.1-sol"||value=="gpt-6-astra"?value:throw new ArgumentException("Unsupported assistant model");
         public async Task<JObject> CompleteAsync(AssistantStamp context,JArray input,JArray tools,CancellationToken cancellation)
@@ -92,7 +89,7 @@ namespace RerunXR.Client.Assistant
         {
             var bytes=Encoding.UTF8.GetBytes(body.ToString(Formatting.None));if(bytes.Length>MaximumBytes)throw new ArgumentException("Assistant request exceeds2MiB");
             using var request=new HttpRequestMessage(HttpMethod.Post,new Uri(origin,path));
-            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);request.Content=new ByteArrayContent(bytes);request.Content.Headers.ContentType=new MediaTypeHeaderValue("application/json");
+            request.Content=new ByteArrayContent(bytes);request.Content.Headers.ContentType=new MediaTypeHeaderValue("application/json");
             using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancellation).ConfigureAwait(false);
             if(response.Content.Headers.ContentLength>MaximumBytes)throw new InvalidDataException("Assistant response exceeds2MiB");
             using var stream=await response.Content.ReadAsStreamAsync().ConfigureAwait(false);using var buffer=new MemoryStream();var block=new byte[8192];

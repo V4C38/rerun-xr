@@ -33,7 +33,7 @@ internal static class LiveTransportChecks
             var follow=JObject.Parse(Encoding.UTF8.GetString(await Read(socket,token)));Check((string?)follow["mode"]=="paused","Explicit live exit missing");
         },token);
         using var session=new RerunXRSession();session.VideoDecoderCodecs=new[]{"h264"};var stopped=0;session.VideoStopped+=_=>stopped++;
-        await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"loopback-live-token",token);
+        await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"loopback-live-token",token);
         foreach(var expected in new[]{"hello","recording","video_stream","scene","IMG ","time"})Check(await session.ReceiveAsync(token)==expected,"Unexpected live setup control");
         var scene=session.Scene.Entities.Values.Single();var image=session.Blobs.Get(44);var video=session.Videos.Get(1);
         Check(await session.ReceiveAsync(token)=="recording_update","Live metadata missing");Check(session.Timelines[0].Bounds.Start==5&&session.Timelines[0].Bounds.End==20,"Retained range not updated");

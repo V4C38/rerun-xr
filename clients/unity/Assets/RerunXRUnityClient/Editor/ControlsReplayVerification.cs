@@ -29,7 +29,7 @@ namespace RerunXR.Spikes.Editor
             Directory.CreateDirectory(Output);WalkingSkeletonBuild.Configure();EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);
             var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();Need(p!=null,"presenter missing");
             var url=new Uri(Environment.GetEnvironmentVariable("RERUN_XR_CONTROLS_URL")??throw new InvalidOperationException("Loopback proof URL required"));Need(url.Scheme=="ws"&&url.IsLoopback,"helper only connects to explicit ephemeral loopback test host");
-            p.endpoint=url.ToString();p.token=Environment.GetEnvironmentVariable("RERUN_XR_CONTROLS_TOKEN");Need(!string.IsNullOrEmpty(p.token),"test token required");
+            p.endpoint=url.ToString();p.ConnectOnLaunch=true;
             SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(5).Ticks.ToString(CultureInfo.InvariantCulture));EditorApplication.isPlaying=true;
         }
         static Ray RayTo(Transform panel,float x,float y)=>new Ray(panel.TransformPoint(new Vector3(x,y,-10)),panel.forward);

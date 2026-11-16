@@ -57,7 +57,7 @@ async fn production_two_client_clock_intents_transactional_no_echo_and_source_co
         adapters: owner.shared.clone(),
         paged: None,
         hub,
-        token: Arc::new("m6-production-test-token".into()),
+
         auto_layout: false,
         live: None,
     });
@@ -189,7 +189,7 @@ async fn production_live_peers_share_all_nine_clock_modes_without_echo() -> Resu
         adapters: adapters.shared.clone(),
         paged: None,
         hub,
-        token: Arc::new("m6-production-test-token".into()),
+
         auto_layout: false,
         live: Some(source.handle()),
     });

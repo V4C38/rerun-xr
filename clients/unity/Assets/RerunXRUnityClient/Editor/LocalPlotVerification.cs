@@ -24,7 +24,7 @@ namespace RerunXR.Spikes.Editor
         {
             Environment.SetEnvironmentVariable("RERUN_XR_TOKEN",null);Environment.SetEnvironmentVariable("RERUN_XR_CONNECT_CODE",null);
             EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);
-            var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.token="";p.endpoint="ws://127.0.0.1:1/ws";
+            var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.endpoint="ws://127.0.0.1:1/ws";
             Directory.CreateDirectory(Output);SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(5).Ticks.ToString());EditorApplication.isPlaying=true;
         }
         static void Require(bool value,string message){if(!value)throw new InvalidOperationException("Local plot verification: "+message);}

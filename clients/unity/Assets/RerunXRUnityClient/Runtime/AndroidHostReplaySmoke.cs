@@ -17,7 +17,7 @@ namespace RerunXR.Presentation
     {
 #if UNITY_ANDROID && DEVELOPMENT_BUILD
         sealed class CheckFailure:Exception{public CheckFailure(string reason):base(reason){}}
-        WorkspacePresenter presenter;ConnectionCredentials credentials;BundledRecordingInfo go2;
+        WorkspacePresenter presenter;ConnectionTarget credentials;BundledRecordingInfo go2;
         CancellationTokenSource lifetime;Task operation;int stage,stable;bool finished;
         double started,stageStarted,nextReport,playStarted;long clipStart,playCursor,uploadPrevious,playUploads;
         readonly HashSet<ulong> cameras=new HashSet<ulong>();readonly JArray phases=new JArray();
@@ -31,7 +31,7 @@ namespace RerunXR.Presentation
             var owner=FindFirstObjectByType<WorkspacePresenter>();
             if(owner==null||owner.GetComponent<AndroidHostReplaySmoke>()!=null)return;
             var proof=owner.gameObject.AddComponent<AndroidHostReplaySmoke>();
-            try{proof.credentials=ConnectionCredentials.Parse(intent.Call<string>("getStringExtra","rerun_xr_verify_host_code"));}
+            try{proof.credentials=ConnectionTarget.Parse(intent.Call<string>("getStringExtra","rerun_xr_verify_host_code"));}
             catch{proof.finished=true;proof.Write("failed",new CheckFailure("Missing or invalid pinned host credentials"));proof.enabled=false;}
         }
         void Start(){presenter=GetComponent<WorkspacePresenter>();started=stageStarted=Time.realtimeSinceStartupAsDouble;lifetime=new CancellationTokenSource(TimeSpan.FromSeconds(240));Write("running");}
@@ -116,7 +116,7 @@ namespace RerunXR.Presentation
                 if(stage==1)
                 {
                     presenter.ConnectionWizard.CloseMenu();phases.Add(Proof(true,"local_before"));
-                    operation=presenter.ConnectVerifiedAsync(credentials,lifetime.Token);credentials=null;Next(2);return;
+                    operation=presenter.ConnectToHostAsync(credentials,lifetime.Token);credentials=null;Next(2);return;
                 }
                 if(stage==3)
                 {

@@ -34,8 +34,6 @@ impl Advertisement {
             ("protocol".into(), "rerun-xr/1".into()),
             ("server".into(), identity.server_id.clone()),
             ("source".into(), identity.source_id.clone()),
-            ("fp".into(), identity.certificate_sha256.clone()),
-            ("tls".into(), "1".into()),
             ("path".into(), "/rerun-xr".into()),
             ("name".into(), name.into()),
         ]);
@@ -84,21 +82,20 @@ impl Drop for Advertisement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::credentials::RunCredentials;
+    use crate::credentials::RunIdentity;
     #[test]
     fn published_txt_contains_only_bounded_public_identity() -> Result<()> {
-        let run = RunCredentials::new("rrd:private-file", b"leaf", None)?;
+        let run = RunIdentity::new("rrd:private-file")?;
         let info =
             Advertisement::metadata(&run.identity, "Robot lab", 9880, &["192.168.1.2".parse()?])?;
         assert_eq!(info.get_type(), SERVICE);
         assert_eq!(info.get_port(), 9880);
         let properties = info.get_properties();
-        assert_eq!(properties.len(), 7);
+        assert_eq!(properties.len(), 5);
         assert!(
             properties
                 .iter()
-                .all(|property| !property.key().contains("token")
-                    && !property.val_str().contains(run.token().expose()))
+                .all(|property| !matches!(property.key(), "token" | "fp" | "tls"))
         );
         assert!(Advertisement::metadata(&run.identity, &"x".repeat(97), 9880, &[]).is_err());
         Ok(())
@@ -109,7 +106,7 @@ mod tests {
         let socket = std::net::UdpSocket::bind("0.0.0.0:0")?;
         let port = socket.local_addr()?.port();
         drop(socket);
-        let run = RunCredentials::new("rrd:multicast-fixture", b"leaf", None)?;
+        let run = RunIdentity::new("rrd:multicast-fixture")?;
         let browser = ServiceDaemon::new_with_port(port)?;
         browser.set_multicast_loop_v4(true)?;
         let events = browser.browse(SERVICE)?;

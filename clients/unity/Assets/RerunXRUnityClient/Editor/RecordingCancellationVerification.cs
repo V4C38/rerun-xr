@@ -25,7 +25,7 @@ namespace RerunXR.Spikes.Editor
         public static void Run(){
             Directory.CreateDirectory(Output);File.Delete(Path.Combine(Output,"cancellation.json"));
             Environment.SetEnvironmentVariable("RERUN_XR_VERIFY_ONBOARDING","1");EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);
-            var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.token="";p.endpoint="ws://127.0.0.1:1/ws";VerificationRenderPump.Install(p);
+            var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.endpoint="ws://127.0.0.1:1/ws";VerificationRenderPump.Install(p);
             SessionState.SetBool(Key,true);SessionState.SetString(Key+"deadline",DateTime.UtcNow.AddMinutes(12).Ticks.ToString());EditorApplication.isPlaying=true;
         }
         static void Update(){

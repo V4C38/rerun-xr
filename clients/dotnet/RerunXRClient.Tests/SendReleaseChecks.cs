@@ -30,7 +30,7 @@ static class SendReleaseChecks
             var first=await ws.ReceiveAsync(data,deadline.Token);Check(Encoding.UTF8.GetString(data,0,first.Count).Contains("first"),"Original first bytes changed");gotFirst.TrySetResult();
             var second=await ws.ReceiveAsync(data,deadline.Token);Check(Encoding.UTF8.GetString(data,0,second.Count).Contains("second"),"Original second bytes changed");gotSecond.TrySetResult();});
         var old=SynchronizationContext.Current;var owner=new Owner();SynchronizationContext.SetSynchronizationContext(owner);
-        try {using var session=new RerunXRSession();owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"memory-only-test-token",deadline.Token));
+        try {using var session=new RerunXRSession();owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"memory-only-test-token",deadline.Token));
             var socket=new DelayedSocket(TransportTestAccess.Get(session));TransportTestAccess.Set(session,socket);
             var ownerThread=Environment.CurrentManagedThreadId;bool resumedOnOwner=false;
             async Task Caller(){await session.SendAsync(new{type="navigation_pose_request",label="first"},deadline.Token);Check(Environment.CurrentManagedThreadId==ownerThread,"Caller resumed off owner");resumedOnOwner=true;}

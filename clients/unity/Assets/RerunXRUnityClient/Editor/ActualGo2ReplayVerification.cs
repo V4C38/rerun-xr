@@ -32,7 +32,7 @@ namespace RerunXR.Spikes.Editor
         public static void Run()
         {
             Directory.CreateDirectory(Output);Environment.SetEnvironmentVariable("RERUN_XR_TOKEN",null);Environment.SetEnvironmentVariable("RERUN_XR_CONNECT_CODE",null);
-            EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.token="";p.endpoint="ws://127.0.0.1:1/ws";
+            EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.endpoint="ws://127.0.0.1:1/ws";
             SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(8).Ticks.ToString());EditorApplication.isPlaying=true;
         }
         static void Need(bool value,string why){if(!value)throw new InvalidOperationException("Actual Go2 replay: "+why);}
@@ -123,7 +123,7 @@ namespace RerunXR.Spikes.Editor
                     }
                     if(immediateLookahead){work=RewindAfterSchedulingRegression(p);stage=3;stable=0;}return;
                 }
-                if(stage==5){if(!File.Exists(Path.Combine(Control,"host-ready")))return;p.endpoint=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_URL");p.token=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_TOKEN");p.Connect();stage=6;return;}
+                if(stage==5){if(!File.Exists(Path.Combine(Control,"host-ready")))return;p.endpoint=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_URL");p.Connect();stage=6;return;}
                 if(stage==6){if(!p.Ready||p.Session?.IsLocal!=false||p.Session.Layout==null)return;work=ConfigureHost(p);stage=7;stable=0;return;}
                 if(stage==8){if(!File.Exists(Path.Combine(Control,"host-stopped")))return;work=p.OpenLocalPackageAsync(Environment.GetEnvironmentVariable("RERUN_XR_TEST_PACKAGE"),CancellationToken.None,true);stage=9;stable=0;return;}
                 if(stage==13){if(p.Session.Timeline.Current.t>=last||p.Session.Timeline.Current.mode!="playing"||p.Session.Scene.Cursor<=restartCursor||p.images.CompletedUploadCount<=restartUploads+1)return;endRestart=true;work=RewindAfterSchedulingRegression(p);stage=14;stable=0;return;}

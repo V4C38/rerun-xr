@@ -66,7 +66,7 @@ static class TransportContextChecks
         try
         {
             using var session=new RerunXRSession();
-            owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"fragmentation-test-token",timeout.Token));
+            owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"fragmentation-test-token",timeout.Token));
             var hello=session.ReceiveAsync(timeout.Token);owner.Complete(hello);Check(hello.Result=="hello","hello parsing failed");
             owner.Reset();var scene=session.ReceiveAsync(timeout.Token);sceneGate.SetResult();
             owner.Complete(scene,()=>session.SceneRevision);
@@ -129,7 +129,7 @@ static class TransportContextChecks
                     "BlobUnavailable notification escaped the owner context");
                 notifications.Add(id);
             };
-            owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"terminal-blob-test-token",timeout.Token));
+            owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"terminal-blob-test-token",timeout.Token));
             void Receive(string kind){var task=session.ReceiveAsync(timeout.Token);owner.Complete(task);Check(task.Result==kind,"Unexpected session reply "+task.Result);}
             Receive("hello");Receive("scene");Receive("scene");Receive("scene");Receive("error");
             Check(notifications.SequenceEqual(new ulong[]{MissingId}),"Obsolete missing blob did not notify its pending renderer");

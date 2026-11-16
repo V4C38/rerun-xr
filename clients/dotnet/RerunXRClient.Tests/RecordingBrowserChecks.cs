@@ -51,7 +51,7 @@ static class RecordingBrowserChecks
     await Send(new JObject{{"type","recording"},{"store_id",id},{"timelines",JArray.Parse("[{name:'frame',time_type:'sequence',range:[0,10],playback_rate:30}]")}});
     await Send(JObject.Parse("{type:'scene',entities:[],pinholes:[],class_rates:{points:10},min_rate:1}"));
    }await Send(JObject.Parse("{type:'recording',store_id:42,timelines:[]}"));await done.Task;});
-  using var session=new RerunXRSession();await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"test",deadline.Token);
+  using var session=new RerunXRSession();await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"test",deadline.Token);
   await session.ReceiveAsync(deadline.Token);await session.ReceiveAsync(deadline.Token);Check(session.RecordingBrowser.Choices.Count==2,"Session discarded typed catalog");
   await session.ReceiveAsync(deadline.Token);await session.ReceiveAsync(deadline.Token);Check(session.Scene.ClassRates.ContainsKey("points"),"First source did not publish scene");
   var revision=session.SceneRevision;await session.ReceiveAsync(deadline.Token);Check(session.Scene.Representations.Count==0&&session.Scene.ClassRates.Count==0&&session.Blueprint==null&&session.SubscribedViews.Count==0&&session.SceneRevision>revision,"New source retained old scene/subscription/layout");

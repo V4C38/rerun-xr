@@ -46,7 +46,7 @@ namespace RerunXR.Spikes.Editor
             Directory.CreateDirectory(Output);File.WriteAllText(Path.Combine(Output,"verification.json"),"{\"result\":\"running\"}");
             Environment.SetEnvironmentVariable("RERUN_XR_TOKEN",null);Environment.SetEnvironmentVariable("RERUN_XR_CONNECT_CODE",null);
             EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);
-            var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.token="";p.endpoint="ws://127.0.0.1:1/ws";
+            var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.endpoint="ws://127.0.0.1:1/ws";
             SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(4).Ticks.ToString());Install();EditorApplication.isPlaying=true;
         }
         static T Field<T>(WorkspacePresenter p,string name)=>(T)typeof(WorkspacePresenter).GetField(name,Private).GetValue(p);

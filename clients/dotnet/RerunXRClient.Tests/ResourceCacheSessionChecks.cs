@@ -33,13 +33,13 @@ static class ResourceCacheSessionChecks
      var read=Receive(socket,token.Token);
      if(await Task.WhenAny(read,done.Task)==read){var request=await read;Check((string?)request["type"]=="blob_request","expected resource request");requests+=((JArray)request["blob_ids"]!).Count;await socket.SendAsync(frame,WebSocketMessageType.Binary,true,token.Token);await done.Task;}
     });
-    using(var session=new RerunXRSession()){session.ResourceCache=cache;await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"never-disk",token.Token);while(session.Blobs.Get(id)==null)await session.ReceiveAsync(token.Token);Check(session.Blobs.Get(id)!.SequenceEqual(frame),"published exact original frame");Check(requests==(pass==1?0:1),"cache request count pass"+pass+" actual"+requests);Check(session.ResourceCacheHits==(pass==1?1:0),"cache hit counters");done.SetResult(true);await host;await cache.FlushAsync();}
+    using(var session=new RerunXRSession()){session.ResourceCache=cache;await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"never-disk",token.Token);while(session.Blobs.Get(id)==null)await session.ReceiveAsync(token.Token);Check(session.Blobs.Get(id)!.SequenceEqual(frame),"published exact original frame");Check(requests==(pass==1?0:1),"cache request count pass"+pass+" actual"+requests);Check(session.ResourceCacheHits==(pass==1?1:0),"cache hit counters");done.SetResult(true);await host;await cache.FlushAsync();}
    }
    // A checksum-valid, content-addressed but malformed typed payload must still miss and refetch.
    var bad=new byte[24];Encoding.ASCII.GetBytes("MESH").CopyTo(bad,0);var badId=ResourceContentId.Compute(bad);BitConverter.GetBytes(badId).CopyTo(bad,8);
    var catalog=new JArray(new JObject{["entity_idx"]=0,["entity_path"]="/imported"});
-   var origin=new Uri($"ws://127.0.0.1:{port}/").GetComponents(UriComponents.SchemeAndServer|UriComponents.Path,UriFormat.UriEscaped);
-   var badScope=new ResourceCacheScope(origin,"","","","typed-invalid-original-store",catalog.ToString(Formatting.None),RerunXRSession.Protocol+"/content-v1/typed-readers-1/1/[]");
+   var origin=new Uri($"ws://127.0.0.1:{port}/rerun-xr").GetComponents(UriComponents.SchemeAndServer|UriComponents.Path,UriFormat.UriEscaped);
+   var badScope=new ResourceCacheScope(origin,"","","typed-invalid-original-store",catalog.ToString(Formatting.None),RerunXRSession.Protocol+"/content-v1/typed-readers-1/1/[]");
    Check(cache.TryStore(badScope,bad),"malformed typed seed");await cache.FlushAsync();
    var completed=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
    var typedHost=Task.Run(async()=>{
@@ -50,7 +50,7 @@ static class ResourceCacheSessionChecks
     await Record("typed-invalid-original-store");await Task.Delay(30,token.Token);await Scene(badId);var requested=await Receive(socket,token.Token);Check(requested["blob_ids"]!.Select(value=>StrictJson.Unsigned64(value)).Contains(badId),"invalid typed disk frame was not refetched");
     await Record("new-source-after-invalid-cache");await Task.Delay(30,token.Token);await Scene(id);requested=await Receive(socket,token.Token);Check(requested["blob_ids"]!.Select(value=>StrictJson.Unsigned64(value)).Contains(id),"new source did not request its own resource");await socket.SendAsync(frame,WebSocketMessageType.Binary,true,token.Token);await completed.Task;
    });
-   using(var session=new RerunXRSession()){session.ResourceCache=cache;await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"never-disk",token.Token);while(session.Blobs.Get(id)==null){var receive=session.ReceiveAsync(token.Token);if(await Task.WhenAny(receive,typedHost)==typedHost)await typedHost;await receive;Check(session.Blobs.Get(badId)==null,"typed-invalid cached MESH became visible");}Check(session.ResourceCacheMisses>=1,"typed invalid disk path was not inspected");Check((string?)session.Recording!["store_id"]=="new-source-after-invalid-cache","source switch did not settle");completed.SetResult(true);await typedHost;}
+   using(var session=new RerunXRSession()){session.ResourceCache=cache;await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"never-disk",token.Token);while(session.Blobs.Get(id)==null){var receive=session.ReceiveAsync(token.Token);if(await Task.WhenAny(receive,typedHost)==typedHost)await typedHost;await receive;Check(session.Blobs.Get(badId)==null,"typed-invalid cached MESH became visible");}Check(session.ResourceCacheMisses>=1,"typed invalid disk path was not inspected");Check((string?)session.Recording!["store_id"]=="new-source-after-invalid-cache","source switch did not settle");completed.SetResult(true);await typedHost;}
    await cache.FlushAsync();Check(cache.TryRead(badScope,badId,out var removed),"invalid entry read");using(var lease=await removed)Check(lease==null,"typed invalid entry was not evicted");
   } finally{await cache.DisposeAsync();}
   Console.WriteLine("Session real-WebSocket reconnect/cache-without-further-network-frame/corruption/original-StoreID isolation/typed-validator/source-switch PASS");

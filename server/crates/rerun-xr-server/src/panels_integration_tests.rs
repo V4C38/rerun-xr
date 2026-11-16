@@ -50,7 +50,6 @@ async fn panels_public_source_wire_bands_log_paging_hiding_and_reverse_documents
         hub: Arc::new(Mutex::new(hub)),
         auto_layout: true,
         live: None,
-        token: Arc::new("rich-panel-regression-token".into()),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;

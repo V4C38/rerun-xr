@@ -85,7 +85,7 @@ static class VideoPlaybackChecks
             foreach(var control in new[]{hello,Config()})await socket.SendAsync(Encoding.UTF8.GetBytes(control.ToString(Newtonsoft.Json.Formatting.None)+"\n"),WebSocketMessageType.Text,true,deadline.Token);
         });
         using var session=new RerunXRSession {VideoDecoderCodecs=decoder?new[]{"h264"}:Array.Empty<string>(),MaxVideoPixels=2_304_000};
-        await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"video-refusal",deadline.Token);await session.ReceiveAsync(deadline.Token);
+        await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"video-refusal",deadline.Token);await session.ReceiveAsync(deadline.Token);
         var rejected=false;try{await session.ReceiveAsync(deadline.Token);}catch(InvalidDataException){rejected=true;}
         Check(rejected&&session.Videos.Count==0,"Unnegotiated decoder generation published");await server;
     }
@@ -111,7 +111,7 @@ static class VideoPlaybackChecks
         using var session=new RerunXRSession {VideoDecoderCodecs=new[]{"h264"},MaxVideoPixels=2_304_000};
         var configured=0;var ended=0;var stopped=0;var samples=0;
         session.VideoConfigured+=_=>configured++;session.VideoEnded+=_=>ended++;session.VideoStopped+=_=>stopped++;session.VideoSampleAvailable+=_=>samples++;
-        await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"video-test",deadline.Token);
+        await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"video-test",deadline.Token);
         await session.ReceiveAsync(deadline.Token);await session.ReceiveAsync(deadline.Token);await session.ReceiveAsync(deadline.Token);
         var available=session.Videos.TryTake(9,out var packet);
         Check(configured==1&&samples==1&&available,"Video controls did not reach active owner state");

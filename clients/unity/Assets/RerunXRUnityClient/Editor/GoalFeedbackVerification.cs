@@ -26,7 +26,7 @@ namespace RerunXR.Spikes.Editor
             Directory.CreateDirectory(Output);WalkingSkeletonBuild.Configure();EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);
             var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();Need(p!=null,"presenter unavailable");
             var uri=new Uri(Environment.GetEnvironmentVariable("RERUN_XR_GOAL_URL")??throw new InvalidOperationException("Goal loopback URL required"));Need(uri.IsLoopback&&uri.Scheme=="ws","helper only uses explicit loopback fixture");
-            p.endpoint=uri.ToString();p.token=Environment.GetEnvironmentVariable("RERUN_XR_GOAL_TOKEN");Need(!string.IsNullOrWhiteSpace(p.token),"ephemeral token required");
+            p.endpoint=uri.ToString();p.ConnectOnLaunch=true;
             SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(3).Ticks.ToString(CultureInfo.InvariantCulture));EditorApplication.isPlaying=true;
         }
         static void Progress(WorkspacePresenter p)

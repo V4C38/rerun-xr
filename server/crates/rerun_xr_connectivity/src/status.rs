@@ -58,7 +58,7 @@ impl Admission {
 pub struct ClientSummary {
     pub id: u64,
     pub name: String,
-    pub authenticated: bool,
+    pub connected: bool,
     pub scene_bytes: usize,
     pub scene_revision: u64,
     pub reason: Option<String>,
@@ -118,7 +118,7 @@ impl ClientRegistration {
     pub fn id(&self) -> u64 {
         self.id
     }
-    pub fn authenticate(&self, name: &str) -> Result<()> {
+    pub fn connect(&self, name: &str) -> Result<()> {
         let mut state = self
             .registry
             .state
@@ -133,7 +133,7 @@ impl ClientRegistration {
             "Invalid client name"
         );
         client.summary.name = name.into();
-        client.summary.authenticated = true;
+        client.summary.connected = true;
         Ok(())
     }
 }
@@ -170,7 +170,7 @@ impl StatusRegistry {
                 summary: ClientSummary {
                     id,
                     name: "Connecting".into(),
-                    authenticated: false,
+                    connected: false,
                     scene_bytes: 0,
                     scene_revision: 0,
                     reason: None,
@@ -547,7 +547,7 @@ mod tests {
         assert!(registry.acquire().is_err());
         let client = clients.pop().unwrap();
         let id = client.id();
-        client.authenticate("headset")?;
+        client.connect("headset")?;
         let entities=(0..2000).map(|index|json!({"entity_idx":index,"view_id":3,"kind":"points","params":{"entity_path":format!("/untrusted/<script>\"{index}</script>"),"rate_class":"points","sample_time":1792330155551222001i64},"rate":{"source_hz":30.,"delivered_hz":10.},"attachments":[{"kind":"mesh","params":{"entity_path":"/same","rate_class":"meshes"},"rate":{"source_hz":5.,"delivered_hz":2.}}]})).collect::<Vec<_>>();
         client.sink().publish(
             &[json!({"type":"scene","entities":entities})],

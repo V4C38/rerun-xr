@@ -34,7 +34,7 @@ static class ReceiveOwnerHopChecks
             await finished.Task.WaitAsync(deadline.Token);
         });
         var old=SynchronizationContext.Current;var owner=new Owner();SynchronizationContext.SetSynchronizationContext(owner);
-        try {using var session=new RerunXRSession();owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"memory-only-owner-hop-token",deadline.Token));owner.Complete(session.ReceiveAsync(deadline.Token));
+        try {using var session=new RerunXRSession();owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"memory-only-owner-hop-token",deadline.Token));owner.Complete(session.ReceiveAsync(deadline.Token));
             TransportTestAccess.Set(session,new DelayedReceive(TransportTestAccess.Get(session)));
             var ownerThread=Environment.CurrentManagedThreadId;int received=0;
             async Task Drain(){while(received<Frames){var type=await session.ReceiveAsync(deadline.Token);Check(Environment.CurrentManagedThreadId==ownerThread,"Session publication escaped owner");Check(type=="time","Unexpected source control");received++;}}

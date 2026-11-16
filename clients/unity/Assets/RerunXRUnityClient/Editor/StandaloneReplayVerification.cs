@@ -36,7 +36,7 @@ namespace RerunXR.Spikes.Editor
             Environment.SetEnvironmentVariable("RERUN_XR_CONNECT_CODE", null);
             EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);
             var presenter = UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();
-            presenter.token = ""; presenter.endpoint = "ws://127.0.0.1:1/ws";
+            presenter.endpoint = "ws://127.0.0.1:1/ws";
             Directory.CreateDirectory(Output);
             File.WriteAllText(Path.Combine(Output,"verification.json"),"{\"result\":\"running\",\"hardware_verified\":false}");
             SessionState.SetBool(Active,true); SessionState.SetString(Deadline, DateTime.UtcNow.AddMinutes(10).Ticks.ToString());
@@ -96,7 +96,7 @@ namespace RerunXR.Spikes.Editor
             if(stage==5||stage==9)
             {
                 if(!File.Exists(Path.Combine(Control,"host-ready")))return;
-                p.endpoint=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_URL");p.token=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_TOKEN");
+                p.endpoint=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_URL");
                 p.Connect();hostConfigured=false;stage++;stable=0;return;
             }
             if(stage==7)

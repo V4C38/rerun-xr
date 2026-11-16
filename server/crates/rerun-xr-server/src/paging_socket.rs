@@ -17,8 +17,6 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
     };
     let Request::Hello {
         protocol,
-        token,
-        host_identity,
         client: client_info,
         ts_client,
         rates,
@@ -37,19 +35,15 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
         .await?;
         return Ok(());
     };
-    let authorized =
-        rerun_xr_connectivity::session::authorize(&token, host_identity.as_ref(), &app.token);
-    if protocol != PROTOCOL || !authorized || !ts_client.is_finite() {
+    if protocol != PROTOCOL || !ts_client.is_finite() {
         failure(
             &mut socket,
             if protocol != PROTOCOL {
                 "protocol_mismatch"
-            } else if !authorized {
-                "unauthorized"
             } else {
                 "invalid_request"
             },
-            "Protocol or session token is invalid",
+            "Invalid protocol or hello timestamp",
         )
         .await?;
         socket.close().await?;
@@ -241,7 +235,7 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
         device.len() <= 64 && !device.chars().any(char::is_control),
         "Invalid client device name"
     );
-    rerun_xr_connectivity::session::authenticated(device)?;
+    rerun_xr_connectivity::session::connected(device)?;
     let mut writeback = app.adapters.writeback()?;
     let mut writeback_status = writeback.as_ref().map(|a| a.status.clone());
     let mut link = adapters_session::Link::new(app.adapters.clone())?;

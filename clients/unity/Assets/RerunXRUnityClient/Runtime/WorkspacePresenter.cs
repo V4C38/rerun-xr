@@ -48,7 +48,8 @@ namespace RerunXR.Presentation
         readonly HashSet<uint> failedVideoStreams = new HashSet<uint>();
         public MotionSystem motion;
         public RerunTheme theme;
-        public string endpoint = "ws://127.0.0.1:8787/ws", token = "";
+        public string endpoint = "ws://127.0.0.1:9880/rerun-xr";
+        public bool ConnectOnLaunch {get;set;}
         public string Status { get; private set; } = "Connect to a local RerunXRServer";
         public bool Ready { get; private set; }
         public RerunXRSession Session { get; private set; }
@@ -100,23 +101,22 @@ namespace RerunXR.Presentation
         void Start()
         {
             Status=UiLocalization.Text(Status);
-            // Legacy endpoints may contain userinfo/query credentials. Recent history stores HTTPS origins only.
+            // Discard legacy saved credential-bearing endpoints.
             RemoveLegacyEndpoint();
-            token = Environment.GetEnvironmentVariable("RERUN_XR_TOKEN") ?? token;
-            // Session tokens are never persisted to PlayerPrefs.
+            var launchEndpoint=Environment.GetEnvironmentVariable("RERUN_XR_URL");
+            if(!string.IsNullOrWhiteSpace(launchEndpoint)){endpoint=launchEndpoint;ConnectOnLaunch=true;}
             var arguments = Environment.GetCommandLineArgs();
             for (var i = 0; i + 1 < arguments.Length; i++)
             {
-                if (arguments[i] == "--rerun-xr-url") endpoint = arguments[++i];
-                else if (arguments[i] == "--rerun-xr-token") token = arguments[++i];
+                if (arguments[i] == "--rerun-xr-url"){endpoint = arguments[++i];ConnectOnLaunch=true;}
             }
 #if UNITY_ANDROID && !UNITY_EDITOR
             using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
             using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
             using (var intent = activity.Call<AndroidJavaObject>("getIntent"))
             {
-                endpoint = intent.Call<string>("getStringExtra", "rerun_xr_url") ?? endpoint;
-                token = intent.Call<string>("getStringExtra", "rerun_xr_token") ?? token;
+                var launchUrl=intent.Call<string>("getStringExtra", "rerun_xr_url");
+                if(!string.IsNullOrWhiteSpace(launchUrl)){endpoint=launchUrl;ConnectOnLaunch=true;}
             }
 #endif
             if (instances == null) instances = points.gameObject.AddComponent<InstanceRenderer>();
@@ -150,7 +150,7 @@ namespace RerunXR.Presentation
             images.SelectionRequested += key => SetSelection(key);
             InitializeConnectivity();
             InitializeAssistantNarrator();
-            if (!string.IsNullOrWhiteSpace(token)&&pairedConnection==null&&Onboarding?.Running!=true) Connect();
+            if (ConnectOnLaunch&&pairedConnection==null&&Onboarding?.Running!=true) Connect();
         }
         public void Connect() => StartTransportRecovery(false);
         async Task RunConnectionAttempt(RecoveryAttempt attempt)
@@ -174,7 +174,7 @@ namespace RerunXR.Presentation
             {
                 Status = "Connecting…";
                 var uri = new Uri(endpoint);
-                if(pairedConnection!=null)await session.ConnectAsync(pairedConnection,cancellation);else await session.ConnectAsync(uri, token, cancellation);
+                if(pairedConnection!=null)await session.ConnectAsync(pairedConnection,cancellation);else await session.ConnectAsync(uri, "", cancellation);
                 cancellation.ThrowIfCancellationRequested();if(!attempt.IsCurrent)return;attempt.TransportConnected();
                 while (!cancellation.IsCancellationRequested)
                 {
@@ -917,7 +917,6 @@ namespace RerunXR.Presentation
             if (!Ready)
             {
                 GUILayout.Label("Server WebSocket URL"); endpoint = GUILayout.TextField(endpoint);
-                GUILayout.Label("Session token"); token = GUILayout.PasswordField(token, '*');
                 if (GUILayout.Button(UiLocalization.Text("Connect"))) Connect();
                 if (Session != null && Session.Recordings.Count > 1)
                     foreach (var recording in Session.Recordings)

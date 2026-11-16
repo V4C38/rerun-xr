@@ -150,18 +150,17 @@ struct Args {
     camera_same_entity_fixture: bool,
     #[arg(long, default_value = "0.0.0.0:9880")]
     bind: SocketAddr,
-    /// Also serve TLS on loopback (LAN binding always requires TLS).
-    #[arg(long)]
-    tls: bool,
     #[arg(long, default_value = "127.0.0.1:9881")]
     status_bind: SocketAddr,
     #[arg(long)]
     advertise_host: Option<String>,
     #[arg(long, default_value = "RerunXR host")]
     host_name: String,
-    /// Opt-in public PIN locator registration; never needed for IP/PIN or QR.
+    /// Public PIN locator. QR and manual address work without internet.
+    #[arg(long,default_value=rerun_xr_connectivity::relay::DEFAULT_RELAY)]
+    pin_relay: String,
     #[arg(long)]
-    pairing_relay: Option<String>,
+    no_pin_relay: bool,
     #[arg(long)]
     no_discovery: bool,
     /// Receive a continuous SDK stream on a local Rerun gRPC endpoint.
@@ -193,7 +192,6 @@ struct App {
     geo_tiles: Option<Arc<geo_tiles::Service>>,
     paged: Option<Arc<paging_session::FileOwner>>,
     hub: Arc<Mutex<StoreHub>>,
-    token: Arc<String>,
     auto_layout: bool,
     live: Option<rerun_xr_ingest::live::owner::LiveSourceHandle>,
 }
@@ -233,7 +231,6 @@ async fn run() -> Result<()> {
     };
     let network_config = rerun_xr_connectivity::server::Config {
         bind: args.bind,
-        force_tls: args.tls,
         status_bind: args.status_bind,
         advertise_host: args.advertise_host.take(),
         name: args.host_name.clone(),
@@ -242,9 +239,12 @@ async fn run() -> Result<()> {
             .as_ref()
             .map(|path| rerun_xr_ingest::source::input_label(path)),
         source_origin,
-        token: std::env::var("RERUN_XR_TOKEN").ok(),
         discovery: !args.no_discovery,
-        relay: args.pairing_relay.as_deref().map(str::parse).transpose()?,
+        relay: if args.no_pin_relay {
+            None
+        } else {
+            Some(args.pin_relay.parse()?)
+        },
     };
     let adapter_config = adapters_session::Config {
         dimos: args.dimos.take(),
@@ -301,10 +301,8 @@ async fn run() -> Result<()> {
             cache,
             {
                 let budget = rerun_xr_ingest::paging::budget::PageBudget::new(bytes)?;
-                if network_config.force_tls || !network_config.bind.ip().is_loopback() {
-                    _network_replay_memory =
-                        Some(budget.reserve(rerun_xr_connectivity::NETWORK_MEMORY_ALLOWANCE)?);
-                }
+                _network_replay_memory =
+                    Some(budget.reserve(rerun_xr_connectivity::NETWORK_MEMORY_ALLOWANCE)?);
                 network_replay_budget = Some(budget.clone());
                 budget
             },
@@ -379,17 +377,12 @@ async fn run() -> Result<()> {
         None
     };
     let live = live_owner.as_ref().map(|owner| owner.handle());
-    // This allowance includes all 16 bounded status snapshots plus HTTP/TLS scratch.
+    // This allowance includes all 16 bounded status snapshots plus HTTP scratch.
     // The paged adapter reserves this same allowance from its PageBudget, not a second budget.
-    let _network_memory = if network_config.force_tls || !network_config.bind.ip().is_loopback() {
-        live.as_ref()
-            .map(|source| {
-                source.reserve_application(rerun_xr_connectivity::NETWORK_MEMORY_ALLOWANCE)
-            })
-            .transpose()?
-    } else {
-        None
-    };
+    let _network_memory = live
+        .as_ref()
+        .map(|source| source.reserve_application(rerun_xr_connectivity::NETWORK_MEMORY_ALLOWANCE))
+        .transpose()?;
     let adapter_owner = adapters_session::Owner::start(adapter_config, hub.clone())?;
     let adapters = adapter_owner.shared.clone();
     let status_live = live.clone();
@@ -398,7 +391,7 @@ async fn run() -> Result<()> {
     let assistant_router = assistant_gateway::configured()?;
     let server = rerun_xr_connectivity::server::Server::start(network_config, |binding| {
         binding.gate.retain_network_lease(network_lease.clone());
-        let assistant = assistant_router(binding.gate.clone(), binding.token.expose().into());
+        let assistant = assistant_router();
         Router::new()
             .route("/ws", get(upgrade))
             .route("/rerun-xr", get(upgrade))
@@ -408,7 +401,6 @@ async fn run() -> Result<()> {
                 geo_tiles,
                 paged: paged.clone(),
                 hub,
-                token: Arc::new(binding.token.expose().into()),
                 auto_layout,
                 live,
             })
@@ -446,24 +438,19 @@ async fn run() -> Result<()> {
             }))?;
         }
     }
-    let scheme = if server.status_address.is_some() {
-        "wss"
-    } else {
-        "ws"
-    };
     println!(
-        "RerunXRServer {scheme}://{}:{}/rerun-xr",
+        "RerunXRServer ws://{}:{}/rerun-xr",
         server.advertised_host,
         server.address.port()
     );
     if let Some(status) = server.status_address {
-        println!("Open http://{status}/ on this host to pair a headset or scan its QR code.");
+        println!("Open http://{status}/ to scan the QR code or read the connection PIN.");
     }
     if std::io::IsTerminal::is_terminal(&std::io::stdout())
         && let Some(code) = server.terminal_qr()?
     {
         println!(
-            "Scan this temporary connect code from the headset wizard:
+            "Scan this connection QR code from the headset:
 {code}"
         );
     }
@@ -577,8 +564,6 @@ enum Request {
     #[serde(rename = "hello_request")]
     Hello {
         protocol: String,
-        token: String,
-        host_identity: Option<Value>,
         client: Option<Value>,
         ts_client: f64,
         rates: Option<Value>,
@@ -721,8 +706,6 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     };
     let Request::Hello {
         protocol,
-        token,
-        host_identity,
         client: client_info,
         ts_client,
         rates,
@@ -741,19 +724,15 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         .await?;
         return Ok(());
     };
-    let authorized =
-        rerun_xr_connectivity::session::authorize(&token, host_identity.as_ref(), &app.token);
-    if protocol != PROTOCOL || !authorized || !ts_client.is_finite() {
+    if protocol != PROTOCOL || !ts_client.is_finite() {
         failure(
             &mut socket,
             if protocol != PROTOCOL {
                 "protocol_mismatch"
-            } else if !authorized {
-                "unauthorized"
             } else {
                 "invalid_request"
             },
-            "Protocol or session token is invalid",
+            "Invalid protocol or hello timestamp",
         )
         .await?;
         socket.close().await?;
@@ -935,7 +914,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         device.len() <= 64 && !device.chars().any(char::is_control),
         "Invalid client device name"
     );
-    rerun_xr_connectivity::session::authenticated(device)?;
+    rerun_xr_connectivity::session::connected(device)?;
     let mut writeback = app.adapters.writeback()?;
     let mut writeback_status = writeback.as_ref().map(|a| a.status.clone());
     let mut link = adapters_session::Link::new(app.adapters.clone())?;
@@ -1645,7 +1624,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     candidate.geo.retain_views(&candidate.subscribed, changed);
                     frames.push(json!({"type":"subscription","views":views}));
                 }
-                Request::Hello { .. } => bail!("Session is already authenticated"),
+                Request::Hello { .. } => bail!("Session is already connected"),
                 Request::ClientPose(_) => unreachable!(),
                 Request::Blob { .. } | Request::VideoAck { .. } => unreachable!(),
             }
@@ -1741,7 +1720,6 @@ mod tests {
             hub: Arc::new(Mutex::new(hub)),
             auto_layout: false,
             live: None,
-            token: Arc::new("test-token-with-at-least-24-chars".into()),
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let uri = format!("ws://{}/ws", listener.local_addr()?);
@@ -1961,19 +1939,19 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn wrong_token_is_explicit_and_closed() -> Result<()> {
+    async fn plain_connections_are_immediately_admitted_without_or_with_obsolete_credentials()
+    -> Result<()> {
         let (uri, task) = start().await?;
-        let (mut client, _) = connect_async(uri).await?;
-        command(
-            &mut client,
-            json!({"type":"hello_request","protocol":PROTOCOL,"token":"wrong","ts_client":1}),
-        )
-        .await?;
-        assert_eq!(fact(&mut client).await?["code"], "unauthorized");
-        assert!(matches!(
-            client.next().await.transpose()?,
-            Some(ClientMessage::Close(_))
-        ));
+        for mut request in [
+            json!({"type":"hello_request","protocol":PROTOCOL,"ts_client":1}),
+            json!({"type":"hello_request","protocol":PROTOCOL,"token":"wrong","host_identity":{"source_id":"old"},"ts_client":1}),
+        ] {
+            let (mut client, _) = connect_async(&uri).await?;
+            command(&mut client, request.take()).await?;
+            assert_eq!(fact(&mut client).await?["type"], "hello");
+            let _ = scene(&mut client).await?;
+            client.close(None).await?;
+        }
         task.abort();
         Ok(())
     }

@@ -86,7 +86,6 @@ async fn open_peer(
         hub: owner.metadata.clone(),
         auto_layout: true,
         live: None,
-        token: Arc::new(TOKEN.into()),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let uri = format!("ws://{}/ws", listener.local_addr()?);

@@ -84,7 +84,7 @@ namespace RerunXR.Presentation
                 while(true){var next=await reader.NextTransitionAsync(cursor,lifetime.Token);if(!next.HasValue)break;Need(next.Value>cursor&&times.Count<65536,"Invalid source cadence index");cursor=next.Value;times.Add(cursor);}
                 sourceBoundaries=times.ToArray();
             }
-            if(!string.IsNullOrEmpty(HostCode))await presenter.ConnectVerifiedAsync(ConnectionCredentials.Parse(HostCode),lifetime.Token);
+            if(!string.IsNullOrEmpty(HostCode))await presenter.ConnectToHostAsync(ConnectionTarget.Parse(HostCode),lifetime.Token);
         }
         void LateUpdate()
         {

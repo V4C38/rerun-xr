@@ -43,7 +43,7 @@ static class DensityChecks
                 await socket.SendAsync(bytes,System.Net.WebSockets.WebSocketMessageType.Text,true,deadline.Token);
             }
         });
-        using var session=new RerunXRSession();await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"density-session-regression",deadline.Token);
+        using var session=new RerunXRSession();await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"density-session-regression",deadline.Token);
         await session.ReceiveAsync(deadline.Token);await session.ReceiveAsync(deadline.Token);await session.ReceiveAsync(deadline.Token);
         if(session.Densities["frame"].TotalCount!=2)throw new Exception("Session did not retain density");
         await session.ReceiveAsync(deadline.Token);

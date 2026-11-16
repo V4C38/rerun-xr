@@ -1,6 +1,6 @@
 //! Isolated multicast port: actual original publisher, no public relay/discovery mutation.
 use anyhow::Result;
-use rerun_xr_connectivity::{credentials::RunCredentials, discovery::Advertisement, shutdown};
+use rerun_xr_connectivity::{credentials::RunIdentity, discovery::Advertisement, shutdown};
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let path = std::env::args()
@@ -9,7 +9,7 @@ async fn main() -> Result<()> {
     let socket = std::net::UdpSocket::bind("0.0.0.0:0")?;
     let port = socket.local_addr()?.port();
     drop(socket);
-    let run = RunCredentials::new("synthetic:mdns-interop", b"synthetic-leaf", None)?;
+    let run = RunIdentity::new("synthetic:mdns-interop")?;
     let _publisher = Advertisement::publish_on(
         &run.identity,
         "Original publisher to managed browser",

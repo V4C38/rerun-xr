@@ -32,7 +32,7 @@ namespace RerunXR.Spikes.Editor
         {
             stage=stable=scalarReads=volumeReads=brainPixels=independentPanel=independentChecks=styleClicks=0;work=null;indexPointer=palettePointer=axisQuery=sourceSwitch=dragVerified=dragPoseVerified=false;
             Directory.CreateDirectory(Output);Environment.SetEnvironmentVariable("RERUN_XR_TOKEN",null);Environment.SetEnvironmentVariable("RERUN_XR_CONNECT_CODE",null);
-            EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.token="";p.endpoint="ws://127.0.0.1:1/ws";VerificationRenderPump.Install(p);
+            EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.endpoint="ws://127.0.0.1:1/ws";VerificationRenderPump.Install(p);
             SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(10).Ticks.ToString());EditorApplication.isPlaying=true;
         }
         static void Need(bool value,string why){if(!value)throw new InvalidOperationException("MRI local replay: "+why);}

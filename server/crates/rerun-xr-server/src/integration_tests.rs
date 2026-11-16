@@ -13,7 +13,6 @@ async fn start(hub: StoreHub) -> Result<(String, tokio::task::JoinHandle<()>)> {
         hub: Arc::new(Mutex::new(hub)),
         auto_layout: true,
         live: None,
-        token: Arc::new(TOKEN.into()),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let uri = format!("ws://{}/ws", listener.local_addr()?);

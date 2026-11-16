@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 
 namespace RerunXR.Client
 {
-    public enum RecoveryPhase { Idle, Connecting, AwaitingHello, Restoring, Connected, Backoff, RetryRequired, TrustRequired, SourceUnavailable, ShutdownBlocked, Stopped }
+    public enum RecoveryPhase { Idle, Connecting, AwaitingHello, Restoring, Connected, Backoff, RetryRequired, ConnectionFailed, SourceUnavailable, ShutdownBlocked, Stopped }
     public sealed class SourceResumeException : IOException { public SourceResumeException(string message) : base(message) { } }
     public sealed class RecoveryOptions
     {
@@ -38,7 +38,7 @@ namespace RerunXR.Client
         public bool RequiresRestore { get; private set; }
         internal RecoveryAttempt(TransportRecovery owner, long generation, CancellationToken cancellation) { this.owner = owner; Generation = generation; Cancellation = cancellation; }
         public void RequireSourceRestore() { if (Hello.Task.IsCompleted) throw new InvalidOperationException("Restore must be declared before hello"); RequiresRestore = true; }
-        public void TransportConnected() { if (IsCurrent) owner.SetPhase(RecoveryPhase.AwaitingHello, "Waiting for the verified host hello"); }
+        public void TransportConnected() { if (IsCurrent) owner.SetPhase(RecoveryPhase.AwaitingHello, "Waiting for the host hello"); }
         public void HelloReceived() { if (!IsCurrent) return; Hello.TrySetResult(true); owner.SetPhase(RequiresRestore ? RecoveryPhase.Restoring : RecoveryPhase.Connected, RequiresRestore ? "Restoring the original recording" : "Connected"); }
         public void PresentationRestored() { if (!IsCurrent || !Hello.Task.IsCompleted) return; Restored.TrySetResult(true); owner.PresentationRestored(this); }
     }
@@ -59,7 +59,7 @@ namespace RerunXR.Client
         public int Attempts { get; private set; }
         public int HelloTimeouts { get; private set; }
         public TimeSpan RetryDelay { get; private set; }
-        public bool CanRetry => Phase != RecoveryPhase.TrustRequired && Phase != RecoveryPhase.SourceUnavailable && Phase != RecoveryPhase.ShutdownBlocked && !disposed && !shuttingDown;
+        public bool CanRetry => Phase != RecoveryPhase.ConnectionFailed && Phase != RecoveryPhase.SourceUnavailable && Phase != RecoveryPhase.ShutdownBlocked && !disposed && !shuttingDown;
         public event Action? Changed;
         public TransportRecovery(RecoveryOptions? options = null) { this.options = options ?? new RecoveryOptions(); this.options.Validate(); }
         static TaskCompletionSource<bool> Signal() => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -92,7 +92,7 @@ namespace RerunXR.Client
                     retryRequested = false; wake = Signal();
                     using var active = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token); attemptLifetime = active;
                     var attempt = new RecoveryAttempt(this,Interlocked.Increment(ref generation),active.Token); current = attempt; Attempts++;
-                    SetPhase(RecoveryPhase.Connecting,"Connecting to the previously verified host");
+                    SetPhase(RecoveryPhase.Connecting,"Connecting to the computer…");
                     Exception? failure = null;
                     Task? work = null;
                     try {
@@ -125,16 +125,16 @@ namespace RerunXR.Client
                     if (retryRequested) { failures = 0; continue; }
                     LastFailure = failure;
                     if (failure is SourceResumeException) { SetPhase(RecoveryPhase.SourceUnavailable,failure.Message); return; }
-                    if (!Recoverable(failure)) { SetPhase(RecoveryPhase.TrustRequired,"Connection rejected or invalid data received. Use the current host pairing code."); return; }
+                    if (!Recoverable(failure)) { SetPhase(RecoveryPhase.ConnectionFailed,"Connection failed or invalid data received. Retry the computer address."); return; }
                     failures++;
                     if (failures >= options.MaximumAttempts) {
-                        SetPhase(RecoveryPhase.RetryRequired,"Automatic retries stopped. Retry this verified host or cancel.");
+                        SetPhase(RecoveryPhase.RetryRequired,"Automatic retries stopped. Retry this host or cancel.");
                         await WaitForRetry();
                         if (lifetime.IsCancellationRequested||shuttingDown) break;
                         failures = 0; continue;
                     }
                     RetryDelay = TimeSpan.FromMilliseconds(Math.Min(options.MaximumBackoff.TotalMilliseconds,options.InitialBackoff.TotalMilliseconds*Math.Pow(2,failures-1)));
-                    SetPhase(RecoveryPhase.Backoff,"Connection lost. Retrying the verified host in "+RetryDelay.TotalSeconds.ToString("0.##",System.Globalization.CultureInfo.InvariantCulture)+" s");
+                    SetPhase(RecoveryPhase.Backoff,"Connection lost. Retrying the host in "+RetryDelay.TotalSeconds.ToString("0.##",System.Globalization.CultureInfo.InvariantCulture)+" s");
                     using var pause = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                     var wait = Task.Delay(RetryDelay,pause.Token); await Task.WhenAny(wait,wake.Task); pause.Cancel();
                     if (retryRequested) failures = 0;

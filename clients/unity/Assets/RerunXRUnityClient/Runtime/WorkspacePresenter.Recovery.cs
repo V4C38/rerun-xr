@@ -93,12 +93,12 @@ namespace RerunXR.Presentation
             // afterwards so this connection's hello can complete its dialog.
             connectionCompletion=connecting;
             var stop=gracefulStopTask;
-            var owner=new TransportRecovery();recoveryOwner=owner;
+            var owner=new TransportRecovery(connecting==null?null:new RecoveryOptions{MaximumAttempts=1,HelloTimeout=TimeSpan.FromSeconds(10)});recoveryOwner=owner;
             owner.Changed+=()=>{
                 if(recoveryOwner!=owner)return;
                 Status=owner.Status;
                 if(owner.Phase==RecoveryPhase.ShutdownBlocked)blockedTransport=true;
-                if(owner.Phase==RecoveryPhase.Backoff||owner.Phase==RecoveryPhase.RetryRequired||owner.Phase==RecoveryPhase.TrustRequired||owner.Phase==RecoveryPhase.SourceUnavailable||owner.Phase==RecoveryPhase.ShutdownBlocked){
+                if(owner.Phase==RecoveryPhase.Backoff||owner.Phase==RecoveryPhase.RetryRequired||owner.Phase==RecoveryPhase.ConnectionFailed||owner.Phase==RecoveryPhase.SourceUnavailable||owner.Phase==RecoveryPhase.ShutdownBlocked){
                     ConnectionFailure=owner.LastFailure;
                     if(owner.Phase!=RecoveryPhase.Backoff)connectionCompletion?.TrySetException(owner.LastFailure??new IOException(owner.Status));
                     EnsureConnectionWizard();ConnectionWizard.ShowRecovery(owner.Phase,owner.Status);ConnectionWizard.Place(view.transform);

@@ -55,7 +55,7 @@ static class ZstdChecks
         },timeout.Token);
         var previous=SynchronizationContext.Current;var owner=new Owner();SynchronizationContext.SetSynchronizationContext(owner);
         try{
-            using var session=new RerunXRSession{EnableZstd=offered};owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"bounded-zstd-test-token",timeout.Token));
+            using var session=new RerunXRSession{EnableZstd=offered};owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"bounded-zstd-test-token",timeout.Token));
             Check(owner.Complete(session.ReceiveAsync(timeout.Token))=="hello","Missing negotiated hello");Check(session.ZstdNegotiated==negotiated,"Zstd negotiation mismatch");
             Check(owner.Complete(session.ReceiveAsync(timeout.Token))=="scene","Missing source scene");
             if(negotiated){owner.Posts=0;Check(owner.Complete(session.ReceiveAsync(timeout.Token),()=>session.Blobs.Get(id)==null?0:1)=="PNTS","Compressed resource not decoded");Check(owner.Posts is >=1 and <=6,"Compressed fragmentation captured owner per fragment");Check(session.Blobs.Get(id)!.SequenceEqual(canonical),"Compressed bytes/identity leaked into cache");

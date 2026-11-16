@@ -17,7 +17,6 @@ async fn zstd_product_negotiation_preserves_canonical_resources_and_minor0_legac
         hub: Arc::new(Mutex::new(hub)),
         auto_layout: true,
         live: None,
-        token: Arc::new("zstd-product-token-at-least-24-characters".into()),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let url = format!("ws://{}/ws", listener.local_addr()?);

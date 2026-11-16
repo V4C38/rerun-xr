@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Local live qualification only: recorded-value SDK replay, NOT physical robot/headset/Wi-Fi evidence."""
-import argparse,asyncio,collections,hashlib,json,os,pathlib,re,secrets,socket,ssl,struct,subprocess,time,urllib.request
+import argparse,asyncio,collections,hashlib,json,os,pathlib,re,socket,struct,subprocess,time,urllib.request
 BASE=1_800_000_000_000_000_001
 SOURCE_SAMPLES=[]
 SOURCE_IMAGE_HASHES=set()
-HOST_IDENTITY=None
 ROOT=pathlib.Path(__file__).resolve().parent
 class Peer:
  def __init__(self,ws):
@@ -91,10 +90,10 @@ def port():
  with socket.socket()as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
 def json_url(url):
  with urllib.request.urlopen(url,timeout=3)as v:return json.load(v)
-async def connect(url,context,token,bitrate=8,network=True):
+async def connect(url,bitrate=8,network=True):
  import websockets
- ws=await websockets.connect(url,ssl=context,max_size=4*1024*1024,max_queue=2,close_timeout=3);p=Peer(ws);p.task=asyncio.create_task(p.pump())
- await p.send(type='hello_request',protocol='rerun-xr/1',token=token,host_identity=HOST_IDENTITY,ts_client=time.time(),max_minor=1,extensions=['live','multi_view','entity_attachments']+(['network_budget']if network else[]),rates={'points':2,'images':1,'depth':1,'meshes':1,'transforms':2},budgets={'max_points':8192,'max_live_points':8192,'max_triangles':1024,'max_instances':32,'max_image_px':57600,'max_texture_px':230400,**({'max_bitrate_mbps':bitrate}if network else{})})
+ ws=await websockets.connect(url,max_size=4*1024*1024,max_queue=2,close_timeout=3);p=Peer(ws);p.task=asyncio.create_task(p.pump())
+ await p.send(type='hello_request',protocol='rerun-xr/1',ts_client=time.time(),max_minor=1,extensions=['live','multi_view','entity_attachments']+(['network_budget']if network else[]),rates={'points':2,'images':1,'depth':1,'meshes':1,'transforms':2},budgets={'max_points':8192,'max_live_points':8192,'max_triangles':1024,'max_instances':32,'max_image_px':57600,'max_texture_px':230400,**({'max_bitrate_mbps':bitrate}if network else{})})
  # Initial paused activation can legitimately sit before a retained stream's first row.
  await p.until(lambda:p.scene is not None)
  assert 'live'in p.events['hello']['extensions']
@@ -121,8 +120,8 @@ async def sampled_status(url,attempts=3):
    return last,value,unavailable
   unavailable.append('source_meter_busy');await asyncio.sleep(.1)
  return last,None,unavailable
-async def slow(url,context,token,primary,status_url):
- p=await connect(url,context,token,network=False);p.stopped=True;p.task.cancel();await asyncio.gather(p.task,return_exceptions=True)
+async def slow(url,primary,status_url):
+ p=await connect(url,network=False);p.stopped=True;p.task.cancel();await asyncio.gather(p.task,return_exceptions=True)
  observed,dual_memory,unavailable=await sampled_status(status_url)
  dual_clients=len(observed['summary']['clients'])if observed else None;dual_unavailable=len(unavailable)
  assert dual_clients in(None,2)
@@ -131,11 +130,11 @@ async def slow(url,context,token,primary,status_url):
  for _ in range(64):await p.send(type='blob_request',blob_ids=ids)
  # Deliberately stop reading while the other client executes real controls.
  latency=await control(primary);await asyncio.sleep(3);assert primary.revisions>before
- requested=sum(len(p.cache[i])for i in ids if i in p.cache)*64;p.ws.transport.abort();await p.ws.wait_closed();p.cache.clear();p.partial.clear();return {'primary_control_seconds':latency,'slow_reader_wire':'legacy_minor_layouts_over_source_bound_TLS','duplicate_resource_requests':64,'requested_cached_resource_bytes':requested,'cancelled_connection':True,'server_pending_bytes_unobservable':True,'two_client_memory':dual_memory,'two_clients':dual_clients,'memory_busy_retries':dual_unavailable}
+ requested=sum(len(p.cache[i])for i in ids if i in p.cache)*64;p.ws.transport.abort();await p.ws.wait_closed();p.cache.clear();p.partial.clear();return {'primary_control_seconds':latency,'slow_reader_wire':'legacy_minor_layouts_over_plain_WS','duplicate_resource_requests':64,'requested_cached_resource_bytes':requested,'cancelled_connection':True,'server_pending_bytes_unobservable':True,'two_client_memory':dual_memory,'two_clients':dual_clients,'memory_busy_retries':dual_unavailable}
 async def main(a):
- global SOURCE_SAMPLES,SOURCE_IMAGE_HASHES,HOST_IDENTITY
- out=a.output;out.mkdir(parents=True,exist_ok=True);token=secrets.token_urlsafe(32);wsport,statusport,grpcport=port(),port(),port();env=dict(os.environ,RERUN_XR_TOKEN=token)
- cmd=[str(a.server),'--serve',f'127.0.0.1:{grpcport}','--bind',f'127.0.0.1:{wsport}','--tls','--status-bind',f'127.0.0.1:{statusport}','--no-discovery','--no-map-tiles','--live-memory-mib','1024']
+ global SOURCE_SAMPLES,SOURCE_IMAGE_HASHES
+ out=a.output;out.mkdir(parents=True,exist_ok=True);wsport,statusport,grpcport=port(),port(),port();env=dict(os.environ)
+ cmd=[str(a.server),'--serve',f'127.0.0.1:{grpcport}','--bind',f'127.0.0.1:{wsport}','--status-bind',f'127.0.0.1:{statusport}','--no-discovery','--no-pin-relay','--no-map-tiles','--live-memory-mib','1024']
  processes=[];primary=None;metrics=[];controls=[];reconnects=0;slow_readers=0;started=None;lifecycles=set();lifecycle_examples={};truncated=False
  hostlog=(out/'host.log').open('w');producerlog=(out/'producer.log').open('w')
  try:
@@ -144,9 +143,7 @@ async def main(a):
    assert host.poll()is None,'host exited'
    try:status=await asyncio.to_thread(json_url,f'http://127.0.0.1:{statusport}/api/status');break
    except OSError:await asyncio.sleep(.1)
-  else:raise TimeoutError('TLS/status readiness')
-  # Trust the leaf of this owned loopback process only; no public transport/pairing claim.
-  pem=await asyncio.to_thread(ssl.get_server_certificate,('127.0.0.1',wsport));HOST_IDENTITY=status['identity'];assert hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()==HOST_IDENTITY['certificate_sha256'];context=ssl.create_default_context(cadata=pem)
+  else:raise TimeoutError('Host/status readiness')
   producer=subprocess.Popen([str(a.producer),f'rerun+http://127.0.0.1:{grpcport}/proxy',str(a.source),str(out/'source'),str(a.seconds+60)],env=env,stdout=producerlog,stderr=producerlog);processes.append(producer)
   for _ in range(2400):
    assert producer.poll()is None,'producer exited before ready'
@@ -154,15 +151,15 @@ async def main(a):
    await asyncio.sleep(.1)
   else:raise TimeoutError('native source producer readiness')
   provenance=json.loads((out/'source/provenance.json').read_text());SOURCE_SAMPLES=provenance['point_samples'];SOURCE_IMAGE_HASHES={image['sha256']for image in provenance['images']};assert len(SOURCE_SAMPLES)==8 and len(SOURCE_IMAGE_HASHES)==8
-  url=f'wss://127.0.0.1:{wsport}/ws';primary=await connect(url,context,token);started=time.monotonic();next_probe=20;next_reconnect=90;last_cursor=None;last_progress=started
+  url=f'ws://127.0.0.1:{wsport}/ws';primary=await connect(url);started=time.monotonic();next_probe=20;next_reconnect=90;last_cursor=None;last_progress=started
   with(out/'metrics.jsonl').open('w')as stream:
    while time.monotonic()-started<a.seconds:
     assert host.poll()is None and producer.poll()is None,'owned source/host exited'
     primary.task.done()and primary.task.result()
     elapsed=time.monotonic()-started;lifecycles.update(primary.lifecycle);lifecycle_examples.update(primary.lifecycle_evidence);truncated|=primary.history_truncated
-    if elapsed>=next_probe:controls.append(await slow(url,context,token,primary,f'http://127.0.0.1:{statusport}/api/status'));slow_readers+=1;next_probe+=120
+    if elapsed>=next_probe:controls.append(await slow(url,primary,f'http://127.0.0.1:{statusport}/api/status'));slow_readers+=1;next_probe+=120
     if elapsed>=next_reconnect:
-     expected=dict(primary.entity_ids);await primary.close();primary=await connect(url,context,token);assert all(primary.entity_ids.get(k)==v for k,v in expected.items()if k in primary.entity_ids);reconnects+=1;next_reconnect+=300
+     expected=dict(primary.entity_ids);await primary.close();primary=await connect(url);assert all(primary.entity_ids.get(k)==v for k,v in expected.items()if k in primary.entity_ids);reconnects+=1;next_reconnect+=300
     status,mem,unavailable=await sampled_status(f'http://127.0.0.1:{statusport}/api/status');memory_busy=len(unavailable)
     rss=int(subprocess.check_output(['ps','-o','rss=','-p',str(host.pid)],text=True).strip())*1024;assert rss<1536*1024*1024,'host RSS runaway'
     cursor=primary.scene.get('t');progress=json.loads((out/'source/producer-progress.json').read_text())

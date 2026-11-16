@@ -22,7 +22,7 @@ namespace RerunXR.Spikes.Editor
         static async Task ConfigureHost(WorkspacePresenter p){await p.Session.SetViewsAsync(p.Session.Layout.Views.Keys,CancellationToken.None);await p.Session.SetPlayingAsync(false,CancellationToken.None);p.ConnectionWizard.gameObject.SetActive(false);}
         static string Output=>Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"local-bars");
         static LocalBarVerification(){EditorApplication.update+=Update;}
-        public static void Run(){Directory.CreateDirectory(Output);EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.endpoint="ws://127.0.0.1:1/ws";p.token="";SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(5).Ticks.ToString());EditorApplication.isPlaying=true;}
+        public static void Run(){Directory.CreateDirectory(Output);EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.endpoint="ws://127.0.0.1:1/ws";SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(5).Ticks.ToString());EditorApplication.isPlaying=true;}
         static void Require(bool ok,string why){if(!ok)throw new InvalidOperationException(why);}
         static void Press(BarChartPanelRenderer panel,int control){var ray=new Ray(panel.transform.TransformPoint(new Vector3(-338+control*76+30,182,-500)),panel.transform.forward);panel.Pointer(ray,true,true);panel.Release();}
         static void Update()
@@ -35,7 +35,7 @@ namespace RerunXR.Spikes.Editor
                 Require(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"");
                 if(p.ConnectionFailure!=null)throw new InvalidOperationException("Bar host failed",p.ConnectionFailure);
                 if(stage==0&&Host){File.WriteAllText(Path.Combine(Control,"host-start.request"),"");stage=100;return;}
-                if(stage==100){if(!File.Exists(Path.Combine(Control,"host-ready")))return;p.endpoint=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_URL");p.token=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_TOKEN");p.Connect();stage=101;return;}
+                if(stage==100){if(!File.Exists(Path.Combine(Control,"host-ready")))return;p.endpoint=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_URL");p.Connect();stage=101;return;}
                 if(stage==101){if(!p.Ready||p.Session?.Layout==null)return;request=ConfigureHost(p);stage=1;return;}
                 if(stage==0){request=p.OpenLocalPackageAsync(Environment.GetEnvironmentVariable("RERUN_XR_TEST_PACKAGE"),CancellationToken.None,true);stage=1;return;}
                 File.WriteAllText(Path.Combine(Output,"progress.json"),JsonConvert.SerializeObject(new{stage,p.Ready,p.Loading,p.Status,panels=p.BarPanels.Select(b=>new{b.ViewId,b.Interactive,range=b.XRange,vertices=b.TraceVertexCount,sources=b.Data?.Charts.Select(c=>c.SourceValueCount)})}));

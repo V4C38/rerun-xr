@@ -2,16 +2,16 @@
 
 This document specifies the implemented replay protocol. The Rust and portable C# implementations and the shared binary golden fixture change with this document.
 
-One WebSocket at `/ws` carries one UTF-8 JSON object per text frame, terminated by `\n`. Control requests are limited to 32 KiB. Binary integers and IEEE floats are little endian. JSON `u64` identities and `i64` times must use integer-aware parsers; JavaScript numbers cannot preserve them.
+One plain WebSocket at `/rerun-xr` (`/ws` is an alias) carries one UTF-8 JSON object per text frame, terminated by `\n`. Control requests are limited to 32 KiB. Binary integers and IEEE floats are little endian. JSON `u64` identities and `i64` times must use integer-aware parsers; JavaScript numbers cannot preserve them.
 
 ## Connect and control
 
-Start `rerun-xr-server --fixture`, `--robotics-fixture`, `--mesh-fixture`, `--depth-fixture`, `--image-fixture`, `--encoded-image-fixture`, `--camera-image-fixture`, `--rgbd-fixture`, `--depth-formats-fixture`, `--file PATH`, `--connect URI`, or `--serve 127.0.0.1:9876`. Connect mode owns the continuous upstream connection; serve mode accepts ongoing SDK gRPC ingestion. Live source history uses the shared `--live-memory-mib` limit (default 2,048 MiB). The server binds loopback only. The startup token is required; `RERUN_XR_TOKEN` can provide a token of at least 24 characters. Use `adb reverse tcp:8787 tcp:8787` for a physically connected headset.
+Start `rerun-xr-server --fixture`, `--robotics-fixture`, `--mesh-fixture`, `--depth-fixture`, `--image-fixture`, `--encoded-image-fixture`, `--camera-image-fixture`, `--rgbd-fixture`, `--depth-formats-fixture`, `--file PATH`, `--connect URI`, or `--serve 127.0.0.1:9876`. Connect mode owns the continuous upstream connection; serve mode accepts ongoing SDK gRPC ingestion. Live source history uses the shared `--live-memory-mib` limit (default 2,048 MiB). The host listens on the LAN at port 9880 by default and admits valid clients immediately. QR/PIN supplies its address; no token or approval is required.
 
 The first message is `hello_request`:
 
 ```json
-{"type":"hello_request","protocol":"rerun-xr/1","token":"session-token","ts_client":1234.5,"max_minor":1,"extensions":["entity_attachments","multi_view"],"rates":{"points":10},"min_rates":1,"budgets":{"max_points":8000000}}
+{"type":"hello_request","protocol":"rerun-xr/1","ts_client":1234.5,"max_minor":1,"extensions":["entity_attachments","multi_view"],"rates":{"points":10},"min_rates":1,"budgets":{"max_points":8000000}}
 ```
 
 `hello` returns the echoed client clock and the server Unix clock (seconds), version and explicit capability availability/reasons. Live, writeback, map tiles and viewer sync availability are explicit. Video passthrough requires negotiated `video_streams`; JPEG fallback uses the ordinary image path. Then `recordings` lists stores. With exactly one store, the server activates it; otherwise send `recording_request {store_id}`. Activation sends `recording` with timeline names, ranges and playback rates. `hello.minor` selects 0 or 1, never above the requested `max_minor` (omitted means 0). Optional `entity_attachments` and `multi_view` extensions are acknowledged independently in `hello.extensions`. `multi_view` is enabled for file/connected sources; built-in fixtures and legacy clients retain the single-view contract. Playback supports paused/playing modes and 0.5×, 1×, 2×, 3×, 5× and 10× speed. The selector cycles in that order and wraps to 0.5×. Unsupported numeric rates fail explicitly; they never default to 1×.
@@ -821,9 +821,8 @@ admitted packet's source cursor, including overlapping virtual chunk ranges.
 The packet's original indexed RowId remains mandatory. Planner scratch remains
 charged through page preparation; ACK queries do not replace the active scene.
 
-Connectivity transport, pairing, source/certificate binding and discovery are
-defined in [the connectivity protocol](docs/PROTOCOL_CONNECTIVITY.md). Explicit
-loopback WS token connections remain available for local development.
+Plain connectivity transport, endpoint QR/PIN lookup and discovery are
+defined in [the connectivity protocol](docs/PROTOCOL_CONNECTIVITY.md).
 
 Optional robot delivery, validated goal credentials, XR link groups and explicit
 native desktop StoreID mapping are specified in [the controls protocol](docs/PROTOCOL_CONTROLS.md).
@@ -909,38 +908,22 @@ the flag. If present the flag must be boolean; stale revisions remain ignored.
 Prepared bar query dependencies: bar chart descriptors may additionally include `source_components`, keyed by component identifier. Each entry carries the resolved native `source_time` (null for static data) and `source_row_id`. These indices preserve dependencies for prepared query invalidation, including changes outside the currently reduced X window. The existing original values provenance and bar geometry fields retain their meanings; binary framing is unchanged. Consumers that do not use prepared queries can ignore the additional metadata.
 
 
-### Compact headset QR bootstrap
+### Direct headset QR
 
-The host status page and terminal now encode `rerun-xr://HOST:PORT/q?c=CAPABILITY&fp=SHA256`.
-`CAPABILITY` is a random 128-bit capability scoped to this server run, encoded as
-22 unpadded base64url characters. `SHA256` is the existing 256-bit TLS leaf
-fingerprint encoded as 43 unpadded base64url characters. The parser also accepts
-the equivalent 32/64-character hexadecimal forms. This compact
-format omits the long source identity and session token from the optical payload.
-It uses the same advertised authority and TLS listener as the WebSocket endpoint.
-
-The scanner validates the fingerprint before sending `POST /pair/qr` over HTTPS,
-with JSON `{"code":"HEX_CAPABILITY"}` (the same 128 bits in 32 hexadecimal characters). A valid capability returns `{"uri":"LEGACY_URI"}`;
-the client validates the returned endpoint/fingerprint, then uses the existing
-source/server identity and bearer-token handshake. Redirects are disabled. Requests
-and responses retain the 8192-byte pairing bound, no-store policy, and a shared
-30-attempt/minute limit. Capability rotation occurs on server restart; an old or
-incorrect capability never releases credentials. The capability is excluded from
-credential serialization and must not be logged. No external URL shortener is used.
-
-Legacy full credential QR URIs remain accepted. Computer/PIN pairing is unchanged.
-A newer compact QR requires a supporting client; older clients can still pair by PIN.
+The host QR contains only `rerun-xr://HOST:PORT`. The client parses it directly
+into `ws://HOST:PORT/rerun-xr` and sends hello. There is no HTTP bootstrap,
+fingerprint, capability, session token or approval. PIN lookup resolves the same
+endpoint through the existing locator; see the connectivity protocol above.
 
 ## Optional assistant HTTP service
 
-The paired TLS listener also accepts `POST /v1/assistant/responses` and
-`POST /v1/assistant/query`. Both require `Authorization: Bearer <paired-token>`;
-legacy loopback hosts accept their existing run token. The server validates the
-paired credential before substituting its private loopback-worker credential.
+The plain HTTP listener also accepts `POST /v1/assistant/responses` and
+`POST /v1/assistant/query` without headset authentication. The server supplies
+its private loopback-worker credential to the worker.
 Provider API keys and worker credentials never enter the client. These routes do
 not change the WebSocket replay protocol or grant physical robot control.
 
-Without host `RERUN_XR_ASSISTANT_TOKEN` configuration, authenticated requests return
+Without host `RERUN_XR_ASSISTANT_TOKEN` configuration, requests return
 503 `assistant_not_configured`. The optional worker runs on fixed loopback with
 port `RERUN_XR_ASSISTANT_PORT` (9890 default). Redirects/proxies are disabled. Two
 active forwards and 2 MiB request/response limits bound admission; worker calls

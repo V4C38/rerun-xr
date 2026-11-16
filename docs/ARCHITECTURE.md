@@ -9,6 +9,6 @@ Rerun XR has two replay paths. The Rust host ingests recordings or live SDK data
 - `native`: image/video decoder integration.
 - `tests` and `scripts`: shared fixtures, regression checks and build tooling.
 
-[Protocol](../PROTOCOL.md) defines wire formats. [Development](DEVELOPMENT.md) covers builds and tests. [Host connection](CONNECTIVITY.md) covers pairing and transport. [Bundled examples](BUNDLED_EXAMPLES.md) records example provenance.
+[Protocol](../PROTOCOL.md) defines wire formats. [Development](DEVELOPMENT.md) covers builds and tests. [Host connection](CONNECTIVITY.md) covers direct QR/PIN location and plain WebSocket transport. [Bundled examples](BUNDLED_EXAMPLES.md) records example provenance.
 
 Source timestamps, immutable resource identity and bounded residency apply across both replay paths. Presentation stages complete replacements while retaining the displayed front; controls and source changes revoke obsolete work. Provider-specific behavior and limits are described in the adjacent reference documents.

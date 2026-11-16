@@ -188,7 +188,7 @@ async fn public_websocket_selection_rate_ack_and_rejected_transaction_recovery()
     use futures::{SinkExt, StreamExt};
     use tokio_tungstenite::{connect_async, tungstenite::Message};
     let (mut hub, _) = fixture()?;
-    // Use the same production authenticated upgrade/transport path as app clients.
+    // Use the same production upgrade/transport path as app clients.
     let app = Router::new().route("/ws", get(upgrade)).with_state(App {
         adapters: Default::default(),
         geo_tiles: None,
@@ -196,7 +196,6 @@ async fn public_websocket_selection_rate_ack_and_rejected_transaction_recovery()
         hub: Arc::new(Mutex::new(std::mem::take(&mut hub))),
         auto_layout: false,
         live: None,
-        token: Arc::new("selection-test-token-with-24-chars".into()),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let uri = format!("ws://{}/ws", listener.local_addr()?);
@@ -340,7 +339,6 @@ async fn public_playback_accepts_original_offer_and_idempotent_subscription_then
         hub: Arc::new(Mutex::new(hub)),
         auto_layout: false,
         live: None,
-        token: Arc::new("selection-test-token-with-24-chars".into()),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let uri = format!("ws://{}/ws", listener.local_addr()?);

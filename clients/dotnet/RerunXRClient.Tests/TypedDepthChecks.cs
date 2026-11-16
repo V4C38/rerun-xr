@@ -189,7 +189,7 @@ static class TypedDepthChecks
                 // Keep socket alive until client validates every queued message.
                 try{await socket.ReceiveAsync(buffer,deadline.Token);}catch(WebSocketException){}
             });
-            using var session=new RerunXRSession{EnableTypedDepth=enabled};await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"typed-depth-regression",deadline.Token);await session.ReceiveAsync(deadline.Token);
+            using var session=new RerunXRSession{EnableTypedDepth=enabled};await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"typed-depth-regression",deadline.Token);await session.ReceiveAsync(deadline.Token);
             if(!negotiated) {for(var i=0;i<2;i++){var rejected=false;try{await session.ReceiveAsync(deadline.Token);}catch(InvalidDataException){rejected=true;}Check(rejected&&session.Blobs.Bytes==0&&session.SceneRevision==0,"Unnegotiated typed depth scene/blob reached state");}}
             else {
                 await session.ReceiveAsync(deadline.Token);await session.ReceiveAsync(deadline.Token);var old=session.Scene.Entities;var revision=session.SceneRevision;var cached=session.Blobs.Get(tile.Header.BlobId);

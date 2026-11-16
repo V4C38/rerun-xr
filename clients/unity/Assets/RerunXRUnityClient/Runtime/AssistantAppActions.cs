@@ -31,7 +31,7 @@ namespace RerunXR.Presentation
         public JObject Information(string topic){
             var knowledge=AssistantAppKnowledge.Read(topic);knowledge["actual_state"]=new JObject{
                 ["tutorial_complete"]=narrator.VoiceActivationAllowed,["recording_open"]=owner.Ready,["recording_id"]=owner.ActiveExampleId,
-                ["recording_title"]=owner.ActiveExampleTitle,["paired_credentials_available"]=owner.AssistantConnectionCredentials!=null,["active_source_kind"]=owner.Session==null?"none":owner.Session.IsLocal?"local":"remote",
+                ["recording_title"]=owner.ActiveExampleTitle,["paired_credentials_available"]=owner.AssistantConnectionTarget!=null,["active_source_kind"]=owner.Session==null?"none":owner.Session.IsLocal?"local":"remote",
                 ["menu_open"]=owner.ConnectionWizard?.PresentationOpen==true,["menu_page"]=owner.ConnectionWizard?.Page,
                 ["speech_ready"]=narrator.SpeechReady,["model_available"]=owner.AssistantAgent?.Ready==true,["recording_queries_ready"]=owner.AssistantAgent?.RecordingReady==true,
                 ["internet_reachability_hint"]=Application.internetReachability.ToString(),

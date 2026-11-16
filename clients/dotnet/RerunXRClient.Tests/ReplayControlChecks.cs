@@ -38,7 +38,7 @@ static class ReplayControlChecks
             var recording=await Read(socket,timeout.Token);Check((string?)recording["type"]=="recording_request"&&(string?)recording["store_id"]=="Recording:A","Typed recording selection changed identity");
             var restart=await Read(socket,timeout.Token);Check((string?)restart["type"]=="time_request"&&(string?)restart["timeline"]=="replay"&&(long?)restart["t"]==9007199254740993&&(string?)restart["mode"]=="playing"&&restart["speed"]==null,"End Play failed atomic exact-clock host seek/restart or overwrote playback speed");
         });
-        using var session=new RerunXRSession();await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"typed-replay-test-token",timeout.Token);await session.ReceiveAsync(timeout.Token);await session.ReceiveAsync(timeout.Token);await session.ReceiveAsync(timeout.Token);await session.ReceiveAsync(timeout.Token);
+        using var session=new RerunXRSession();await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"typed-replay-test-token",timeout.Token);await session.ReceiveAsync(timeout.Token);await session.ReceiveAsync(timeout.Token);await session.ReceiveAsync(timeout.Token);await session.ReceiveAsync(timeout.Token);
         Check(session.SupportsDynamicQuality,"Host quality capability missing");
         await Reject<ArgumentException>(()=>session.SetClassRatesAsync(new Dictionary<string,int>(),default));
         foreach(var item in new[]{("graphs",6),("volumes",3),("points",0),("unknown",1)})await Reject<ArgumentOutOfRangeException>(()=>session.SetClassRatesAsync(new Dictionary<string,int>{{item.Item1,item.Item2}},default));

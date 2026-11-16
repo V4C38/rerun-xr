@@ -102,7 +102,7 @@ namespace RerunXR.Spikes.Editor
             var input = presenter.gameObject.AddComponent<WorkspaceManipulator>(); input.presenter = presenter; input.motion = motion; input.view = camera;
             PlayerSettings.productName = "Rerun XR";
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.rerunxr.client");
-            PlayerSettings.insecureHttpOption = InsecureHttpOption.DevelopmentOnly;
+            PlayerSettings.insecureHttpOption = InsecureHttpOption.AlwaysAllowed;
             EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();

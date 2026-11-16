@@ -51,7 +51,7 @@ namespace RerunXR.Spikes.Editor
             Environment.SetEnvironmentVariable("RERUN_XR_VERIFY_ONBOARDING","1");
             Environment.SetEnvironmentVariable("RERUN_XR_TOKEN",null);Environment.SetEnvironmentVariable("RERUN_XR_CONNECT_CODE",null);
             preferences=new PreferenceVerificationScope();EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);
-            var owner=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();owner.token="";owner.endpoint="ws://127.0.0.1:1/ws";
+            var owner=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();owner.endpoint="ws://127.0.0.1:1/ws";
             SessionState.SetBool(Key,true);SessionState.SetString(Key+"deadline",DateTime.UtcNow.AddMinutes(120).Ticks.ToString());EditorApplication.isPlaying=true;
         }
         static void Click(WorkspacePresenter p,Transform frame,Rect bounds)

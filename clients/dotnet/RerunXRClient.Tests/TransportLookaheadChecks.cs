@@ -34,7 +34,7 @@ static class TransportLookaheadChecks
             if(mode==2)await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure,"bounded-test-upstream-closed",lifetime.Token);
         });
         var old=SynchronizationContext.Current;var owner=new Owner();SynchronizationContext.SetSynchronizationContext(owner);
-        try {using var session=new RerunXRSession();owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"lookahead-memory-only-token",lifetime.Token));
+        try {using var session=new RerunXRSession();owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"",lifetime.Token));
             var counter=new Counter(TransportTestAccess.Get(session));TransportTestAccess.Set(session,counter);
             owner.Complete(session.ReceiveAsync(lifetime.Token));Check(session.Hello!=null&&Future(session)==null&&counter.Reads==1,"Read-ahead started before owner published hello");
             byte[] Time(int t)=>Encoding.UTF8.GetBytes($"{{\"type\":\"time\",\"timeline\":\"frame\",\"t\":{t},\"mode\":\"playing\",\"speed\":1}}\n");

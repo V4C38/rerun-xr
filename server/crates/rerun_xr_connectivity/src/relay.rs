@@ -189,7 +189,7 @@ impl RelayClient {
                                 break;
                             }
                             Err(_) => host.relay_reason(Some(
-                                "PIN relay unavailable; enter the host IP and its local PIN".into(),
+                                "PIN unavailable. Scan QR or enter the address.".into(),
                             )),
                         }
                         if attempt < 2 {
@@ -205,9 +205,8 @@ impl RelayClient {
                     let result = tokio::select! {_ =cancel.cancelled()=>break,result=self.refresh(current)=>result};
                     if result.is_err() {
                         lease = None;
-                        host.relay_reason(Some(
-                            "PIN relay expired; refreshing the host PIN".into(),
-                        ));
+                        host.clear_pin();
+                        host.relay_reason(Some("PIN expired. Getting a new PIN…".into()));
                     }
                 }
             }

@@ -309,6 +309,8 @@ def materialize(args):
     value['data_notices_sha256'] = digest(ASSETS / 'data-notices.json')
     write(RESOURCES / 'Examples/index.json', value)
     write(ASSETS / 'index.json', value)
+    subprocess.run([sys.executable, str(ROOT / 'scripts/prepare-motion-companions.py'), '--packages', str(args.output / 'packages'), '--portable', str(args.output / 'portable')], check=True)
+    value = read(RESOURCES / 'Examples/index.json')
     write(ROOT / 'assistant/semantic/bundled-local-inputs.json', portable)
     subprocess.run([sys.executable, str(ROOT / 'scripts/prepare-assistant-knowledge.py'),
                     '--builds', str(BUILD_ROOT)], check=True)

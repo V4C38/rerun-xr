@@ -272,6 +272,7 @@ def main():
             gates.run('prepared-package',['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','package-prepared',str(examples/'go2-moving')],check=True)
             gates.run('example-loading',[sys.executable,'scripts/verify-example-loading.py','--selection-root',str(selection_root)],check=True)
             for name,method in [
+                ('motion-replay','RerunXR.Spikes.Editor.MotionReplayVerification.Run'),
                 ('hmd-layout','RerunXR.Spikes.Editor.HmdLayoutVerification.Run'),
                 ('panel-grab','RerunXR.Spikes.Editor.PanelGrabVerification.Run'),
                 ('pin-controls','RerunXR.Spikes.Editor.RecordedPinControlsVerification.Run'),

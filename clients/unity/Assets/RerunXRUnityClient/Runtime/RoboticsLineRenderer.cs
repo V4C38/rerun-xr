@@ -39,7 +39,8 @@ namespace RerunXR.Presentation
             if(presentations==null)return false;
             foreach(var entity in presentations){if(entityIndex.HasValue&&entity.entity_idx!=entityIndex.Value)continue;
                 foreach(var id in entity.blob_ids)foreach(var draw in Placements(entity,id)){if(!Visible.Contains(id))continue;var tile=points.Residency.Line(id)?.Tile;if(tile==null)continue;
-                    var matrix=draw.Matrix;var lo=new Vector3(tile.Min[0],tile.Min[1],tile.Min[2]);var hi=new Vector3(tile.Max[0],tile.Max[1],tile.Max[2]);
+                    var animated=points.Motion.Get(entity,id);var matrix=draw.Matrix;var lo=new Vector3(tile.Min[0],tile.Min[1],tile.Min[2]);var hi=new Vector3(tile.Max[0],tile.Max[1],tile.Max[2]);
+                    if(animated!=null){lo=animated.Bounds.min;hi=animated.Bounds.max;}
                     var radius=tile.MaxWorldRadius*(LineRadiusScale(Matrix4x4.identity,matrix,(string)entity.Parameters["role"]=="pinhole_frustum",(float?)entity.Parameters["radius_scale"]));
                     if(draw.Axis&&axisMetadata[(entity.Key,id)].Fallback){lo=hi=Vector3.zero;}
                     var bounds=new Bounds(matrix.MultiplyPoint3x4((lo+hi)*.5f),Vector3.zero);
@@ -61,8 +62,8 @@ namespace RerunXR.Presentation
                 var id=draw.Item2;
                 if(!points.Allows(draw.Item1))continue;
                 var resource = points.Residency.Line(id); if (resource == null) continue;
-                points.BindCircleClip(resource.Properties);resource.Properties.SetInteger("_AxisArrows",draw.Item6?1:0);var viewScene=points.SceneMatrixFor(draw.Item1);resource.Properties.SetMatrix("_Scene",viewScene*draw.Item3);resource.Properties.SetFloat("_RadiusScale",LineRadiusScale(viewScene,draw.Item3,draw.Item4,draw.Item5));
-                var parameters = new RenderParams(material) { camera=points.RenderCamera, layer = points.DrawLayer, matProps = resource.Properties, worldBounds = new Bounds(motion.targetPosition, Vector3.one * 10000), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                var source=presentations?.FirstOrDefault(e=>e.view_id==draw.Item1&&e.blob_ids.Contains(id));var drawMaterial=points.Motion.Bind(resource.Properties,source,id,material);points.BindCircleClip(resource.Properties);resource.Properties.SetInteger("_AxisArrows",draw.Item6?1:0);var viewScene=points.SceneMatrixFor(draw.Item1);resource.Properties.SetMatrix("_Scene",viewScene*draw.Item3);resource.Properties.SetFloat("_RadiusScale",LineRadiusScale(viewScene,draw.Item3,draw.Item4,draw.Item5));
+                var parameters = new RenderParams(drawMaterial) { camera=points.RenderCamera, layer = points.DrawLayer, matProps = resource.Properties, worldBounds = new Bounds(motion.targetPosition, Vector3.one * 10000), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                 Graphics.RenderPrimitives(parameters, MeshTopology.Triangles, checked(resource.Tile.Segments * 21));
             }
         }
@@ -85,7 +86,7 @@ namespace RerunXR.Presentation
             var x=placement.MultiplyVector(Vector3.right).magnitude;var y=placement.MultiplyVector(Vector3.up).magnitude;var z=placement.MultiplyVector(Vector3.forward).magnitude;
             return sourceScale.HasValue?workspace*sourceScale.Value:radiusInRoot?workspace:workspace*(float)System.Math.Pow((double)x*y*z,1d/3);
         }
-        Matrix4x4 Placement(SceneEntity entity)=>placements.TryGetValue(entity.Key,out var matrix)?matrix:Matrix4x4.identity;
+        Matrix4x4 Placement(SceneEntity entity)=>points.Motion.Placement(entity,placements.TryGetValue(entity.Key,out var matrix)?matrix:Matrix4x4.identity);
         IEnumerable<(uint,ulong,Matrix4x4,bool,float?,bool)> Draws(){if(presentations==null){foreach(var id in Visible)yield return (0,id,Matrix4x4.identity,false,null,false);yield break;}foreach(var entity in presentations)foreach(var id in entity.blob_ids)foreach(var draw in Placements(entity,id))if(Visible.Contains(id)&&!(points.SpatialViews?.LookThroughCameraPath==(string)entity.Parameters["entity_path"]&&(string)entity.Parameters["role"]=="pinhole_frustum"))yield return (entity.view_id,id,draw.Matrix,(string)entity.Parameters["role"]=="pinhole_frustum",(float?)entity.Parameters["radius_scale"],draw.Axis);}
         void OnDestroy() { Destroy(material); }
     }

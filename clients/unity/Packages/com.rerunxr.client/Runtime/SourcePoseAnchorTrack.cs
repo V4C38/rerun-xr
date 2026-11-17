@@ -28,6 +28,17 @@ namespace RerunXR.Client
             if(value["range"] is not JArray range||range.Count!=2||Tick(range[0])!=times[0]||Tick(range[1])!=times[times.Length-1])throw new InvalidDataException("Source pose range differs");
         }
         static long Tick(JToken? value){string? text=value?.Type==JTokenType.String?value.Value<string>():null;if(text==null||!Regex.IsMatch(text,"^-?(0|[1-9][0-9]*)$")||!long.TryParse(text,NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out var tick))throw new InvalidDataException("Exact source clock required");return tick;}
+        /// <summary>Presentation-only interpolation; original latest-at queries remain unchanged.</summary>
+        public bool TryInterpolatedAt(long tick,out float[] position){
+            if(!TryAt(tick,out position))return false;
+            int i=Array.BinarySearch(times,tick);
+            if(i>=0)return true;
+            i=~i-1;
+            if(i+1>=times.Length||(decimal)times[i+1]-times[i]>maximumGap)return true;
+            double fraction=(double)(((decimal)tick-times[i])/((decimal)times[i+1]-times[i]));
+            for(int axis=0;axis<3;axis++)position[axis]=(float)(positions[i][axis]+((double)positions[i+1][axis]-positions[i][axis])*fraction);
+            return true;
+        }
         public bool TryAt(long tick,out float[] position){
             position=Array.Empty<float>();if(tick<times[0]||tick>times[times.Length-1])return false;
             int i=Array.BinarySearch(times,tick);if(i<0)i=~i-1;

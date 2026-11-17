@@ -9,7 +9,8 @@ namespace RerunXR.Presentation
         public SceneEntity Entity;
         public ulong BlobId;
         public PickPrimitiveKind Kind;
-        public GraphicsBuffer Buffer,Arguments;
+        public GraphicsBuffer Buffer,Arguments,MotionBuffer;
+        public Vector3[] MotionPositions;
         public MeshTile Mesh;
         public Texture Texture;
         public ulong TextureBlobId;

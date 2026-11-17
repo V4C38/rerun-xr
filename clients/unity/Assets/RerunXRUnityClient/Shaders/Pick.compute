@@ -5,6 +5,7 @@
 #pragma kernel Surface
 #pragma kernel Reduce
 #pragma target 4.5
+#pragma multi_compile_local _ RERUN_MOTION
 #include "DepthProjection.hlsl"
 #include "PinnedColormaps.hlsl"
 #define RERUN_CIRCLE_COMPUTE 1
@@ -14,6 +15,17 @@
 // recording root; the owner resolves view.space_origin only after stale checks.
 struct PickCandidate { float distance; float3 root; uint index; uint pose; uint valid; uint owner; };
 ByteAddressBuffer _Geometry,_PointArguments;
+
+#ifdef RERUN_MOTION
+StructuredBuffer<float3> _MotionPositions;uint _MotionCount;
+#endif
+
+float3 MotionPosition(uint offset,uint index){
+#ifdef RERUN_MOTION
+    if(index<_MotionCount)return _MotionPositions[index];
+#endif
+    return asfloat(_Geometry.Load3(offset+index*12));
+}
 RWStructuredBuffer<uint> _ArgumentCounts;uint _ArgumentCount;
 RWStructuredBuffer<PickCandidate> _Candidates;
 StructuredBuffer<PickCandidate> _InputCandidates;
@@ -73,6 +85,9 @@ void Points(uint3 tid:SV_DispatchThreadID,uint3 gid:SV_GroupID,uint local:SV_Gro
     uint visible=_HasArgumentCount!=0u?min(_Count,_ArgumentCounts[_ArgumentIndex]):_Count;
     if(index<visible){uint at=_Base+48+index*8;uint2 packed=_Geometry.Load2(at);float3 q=float3(packed.x&65535u,packed.x>>16u,packed.y&65535u);
         float3 p=asfloat(_Geometry.Load3(_Base))+q*asfloat(_Geometry.Load3(_Base+24));
+        #ifdef RERUN_MOTION
+        if(index<_MotionCount)p=_MotionPositions[index];
+#endif
         uint flags=_Geometry.Load(_Base+40),rgba=_Geometry.Load(_Base+48+_Count*8+index*4);
         float radius=asfloat(_Geometry.Load(_Base+44));
         if((flags&4u)!=0u)radius=asfloat(_Geometry.Load(_Base+48+_Count*12+index*4));else if((flags&2u)!=0u)radius=-radius;
@@ -145,8 +160,8 @@ void Lines(uint3 tid:SV_DispatchThreadID,uint3 gid:SV_GroupID,uint local:SV_Grou
     if(segment<_Count){uint strips=_Geometry.Load(0),count=_Geometry.Load(4),lo=0,hi=strips;
         while(lo+1<hi){uint mid=(lo+hi)/2;if(_Geometry.Load(16+mid*4)-mid<=segment)lo=mid;else hi=mid;}
         uint start=segment+lo,positions=20+strips*4;
-        float3 a=mul(_GeometryToWorld,float4(asfloat(_Geometry.Load3(positions+start*12)),1)).xyz;
-        float3 b=mul(_GeometryToWorld,float4(asfloat(_Geometry.Load3(positions+(start+1)*12)),1)).xyz;
+        float3 a=mul(_GeometryToWorld,float4(MotionPosition(positions,start),1)).xyz;
+        float3 b=mul(_GeometryToWorld,float4(MotionPosition(positions,start+1),1)).xyz;
         uint rgba=_Geometry.Load(positions+count*12+lo*4),flags=_Geometry.Load(8);float ra=asfloat(_Geometry.Load(12)),rb=ra;
         if((flags&24u)!=0u){uint tail=positions+count*12+strips*4;ra=asfloat(_Geometry.Load(tail+((flags&8u)!=0u?lo:start)*4));rb=asfloat(_Geometry.Load(tail+((flags&8u)!=0u?lo:start+1)*4));}
         else if((flags&4u)!=0u){ra=-ra;rb=-rb;}

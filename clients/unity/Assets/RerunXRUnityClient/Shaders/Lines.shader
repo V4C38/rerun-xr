@@ -10,6 +10,7 @@ Shader "RerunXR/Lines"
             AlphaToMask On
             HLSLPROGRAM
             #pragma target 4.5
+#pragma multi_compile_local _ RERUN_MOTION
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
@@ -17,6 +18,18 @@ Shader "RerunXR/Lines"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             #include "WorkspaceCircleClip.hlsl"
             ByteAddressBuffer _Lines;
+
+#ifdef RERUN_MOTION
+StructuredBuffer<float3> _MotionPositions;
+            uint _MotionCount;
+#endif
+
+float3 MotionPosition(uint offset,uint index){
+#ifdef RERUN_MOTION
+    if(index<_MotionCount)return _MotionPositions[index];
+#endif
+    return asfloat(_Lines.Load3(offset+index*12));
+}
             float4x4 _Scene;
             float _Opacity;
             float _RadiusScale;
@@ -33,8 +46,8 @@ Shader "RerunXR/Lines"
                 // Strip s begins at segment (strip_start[s] - s).
                 while (lo + 1 < hi) { uint mid = (lo + hi) / 2; if (_Lines.Load(16 + mid * 4) - mid <= segment) lo = mid; else hi = mid; }
                 uint start = segment + lo, positions = 20 + strips * 4;
-                float3 a = mul(_Scene, float4(asfloat(_Lines.Load3(positions + start * 12)),1)).xyz;
-                float3 b = mul(_Scene, float4(asfloat(_Lines.Load3(positions + (start+1) * 12)),1)).xyz;
+                float3 a = mul(_Scene, float4(MotionPosition(positions,start),1)).xyz;
+                float3 b = mul(_Scene, float4(MotionPosition(positions,start+1),1)).xyz;
                 float2 corners[6] = {float2(0,-1),float2(1,-1),float2(1,1),float2(0,-1),float2(1,1),float2(0,1)};
                 float2 uv = corners[corner]; if(part>0)uv.x=part==1?0:1; uint flags=_Lines.Load(8);
                 float radius=asfloat(_Lines.Load(12));

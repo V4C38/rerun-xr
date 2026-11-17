@@ -13,6 +13,8 @@ namespace RerunXR.Presentation
 {
     public sealed class PointRenderer : MonoBehaviour
     {
+        public readonly MotionGeometry Motion=new MotionGeometry();
+
         public const int MaximumDrawPairs=131072;
         public int RenderLayer;
         public ComputeShader lod;
@@ -148,7 +150,7 @@ namespace RerunXR.Presentation
                     if(group.Resource!=null&&group.Resource.Wire.Count>0)group.Resource.Wire.Affine(pose,poseAffine);else Array.Copy(PoseDrawParameters.Identity,poseAffine,12);
                     PoseDrawParameters.Compose(group.Pose.RootFromGeometry,poseAffine,rootPose);
                     var localTile=0;foreach(var id in group.Ids){if(!Residency.TryPointSlot(id,out var slot)||!Residency.TryPointPick(id,out var metadata))continue;
-                        if(Residency.TryPointBounds(id,out var lo,out var hi))yield return new PickDraw{Entity=group.Source,BlobId=id,Kind=PickPrimitiveKind.Point,Buffer=Residency.Arena,Arguments=args,HasArgumentCount=true,ArgumentIndex=group.DrawBase+pose*group.TileCount+localTile,Count=metadata.Count,BaseOffset=(int)slot*GpuResidency.SlotBytes,RootFromGeometry=RoboticsMeshRenderer.Matrix(rootPose),Scene=GroupScene(group),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo),PoseIndex=(uint)pose,MaxWorldRadius=metadata.WorldRadius,MaxScreenRadius=metadata.ScreenRadius};localTile++;
+                        if(Residency.TryPointBounds(id,out var lo,out var hi))yield return new PickDraw{Entity=group.Source,BlobId=id,Kind=PickPrimitiveKind.Point,Buffer=Residency.Arena,Arguments=args,HasArgumentCount=true,ArgumentIndex=group.DrawBase+pose*group.TileCount+localTile,Count=metadata.Count,BaseOffset=(int)slot*GpuResidency.SlotBytes,RootFromGeometry=Motion.Placement(group.Source,RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry))*RoboticsMeshRenderer.Matrix(poseAffine),Scene=GroupScene(group),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo),PoseIndex=(uint)pose,MaxWorldRadius=metadata.WorldRadius,MaxScreenRadius=metadata.ScreenRadius};localTile++;
                     }
                 }
             }
@@ -158,7 +160,8 @@ namespace RerunXR.Presentation
             var resource=group.Pose.PoseBlobId.HasValue?PoseResources.Get(group.Pose.PoseBlobId.Value):null;
             if(group.Pose.PoseBlobId.HasValue&&resource==null){min=max=default;return false;}
             if(resource!=null)group.Pose.Validate(resource.Wire);
-            if(group.BoundsValid){min=group.Min;max=group.Max;return true;}
+            if(group.Source!=null&&group.Ids.Length==1){var animated=Motion.Get(group.Source,group.Ids[0]);if(animated!=null){var box=animated.Bounds;var matrix=Motion.Placement(group.Source,RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry));min=Vector3.one*float.PositiveInfinity;max=Vector3.one*float.NegativeInfinity;for(int c=0;c<8;c++){var p=matrix.MultiplyPoint3x4(box.center+Vector3.Scale(box.extents,new Vector3((c&1)==0?-1:1,(c&2)==0?-1:1,(c&4)==0?-1:1)));min=Vector3.Min(min,p);max=Vector3.Max(max,p);}return true;}}
+            if(group.BoundsValid&&Motion.Placement(group.Source,RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry))==RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry)){min=group.Min;max=group.Max;return true;}
             min=Vector3.one*float.PositiveInfinity;max=Vector3.one*float.NegativeInfinity;var any=false;var complete=true;
             for(var p=0;p<Math.Max(1,resource?.Wire.Count??0);p++){
                 if(resource!=null&&resource.Wire.Count>0)resource.Wire.Affine(p,poseAffine);else Array.Copy(PoseDrawParameters.Identity,poseAffine,12);
@@ -171,11 +174,11 @@ namespace RerunXR.Presentation
                             var value=rootPose[a]*x+rootPose[3+a]*y+rootPose[6+a]*z+rootPose[9+a];
                             if(double.IsNaN(value)||double.IsInfinity(value)||Math.Abs(value)>float.MaxValue)throw new InvalidDataException("Composed point bounds exceed render precision");point[a]=(float)value;
                         }
-                        min=Vector3.Min(min,point);max=Vector3.Max(max,point);any=true;
+                        var originalPlacement=RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry);var placement=Motion.Placement(group.Source,originalPlacement);if(placement!=originalPlacement)point=placement.MultiplyPoint3x4(originalPlacement.inverse.MultiplyPoint3x4(point));min=Vector3.Min(min,point);max=Vector3.Max(max,point);any=true;
                     }
                 }
             }
-            if(any&&complete){group.BoundsValid=true;group.Min=min;group.Max=max;}return any;
+            if(any&&complete&&Motion.Placement(group.Source,RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry))==RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry)){group.BoundsValid=true;group.Min=min;group.Max=max;}return any;
         }
         public bool TryRootBounds(out Vector3 min,out Vector3 max)=>RootBounds(null,out min,out max);
         public bool TryRootBounds(PresentationKey key,out Vector3 min,out Vector3 max)=>RootBounds(key,out min,out max);
@@ -261,8 +264,8 @@ namespace RerunXR.Presentation
             var highlightTime=Time.realtimeSinceStartupAsDouble;var rimColor=highlightColor.linear;
             foreach(var group in draws){
                 BindLod(group,GroupScene(group),finalize);lod.Dispatch(finalize,(group.DrawCount+63)/64,1,1);
-                var properties=group.Properties;BindCircleClip(properties);properties.SetMatrix("_Scene",GroupScene(group)*RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry));properties.SetFloat("_Opacity",motion.Opacity);properties.SetFloat("_Highlight",highlights.Index(group.Key,highlightTime));properties.SetVector("_HighlightColor",(Vector4)rimColor);properties.SetInteger("_EyeInstances",eyeInstances);InstancePoseResources.Bind(properties,PoseResources,group.Resource);
-                var parameters=new RenderParams(material){matProps=properties,camera=view,layer=DrawLayer,worldBounds=new Bounds(motion.targetPosition,Vector3.one*10000),shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
+                var properties=group.Properties;var drawMaterial=Motion.Bind(properties,group.Source,group.Ids.Length==1?group.Ids[0]:0,material);BindCircleClip(properties);properties.SetMatrix("_Scene",GroupScene(group)*Motion.Placement(group.Source,RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry)));properties.SetFloat("_Opacity",motion.Opacity);properties.SetFloat("_Highlight",highlights.Index(group.Key,highlightTime));properties.SetVector("_HighlightColor",(Vector4)rimColor);properties.SetInteger("_EyeInstances",eyeInstances);InstancePoseResources.Bind(properties,PoseResources,group.Resource);
+                var parameters=new RenderParams(drawMaterial){matProps=properties,camera=view,layer=DrawLayer,worldBounds=new Bounds(motion.targetPosition,Vector3.one*10000),shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                 Graphics.RenderPrimitivesIndirect(parameters,MeshTopology.Triangles,args,group.DrawCount,group.DrawBase);
             }
             Residency.QueuePointDraws();
@@ -287,8 +290,8 @@ namespace RerunXR.Presentation
         }
         void BindLod(Group group,Matrix4x4 presentation,int kernel)
         {
-            lod.SetMatrix("_Scene",presentation*RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry));lod.SetInt("_Count",group.DrawCount);lod.SetInt("_TileCount",group.TileCount);lod.SetInt("_SlotBase",group.SlotBase);lod.SetInt("_BaseIndex",group.DrawBase);InstancePoseResources.Bind(lod,kernel,PoseResources,group.Resource);
+            lod.SetMatrix("_Scene",presentation*Motion.Placement(group.Source,RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry)));lod.SetInt("_Count",group.DrawCount);lod.SetInt("_TileCount",group.TileCount);lod.SetInt("_SlotBase",group.SlotBase);lod.SetInt("_BaseIndex",group.DrawBase);InstancePoseResources.Bind(lod,kernel,PoseResources,group.Resource);
         }
-        void OnDestroy(){Camera.onPostRender-=AfterBuiltinCamera;RenderPipelineManager.endCameraRendering-=AfterScriptableCamera;RenderPipelineManager.endContextRendering-=AfterScriptableFrame;Residency?.Dispose();PoseResources?.Dispose();args?.Dispose();wanted?.Dispose();total?.Dispose();groupSlots?.Dispose();Destroy(lod);Destroy(material);}
+        void OnDestroy(){Motion.Dispose();Camera.onPostRender-=AfterBuiltinCamera;RenderPipelineManager.endCameraRendering-=AfterScriptableCamera;RenderPipelineManager.endContextRendering-=AfterScriptableFrame;Residency?.Dispose();PoseResources?.Dispose();args?.Dispose();wanted?.Dispose();total?.Dispose();groupSlots?.Dispose();Destroy(lod);Destroy(material);}
     }
 }

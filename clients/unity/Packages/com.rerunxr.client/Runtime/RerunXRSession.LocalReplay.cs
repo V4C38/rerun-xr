@@ -46,6 +46,7 @@ namespace RerunXR.Client
             && Timeline.Current.timeline == presentedLocalFrame.Timeline
             && Timeline.Current.t >= presentedLocalFrame.Cursor
             && (!presentedLocalFrame.NextCursor.HasValue || Timeline.Current.t < presentedLocalFrame.NextCursor.Value);
+        public decimal? LocalPresentationCursor => localClock?.PresentationCursor;
         public bool LocalSuspended => localSuspended;
         /// <summary>Freeze monotonic elapsed time across app pause/focus loss, preserving play intent.</summary>
         public void SetLocalSuspended(bool suspended)

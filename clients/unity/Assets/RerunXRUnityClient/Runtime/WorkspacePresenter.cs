@@ -275,6 +275,7 @@ namespace RerunXR.Presentation
             if(panelMotion!=null){if(motion.MenuSuspended||panelMotion.MenuSuspended)panelMotion.TransitionSpeed=2;else if(panelMotion.Visibility==WorkspaceVisibility.Shown)panelMotion.TransitionSpeed=1;panelMotion.MenuSuspended=motion.MenuSuspended;}
             motion.TutorialPanelsHeld=Onboarding?.HoldTutorialPanels??false;motion.TimelineRequired=Onboarding?.TimelineEligible??true;
             UpdateLocalReplay();
+            points.Motion.Update(this);
             UpdateTransportRecovery();
             UpdateRecordingBrowser();
             UpdateTeleop();

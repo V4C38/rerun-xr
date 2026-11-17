@@ -127,12 +127,12 @@ namespace RerunXR.Presentation
             foreach(var entity in presentations){if(entityIndex.HasValue&&entity.entity_idx!=entityIndex.Value)continue;
                 foreach(var id in entity.blob_ids){if(!Visible.Contains(id)||!resources.TryGetValue(id,out var resource)||!resource.Complete||resource.Built==0)continue;
                     var bounds=TransformBounds(Placement(entity),resource.Min,resource.Max);
-                    if(resource.Wire.WorldArrow){bool first=true;var unit=meshes[resource.Wire.Primitive].bounds;foreach(var batch in resource.Batches)for(int i=0;i<batch.Matrices.Length;i++){var matrix=ResolveMatrix(resource,batch.Offset+i,batch.Matrices[i],Placement(entity),null,(float?)entity.Parameters["radius_scale"]);var part=TransformBounds(matrix,unit.min,unit.max);if(first){bounds=part;first=false;}else bounds.Encapsulate(part);}}if(!found){result=bounds;found=true;}else result.Encapsulate(bounds);
+                    if(resource.Wire.WorldArrow||points.Motion.HasInstances(entity,id)){bool first=true;var unit=meshes[resource.Wire.Primitive].bounds;foreach(var batch in resource.Batches)for(int i=0;i<batch.Matrices.Length;i++){var matrix=ResolveMatrix(resource,batch.Offset+i,points.Motion.Instance(entity,id,batch.Offset+i,batch.Matrices[i]),Placement(entity),null,(float?)entity.Parameters["radius_scale"]);var part=TransformBounds(matrix,unit.min,unit.max);if(first){bounds=part;first=false;}else bounds.Encapsulate(part);}}if(!found){result=bounds;found=true;}else result.Encapsulate(bounds);
                 }
             }
             return found;
         }
-        Matrix4x4 Placement(SceneEntity entity)=>placements.TryGetValue(entity.Key,out var matrix)?matrix:Matrix4x4.identity;
+        Matrix4x4 Placement(SceneEntity entity)=>points.Motion.Placement(entity,placements.TryGetValue(entity.Key,out var matrix)?matrix:Matrix4x4.identity);
         IEnumerable<(uint,ulong,Matrix4x4,float?)> Draws(){if(presentations==null){foreach(var id in Visible)yield return (0,id,Matrix4x4.identity,null);yield break;}foreach(var entity in presentations)foreach(var id in entity.blob_ids)if(Visible.Contains(id))yield return (entity.view_id,id,Placement(entity),(float?)entity.Parameters["radius_scale"]);}
         void LateUpdate(){if(points?.SpatialViews==null&&!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
@@ -144,12 +144,13 @@ namespace RerunXR.Presentation
             {
                 if(!points.Allows(draw.Item1))continue;var id=draw.Item2;var scene=points.SceneMatrixFor(draw.Item1)*draw.Item3;
                 if(!resources.TryGetValue(id,out var resource) || !resource.Complete)continue;
+                var source=presentations?.FirstOrDefault(e=>e.view_id==draw.Item1&&e.blob_ids.Contains(id));
                 foreach(var batch in resource.Batches)
                 {
                     for(var i=0;i<batch.Matrices.Length;i++)
                     {
                         matrices[i]=scene*batch.Matrices[i];
-                        matrices[i]=ResolveMatrix(resource,batch.Offset+i,batch.Matrices[i],scene,RenderCamera!=null?RenderCamera:points.RenderCamera,draw.Item4.HasValue?GeomMean(points.SceneMatrixFor(draw.Item1))*draw.Item4.Value:(float?)null);
+                        matrices[i]=ResolveMatrix(resource,batch.Offset+i,points.Motion.Instance(source,id,batch.Offset+i,batch.Matrices[i]),scene,RenderCamera!=null?RenderCamera:points.RenderCamera,draw.Item4.HasValue?GeomMean(points.SceneMatrixFor(draw.Item1))*draw.Item4.Value:(float?)null);
                     }
                     Array.Copy(batch.Colors,colors,batch.Colors.Length);
                     properties.SetVectorArray("_InstanceColor",colors);
@@ -157,7 +158,7 @@ namespace RerunXR.Presentation
                     if(batch.CapsuleRatios!=null){Array.Copy(batch.CapsuleRatios,capsuleRatios,batch.CapsuleRatios.Length);properties.SetFloatArray("_CapsuleRatio",capsuleRatios);}
                     for(var i=0;i<batch.Matrices.Length;i++)instanceData[i].objectToWorld=matrices[i];
                     var bounds=TransformBounds(scene,batch.Min,batch.Max);
-                    if(resource.Wire.ScreenSpace||resource.Wire.WorldArrow){
+                    if(resource.Wire.ScreenSpace||resource.Wire.WorldArrow||points.Motion.HasInstances(source,id)){
                         var local=meshes[resource.Wire.Primitive].bounds;var first=true;
                         for(var i=0;i<batch.Matrices.Length;i++){var current=TransformBounds(matrices[i],local.min,local.max);if(first){bounds=current;first=false;}else bounds.Encapsulate(current);}
                     }

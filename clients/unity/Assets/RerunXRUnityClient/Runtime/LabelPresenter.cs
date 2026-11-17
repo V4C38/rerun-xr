@@ -119,7 +119,7 @@ namespace RerunXR.Presentation
                     if(!points.Allows(source.Key.ViewId))continue;
                     var candidate = source;
                     var anchor = source.Label.anchor;
-                    var position = points.SceneMatrixFor(source.Key.ViewId).MultiplyPoint3x4(new Vector3(anchor[0], anchor[1], anchor[2]));
+                    var position = points.SceneMatrixFor(source.Key.ViewId).MultiplyPoint3x4(points.Motion.Label(source.Key,new Vector3(anchor[0], anchor[1], anchor[2])));
                     if(!clip.ContainsWorldPoint(position))continue;
                     candidate.Distance = (position - cameraPosition).sqrMagnitude;
                     nearest.Add(candidate);
@@ -149,7 +149,7 @@ namespace RerunXR.Presentation
                 item.Group.alpha = motion.Opacity * label.rgba[3] / 255f;
                 var anchor = label.anchor;
                 var scene=points.SceneMatrixFor(candidate.Key.ViewId);
-                item.Root.position = scene.MultiplyPoint3x4(new Vector3(anchor[0], anchor[1], anchor[2]));
+                item.Root.position = scene.MultiplyPoint3x4(points.Motion.Label(candidate.Key,new Vector3(anchor[0], anchor[1], anchor[2])));
                 if(item.Layers==null)item.Layers=item.Root.GetComponentsInChildren<Transform>(true);foreach(var child in item.Layers)child.gameObject.layer=points.DrawLayer;
                 // Source-height text scales with the recording. Ordinary annotation chips retain room-scale legibility.
                 var parentScale = Mathf.Max(.000001f, Mathf.Abs(transform.lossyScale.y));

@@ -9,6 +9,7 @@ Shader "RerunXR/Points"
             AlphaToMask On
             HLSLPROGRAM
             #pragma target 4.5
+#pragma multi_compile_local _ RERUN_MOTION
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
@@ -20,6 +21,12 @@ Shader "RerunXR/Points"
             #include "WorkspaceCircleClip.hlsl"
             uint _EyeInstances;
             ByteAddressBuffer _Arena;
+
+#ifdef RERUN_MOTION
+StructuredBuffer<float3> _MotionPositions;
+            uint _MotionCount;
+#endif
+
             float4x4 _Scene;
             float _Opacity;
             float _Highlight;
@@ -37,6 +44,9 @@ Shader "RerunXR/Points"
                 uint2 packed = _Arena.Load2(rec);
                 float3 q = float3(packed.x & 65535, packed.x >> 16, packed.y & 65535);
                 float3 p = asfloat(_Arena.Load3(b)) + q * asfloat(_Arena.Load3(b + 24));
+                #ifdef RERUN_MOTION
+                if(pointIndex<_MotionCount)p=_MotionPositions[pointIndex];
+#endif
                 uint poseIndex=GetIndirectInstanceID_Base(input.instanceID)/max(1u,_EyeInstances);
                 float4x4 scene=mul(_Scene,RerunPose(poseIndex));
                 float3 world = mul(scene, float4(p, 1)).xyz;

@@ -75,3 +75,7 @@ clients/unity/Assets/Resources/PXR_PicoDebuggerSO.asset*
 /clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand/StartupLidar.png
 /clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Examples/go2-moving.png
 /clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Examples/mast3r-slam.png
+
+# Reproducible presentation companions, materialized with bundled examples.
+/clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Examples/*-motion.bytes
+/clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Examples/*-motion.bytes.meta

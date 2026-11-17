@@ -132,7 +132,11 @@ namespace RerunXR.Presentation
                     recordedPoseAnchors=RecordedSourceAnchors.Load(catalogue?.bytes,ActiveExampleId,RecordedSourceIdentity,LocalPackageIdentity,localPackageStore.Manifest.StoreId,resource=>Resources.Load<TextAsset>(resource)?.bytes);
                 }catch(Exception error)when(error is InvalidDataException||error is ArgumentException||error is Newtonsoft.Json.JsonException||error is InvalidCastException||error is FormatException||error is OverflowException){Debug.LogWarning("Recording vehicle label unavailable: "+error.Message);}
             }
-            if(recordedPoseAnchors==null||Session.Scene.Timeline!=recordedPoseAnchors.Timeline||!recordedPoseAnchors.TryAt(Session.Scene.Cursor.Value,out var pose))return false;
+            if(recordedPoseAnchors==null||Session.Scene.Timeline!=recordedPoseAnchors.Timeline)return false;
+            float[] pose;
+            bool smooth=Session.Timeline.Current.mode=="playing"&&!Session.LocalBuffering&&!Session.LocalSuspended;
+            bool available=smooth?recordedPoseAnchors.TryInterpolatedAt(Session.Timeline.Current.t,out pose):recordedPoseAnchors.TryAt(Session.Scene.Cursor.Value,out pose);
+            if(!available)return false;
             center=new Vector3(pose[0],pose[1],pose[2]);return RecordedLabelTarget.FinitePoint(center);
         }
         bool RecordedAnchorReady(RecordedLabelTarget target){
@@ -149,7 +153,7 @@ namespace RerunXR.Presentation
                 string path=(string)entity.Parameters["entity_path"];
                 if(ego?(path!="/world/lidar/static"&&path!="/world/lidar/moving"):path!=target.Path)continue;
                 if(requireVisible&&!RecordedAnchorVisible(entity))continue;
-                if(!ego&&!RecordedLabelTarget.TryAnchor(true,entity.Parameters["root_from_geometry"],Matrix4x4.identity,()=>null,out sourcePoint))continue;
+                if(!ego){var matrix=points.Motion.Placement(entity,RoboticsMeshRenderer.Matrix(PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids).RootFromGeometry));sourcePoint=matrix.MultiplyPoint3x4(Vector3.zero);if(!RecordedLabelTarget.FinitePoint(sourcePoint))continue;}
                 // The original ego pose is in /world. A canonical LiDAR view supplies
                 // that source/view basis, independently of generic renderer bounds.
                 sourceView=entity.view_id;return true;

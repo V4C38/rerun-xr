@@ -61,6 +61,20 @@ namespace RerunXR.Client.Replay
             }
         }
 
+        /// <summary>Continuous display position; authoritative sample/query cursors remain integers.</summary>
+        public decimal PresentationCursor
+        {
+            get
+            {
+                long cursor=Cursor;
+                if(!playing)return cursor;
+                decimal elapsed=Math.Max(0m,(decimal)time.Ticks-anchorTicks);
+                decimal advance=elapsed*(temporal?1000000000m:30m)/time.Frequency;
+                if(advance>=((decimal)Bounds.End-anchorCursor)*2/speedHalves)return Bounds.End;
+                return anchorCursor+advance*speedHalves/2;
+            }
+        }
+
         public void Seek(long target)
         {
             if (target < Bounds.Start || target > Bounds.End) throw new ArgumentOutOfRangeException(nameof(target));

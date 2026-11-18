@@ -26,7 +26,7 @@ class SnapshotFixture(importlib.abc.Loader):
 
 
 class CandidateUiTests(unittest.TestCase):
-    def invoke(self,candidate=True,compile_error=False,restore_ok=True,private_guard_ok=True,build_failure=False,android=True,fail_render=True,existing_apk=False,collect_failures=False,defer_package=False):
+    def invoke(self,candidate=True,compile_error=False,restore_ok=True,private_guard_ok=True,build_failure=False,android=True,fail_render=True,existing_apk=False,collect_failures=False,defer_package=False,attest_input=True):
         with tempfile.TemporaryDirectory(prefix='rerunxr-candidate-harness-') as directory:
             root=Path(directory).resolve();builds=root/'Builds';builds.mkdir()
             config=root/'.config/rerun-xr/workspace.json';config.parent.mkdir(parents=True)
@@ -62,6 +62,9 @@ class CandidateUiTests(unittest.TestCase):
                         code=1 if any(row['result']=='failed' for row in rows) else 0
                         Path(environment['RERUN_XR_UI_BATCH_OUTPUT']).write_text(json.dumps({'schema':1,'result':'failed' if code else 'passed','checks':rows}))
                     if method.endswith('WalkingSkeletonBuild.AudioAndroid'):
+                        if not compile_error and attest_input:
+                            with log.open('a') as handle:
+                                handle.write('\nRERUN_XR_ANDROID_INPUT_CONFIG hand_joints=true hand_interaction=true eye_gaze=true\n')
                         if build_failure:return subprocess.CompletedProcess(command,9)
                         apk=builds/'ui-audit/android/audio/rerun-xr-replay.apk';apk.parent.mkdir(parents=True,exist_ok=True)
                         roots=[ROOT/'clients/unity/Assets/RerunXRUnityClient/Runtime',ROOT/'clients/unity/Packages/com.rerunxr.client/Runtime']
@@ -77,7 +80,7 @@ class CandidateUiTests(unittest.TestCase):
                 roots=[ROOT/'clients/unity/Assets/RerunXRUnityClient/Runtime',ROOT/'clients/unity/Packages/com.rerunxr.client/Runtime']
                 names=[p.stem.encode() for source in roots for p in source.rglob('*.cs')]
                 with zipfile.ZipFile(apk,'w') as archive:archive.writestr('assets/bin/Data/Managed/Metadata/global-metadata.dat',b'\0'.join(names)+b'\0')
-                build_log=builds/'ui-audit/existing-build.log';build_log.write_text('Original qualified build')
+                build_log=builds/'ui-audit/existing-build.log';build_log.write_text('Original qualified build\nRERUN_XR_ANDROID_INPUT_CONFIG hand_joints=true hand_interaction=true eye_gaze=true\n')
                 import hashlib
                 (builds/'ui-audit/pre-review-build.json').write_text(json.dumps({'apk':str(apk),'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'build_log':str(build_log),'runtime_identity':{'fixture':'same-runtime'},'source_restoration':{'original_files_preserved':True}}))
             argv=['verify-ui.py','--checks','localization,renders']
@@ -147,6 +150,14 @@ class CandidateUiTests(unittest.TestCase):
         self.assertFalse(any('assistant-standalone-live' in c for c in calls))
         self.assertEqual(report['checks'][0]['phase'],'credential')
         self.assertFalse(report['software_passed'])
+
+    def test_android_build_requires_tracked_input_attestation(self):
+        result,report,_=self.invoke(attest_input=False,fail_render=False)
+        self.assertEqual(result,1)
+        package=next(row for row in report['checks'] if row['name']=='android-package')
+        self.assertEqual(package['result'],'failed')
+        self.assertIn('did not attest hand tracking',package['error'])
+        self.assertFalse(report['apk']['package_checks_passed'])
 
     def test_failed_build_does_not_label_existing_apk_as_fresh(self):
         result,report,calls=self.invoke(build_failure=True)

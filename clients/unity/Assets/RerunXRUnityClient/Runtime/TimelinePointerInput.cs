@@ -1,16 +1,16 @@
 using System.Linq;
 using System.Collections.Generic;
 using RerunXR.Client;
+using RerunXR.Presentation.Connectivity;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
 using UnityEngine.XR.Hands;
-using CommonUsages = UnityEngine.XR.CommonUsages;
 
 namespace RerunXR.Presentation
 {
     [DefaultExecutionOrder(-100)]
-    public sealed class TimelinePointerInput : MonoBehaviour
+    public sealed partial class TimelinePointerInput : MonoBehaviour
     {
         public WorkspacePresenter presenter;
         readonly List<XRHandSubsystem> hands = new List<XRHandSubsystem>();
@@ -48,8 +48,10 @@ namespace RerunXR.Presentation
             presenter.PlotPanels.Any(p=>p.Captured)||presenter.TextPanels.Any(p=>p.Captured)||presenter.AudioPanels.Any(p=>p.Captured)||
             presenter.TensorPanels.Any(p=>p.Captured)||presenter.GraphPanels.Any(p=>p.Captured)||presenter.TablePanels.Any(p=>p.Captured)||
             presenter.GeoPanels.Any(p=>p.Captured)||presenter.StatePanels.Any(p=>p.Captured)||presenter.BarPanels.Any(p=>p.Captured);
-        public bool WorkspaceHandInputBlocked(Ray ray,bool handInput=false){
-            if(requireInputRelease||pinPressed||spherePressed||HasRoutedCapture)return true;
+        public bool WorkspaceHandInputBlocked(Ray ray, bool handInput = false, bool left = false)
+        {
+            if (handInput && handReserved[left ? 0 : 1]) return true;
+            if ((!handInput && requireInputRelease) || pinPressed || spherePressed || HasRoutedCapture) return true;
             if(handInput&&TryPinInputRay(ray.origin,out _))return true;
             float nearest=NearestUiDistance(ray);
             if(float.IsPositiveInfinity(nearest))return false;
@@ -66,95 +68,74 @@ namespace RerunXR.Presentation
         }
         bool touchArmed,touchRetreat;Vector3 touchPoint,touchNormal,touchLocalPoint,touchLocalNormal;Transform touchFrame,aimFrame;Vector3 aimLocalOrigin,aimLocalDirection;
         Matrix4x4 touchPressLocalToWorld;
-        Ray stableRay,capturedAim;
+        Ray capturedAim;
         Vector3 capturedHandOrigin,currentHandPosition,capturedHandLocal;
-        bool haveStableRay;
-        bool eyePermissionRequested,eyePermissionPending,loggedEyeReady;double eyeStarted;int eyeFrame=-1;bool eyeValid;Ray eyeCached;
-        public bool GazeAvailable=>eyeValid;
-        public bool EyeTrackingInitializing=>Time.realtimeSinceStartupAsDouble-eyeStarted<2||eyePermissionPending;
-        string inputStatus="Checking tracking";
-        public string InputStatus {get=>UiLocalization.Text(inputStatus);private set=>inputStatus=UiLocalization.Original(value);}
-        bool activeLeft,stableWasLeft;XRHandJointID dragJoint=XRHandJointID.IndexTip;
-        LineRenderer aimLine;
         GameObject aimCursor;
-        void ShowAim(Ray ray,bool gaze,bool held,bool controllerLine=false)
-        {
-            if(aimLine==null){var go=new GameObject("Interaction ray");go.transform.SetParent(transform,false);aimLine=go.AddComponent<LineRenderer>();aimLine.material=new Material(Shader.Find("Universal Render Pipeline/Unlit"));aimLine.positionCount=2;aimLine.startWidth=.0005f;aimLine.endWidth=.0002f;aimCursor=GameObject.CreatePrimitive(PrimitiveType.Sphere);if(Application.isPlaying)Destroy(aimCursor.GetComponent<Collider>());else DestroyImmediate(aimCursor.GetComponent<Collider>());aimCursor.name="Interaction cursor";aimCursor.transform.SetParent(transform,false);aimCursor.transform.localScale=Vector3.one*.008f;aimCursor.GetComponent<Renderer>().material=aimLine.material;}
-            float distance=NearestUiDistance(ray);bool hit=!float.IsPositiveInfinity(distance);distance=hit?distance:2;
-            var color=held?Color.white:hit?new Color(.3f,.85f,1):new Color(.6f,.7f,.8f);
-            aimLine.material.color=color;aimLine.enabled=controllerLine;aimLine.SetPosition(0,ray.origin);aimLine.SetPosition(1,ray.GetPoint(distance));aimCursor.SetActive(controllerLine?hit:WorkspacePassthrough.ShowEyeCursor);aimCursor.transform.position=ray.GetPoint(distance);
-        }
-        InputAction gazeTracked,gazePosition,gazeRotation,gazeTrackingState,leftPinch,rightPinch;
-        readonly Vector3[] previousTips=new Vector3[2];readonly bool[] havePreviousTip=new bool[2];
-        void InitializeGaze()
-        {
-            if(gazeTracked!=null)return;
-            InputAction Make(string leaf){var action=new InputAction("Eyes "+leaf,InputActionType.Value);action.AddBinding("<EyeGaze>/pose/"+leaf);action.AddBinding("<XRInputV1::EyeTrackingOpenXR>/pose/"+leaf);action.Enable();return action;}
-            gazeTracked=Make("isTracked");gazePosition=Make("position");gazeRotation=Make("rotation");gazeTrackingState=Make("trackingState");
-            InputAction Pinch(string hand){var action=new InputAction(hand+" pinch",InputActionType.Button);action.AddBinding("<PicoAimHand>{"+hand+"}/indexPressed");action.AddBinding("<MetaAimHand>{"+hand+"}/indexPressed");action.Enable();return action;}
-            leftPinch=Pinch("LeftHand");rightPinch=Pinch("RightHand");
-        }
-        void OnDestroy(){gazeTracked?.Dispose();gazePosition?.Dispose();gazeRotation?.Dispose();gazeTrackingState?.Dispose();leftPinch?.Dispose();rightPinch?.Dispose();}
-        public bool IsPinching(XRHand hand,bool held)
-        {
-            if(!hand.isTracked)return false;
-            var action=hand.handedness==Handedness.Left?leftPinch:rightPinch;
-            if(action!=null&&action.IsPressed())return true;
-            return hand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var i)&&hand.GetJoint(XRHandJointID.ThumbTip).TryGetPose(out var t)&&Vector3.Distance(i.position,t.position)<(held?.04f:.028f);
-        }
-        readonly OneEuroVector3 gazeFilter=new OneEuroVector3();
-        Vector3 gazeCandidate;double gazeCandidateSince;bool gazeAccepted;
-        public bool EyeRay(out Ray ray)
-        {
-            if(eyeFrame==Time.frameCount){ray=eyeCached;return eyeValid;}
-            eyeFrame=Time.frameCount;eyeValid=ReadEyeRay(out eyeCached);if(eyeValid&&!loggedEyeReady){loggedEyeReady=true;Debug.Log("XR_EYE_READY seconds="+(Time.realtimeSinceStartupAsDouble-eyeStarted).ToString("F3",System.Globalization.CultureInfo.InvariantCulture));}ray=eyeCached;return eyeValid;
-        }
-        void OnApplicationFocus(bool value){if(!value)InterruptInput();if(value){ButtonActivationGuard.RearmAll();eyeFrame=-1;eyePermissionRequested=false;gazeAccepted=false;gazeFilter.Reset();}}
-        void OnApplicationPause(bool paused){if(paused)InterruptInput();else ButtonActivationGuard.RearmAll();}
-        void InterruptInput(){RequireInputRelease();Shader.SetGlobalFloat("_RerunGazeValid",0);if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false);}
-        bool ReadEyeRay(out Ray ray)
-        {
-            InitializeGaze();ray=default;if(presenter?.view==null)return false;
-#if UNITY_ANDROID && !UNITY_EDITOR
-            const string permission="com.picovr.permission.EYE_TRACKING";
-            if(!UnityEngine.Android.Permission.HasUserAuthorizedPermission(permission))
-            {InputStatus=UiLocalization.Text("Touch controls · eye permission required");if(!eyePermissionRequested){eyePermissionRequested=true;eyePermissionPending=true;var callbacks=new UnityEngine.Android.PermissionCallbacks();callbacks.PermissionGranted+=_=>eyePermissionPending=false;callbacks.PermissionDenied+=_=>eyePermissionPending=false;callbacks.PermissionDeniedAndDontAskAgain+=_=>eyePermissionPending=false;UnityEngine.Android.Permission.RequestUserPermission(permission,callbacks);}return false;}
-#endif
-            var devices=new List<UnityEngine.XR.InputDevice>();
-            InputDevices.GetDevicesWithCharacteristics(InputDeviceCharacteristics.EyeTracking,devices);
-            for(int sample=0;sample<=devices.Count;sample++)
-            {
-                Vector3 position=default;Quaternion rotation=Quaternion.identity;bool tracked=false;
-                if(sample==devices.Count){var flags=gazeTrackingState.ReadValue<int>();tracked=(flags&2)!=0||gazeTracked.ReadValue<float>()>.5f;if(tracked){position=gazePosition.ReadValue<Vector3>();rotation=gazeRotation.ReadValue<Quaternion>();if((flags&2)!=0&&(flags&1)==0){position=presenter.view.transform.parent!=null?presenter.view.transform.parent.InverseTransformPoint(presenter.view.transform.position):presenter.view.transform.position;}}}
-                else {var device=devices[sample];tracked=device.TryGetFeatureValue(CommonUsages.isTracked,out var t)&&t&&device.TryGetFeatureValue(new InputFeatureUsage<Vector3>("gazePosition"),out position)&&device.TryGetFeatureValue(new InputFeatureUsage<Quaternion>("gazeRotation"),out rotation);}
-                if(!tracked&&sample<devices.Count){var device=devices[sample];if(device.TryGetFeatureValue(new InputFeatureUsage<uint>("CombinedEyePoseStatus"),out var status)&&(status&258u)!=0&&device.TryGetFeatureValue(new InputFeatureUsage<Vector3>("CombinedEyeGazeVector"),out var vector)&&vector.sqrMagnitude>.01f){device.TryGetFeatureValue(new InputFeatureUsage<Vector3>("CombinedEyeGazePoint"),out var point);var world=presenter.view.transform.TransformPoint(point);position=presenter.view.transform.parent!=null?presenter.view.transform.parent.InverseTransformPoint(world):world;var q=presenter.view.transform.rotation*Quaternion.LookRotation(vector,Vector3.up);rotation=presenter.view.transform.parent!=null?Quaternion.Inverse(presenter.view.transform.parent.rotation)*q:q;tracked=true;}}
+        Material eyeCursorMaterial;
 
-                if(tracked)
-                {
-                    var direction=presenter.view.transform.parent!=null?presenter.view.transform.parent.TransformDirection(rotation*Vector3.forward):rotation*Vector3.forward;
-                    if(float.IsNaN(position.sqrMagnitude)||float.IsInfinity(position.sqrMagnitude)||Quaternion.Dot(rotation,rotation)<.8f||Quaternion.Dot(rotation,rotation)>1.2f||float.IsNaN(direction.sqrMagnitude)||float.IsInfinity(direction.sqrMagnitude)||Vector3.Distance(ToWorld(position),presenter.view.transform.position)>.25f||direction.sqrMagnitude<.9f||Vector3.Angle(direction,presenter.view.transform.forward)>75){continue;}
-                    var now=Time.realtimeSinceStartupAsDouble;
-                    if(!gazeAccepted){gazeCandidate=direction;gazeCandidateSince=now;gazeAccepted=true;InputStatus=UiLocalization.Text("Stabilizing eyes");continue;}
-                    gazeCandidate=direction;if(now-gazeCandidateSince<.08)continue;
-                    direction=gazeFilter.Filter(direction,now,2,.15f,1).normalized;
-                    InputStatus="Eyes + pinch";ray=new Ray(ToWorld(position),direction);return true;
-                }
+        // Eye feedback is independent of the tracked-device beam and reticle.
+        void ShowAim(Ray ray, bool gaze, bool held, bool controllerLine = false)
+        {
+            if (controllerLine || !gaze) return;
+            if (aimCursor == null)
+            {
+                aimCursor = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                var collider = aimCursor.GetComponent<Collider>();
+                if (Application.isPlaying) Destroy(collider);
+                else DestroyImmediate(collider);
+                aimCursor.name = "Eye cursor";
+                aimCursor.transform.SetParent(transform, false);
+                aimCursor.transform.localScale = Vector3.one * .008f;
+                eyeCursorMaterial = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+                eyeCursorMaterial.color = new Color(.3f, .85f, 1);
+                aimCursor.GetComponent<Renderer>().sharedMaterial = eyeCursorMaterial;
             }
-            InputStatus=UiLocalization.Text("Touch controls · eyes unavailable");return false;
+            aimCursor.SetActive(WorkspacePassthrough.ShowEyeCursor);
+            var distance = NearestUiDistance(ray);
+            aimCursor.transform.position = ray.GetPoint(float.IsPositiveInfinity(distance) ? 2 : distance);
         }
+
+        void OnDestroy()
+        {
+            if (eyeCursorMaterial == null) return;
+            if (Application.isPlaying) Destroy(eyeCursorMaterial);
+            else DestroyImmediate(eyeCursorMaterial);
+        }
+
+        void OnApplicationFocus(bool focused)
+        {
+            ResetGaze();
+            if (!focused) InterruptInput();
+            else ButtonActivationGuard.RearmAll();
+        }
+
+        void OnApplicationPause(bool paused)
+        {
+            ResetGaze();
+            if (paused) InterruptInput();
+            else ButtonActivationGuard.RearmAll();
+        }
+
+        void InterruptInput()
+        {
+            FenceTrackedInput();
+            RequireInputRelease();
+            Shader.SetGlobalFloat("_RerunGazeValid", 0);
+            HidePointerFeedback();
+        }
+
         void SubmitHand(TimelinePanel panel,Ray ray,bool held,int source,bool allowGaze=true)
         {
             var handOrigin=currentHandPosition;
             var eye=default(Ray);bool gaze=allowGaze&&EyeRay(out eye);if(gaze)ray=eye;
-            if(!previousHeld&&held){capturedHandOrigin=handOrigin;capturedAim=haveStableRay&&allowGaze&&(gaze||stableWasLeft==activeLeft)?stableRay:ray;aimFrame=ContactFrame(capturedAim);if(aimFrame!=null){capturedHandLocal=aimFrame.InverseTransformPoint(handOrigin);aimLocalOrigin=aimFrame.InverseTransformPoint(capturedAim.origin);aimLocalDirection=aimFrame.InverseTransformDirection(capturedAim.direction);}}
+            if(!previousHeld&&held){capturedHandOrigin=handOrigin;capturedAim=ray;aimFrame=ContactFrame(capturedAim);if(aimFrame!=null){capturedHandLocal=aimFrame.InverseTransformPoint(handOrigin);aimLocalOrigin=aimFrame.InverseTransformPoint(capturedAim.origin);aimLocalDirection=aimFrame.InverseTransformDirection(capturedAim.direction);}}
             if(held||previousHeld)
             {
                 bool railCapture=(presenter.Timeline?.Captured??false)||(GetComponent<WristTimeline>()?.Panel?.Captured??false);
                 ray=PanelDragActive||railCapture?capturedAim:aimFrame!=null?new Ray(aimFrame.TransformPoint(aimLocalOrigin),aimFrame.TransformDirection(aimLocalDirection)):capturedAim;
                 if(spherePressed||(presenter.Onboarding?.PreviewCaptured??false)||presenter.TensorPanels.Any(p=>p.Captured)||PanelDragActive||((presenter.Timeline?.Captured??false)||(GetComponent<WristTimeline>()?.Panel?.Captured??false))||(presenter.Manipulator?.PointerWorkspaceCaptured??false))ray.origin+=!PanelDragActive&&aimFrame!=null?handOrigin-aimFrame.TransformPoint(capturedHandLocal):handOrigin-capturedHandOrigin;
             }
-            else {stableRay=ray;haveStableRay=true;stableWasLeft=activeLeft;}
-            if(Application.isPlaying)ShowAim(ray,gaze,held,source==1);Submit(panel,ray,held,source);
+            if(Application.isPlaying)ShowAim(ray,gaze,held);Submit(panel,ray,held,source);
         }
         void SubmitDirectTouch(TimelinePanel panel,Vector3 tip,Ray nearRay,Vector3 priorTip,bool hadPriorTip)
         {
@@ -201,135 +182,93 @@ namespace RerunXR.Presentation
         PanelWindowController windowGrab;
         public bool PanelDragActive=>(pointerGrab!=null&&pointerGrab.Grabbed)||(windowGrab?.Captured??false);
         void EndPointerGrab(){if(pointerGrab!=null)pointerGrab.EndGrab();pointerGrab=null;}
-        void Awake(){eyeStarted=Time.realtimeSinceStartupAsDouble;InitializeGaze();}
-        void Start(){InitializeGaze();if(GetComponent<WorkspaceOverview>()==null)gameObject.AddComponent<WorkspaceOverview>();if(GetComponent<EyeTrackingNotice>()==null)gameObject.AddComponent<EyeTrackingNotice>();if(GetComponent<WristTimeline>()==null)gameObject.AddComponent<WristTimeline>();if(GetComponent<TrackedHandPresentation>()==null)gameObject.AddComponent<TrackedHandPresentation>();}
+        void Awake() => InitializeGaze();
+
+        void Start()
+        {
+            if (GetComponent<WorkspaceOverview>() == null) gameObject.AddComponent<WorkspaceOverview>();
+            if (GetComponent<EyeTrackingNotice>() == null) gameObject.AddComponent<EyeTrackingNotice>();
+            if (GetComponent<WristTimeline>() == null) gameObject.AddComponent<WristTimeline>();
+            if (GetComponent<TrackedHandPresentation>() == null) gameObject.AddComponent<TrackedHandPresentation>();
+        }
+
         void Update()
         {
-            if(!Application.isEditor&&!Application.isFocused){InterruptInput();return;}
-            if(aimCursor!=null)aimCursor.SetActive(false);if(aimLine!=null)aimLine.enabled=false;
-
-#if UNITY_ANDROID && DEVELOPMENT_BUILD
-            if(UiReviewProbe.Active){if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false);return;}
-#endif
-            var panel = presenter.Timeline;
-            var gazeReady=EyeRay(out var workspaceGaze);
-            Shader.SetGlobalFloat("_RerunGazeValid",gazeReady?1:0);Shader.SetGlobalVector("_RerunGazeOrigin",workspaceGaze.origin);Shader.SetGlobalVector("_RerunGazeDirection",workspaceGaze.direction);Shader.SetGlobalFloat("_RerunGazeRadius",presenter.theme.gazeSpotRadius);Shader.SetGlobalFloat("_RerunGazeGain",presenter.theme.gazeSpotBrightness);
-            var manipulator=presenter.Manipulator;manipulator?.SetGazeTarget(workspaceGaze,gazeReady&&manipulator.WorkspaceRaycast(workspaceGaze,out var workspaceDistance)&&NearestUiDistance(workspaceGaze)>workspaceDistance);
-            if (presenter.view==null) { InterruptInput(); return; }
-            if((presenter.Onboarding?.AllowsWorkspace??true)&&panel!=null&&panel.Interactive&&!spherePressed&&!PanelDragActive&&!(presenter.Manipulator?.PointerWorkspaceCaptured??false)&&TwoRayGesture()){previousHeld=false;return;}
-            var controller = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-            if ((controller.characteristics & InputDeviceCharacteristics.Controller) != 0 && (controller.characteristics & InputDeviceCharacteristics.HandTracking)==0 &&
-                controller.TryGetFeatureValue(CommonUsages.isTracked, out var tracked) && tracked &&
-                controller.TryGetFeatureValue(CommonUsages.devicePosition, out var position) &&
-                controller.TryGetFeatureValue(CommonUsages.deviceRotation, out var rotation))
+            HidePointerFeedback();
+            if (presenter == null || presenter.view == null || !Application.isEditor && !Application.isFocused)
             {
-                ReadAimPose(controller, ref position, ref rotation);
-                controller.TryGetFeatureValue(CommonUsages.triggerButton, out var held);
-                var controllerRay=new Ray(ToWorld(position), presenter.view.transform.parent!=null?presenter.view.transform.parent.TransformDirection(rotation * Vector3.forward):rotation*Vector3.forward);currentHandPosition=ToWorld(position);ShowAim(controllerRay,false,held,true);SubmitHand(panel,controllerRay,held,1,false);return;
-            }
-            SubsystemManager.GetSubsystems(hands);
-            var subsystem = hands.Find(h => h.running);
-            bool Pinching(XRHand hand)=>IsPinching(hand,false);
-            bool NearCandidate(XRHand hand){if(!hand.isTracked||!hand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var pose))return false;var point=ToWorld(pose.position);return TryDirectSurface(point,out _,out _)||NearestUiDistance(new Ray(point-presenter.view.transform.forward*.03f,presenter.view.transform.forward))<.05f;}
-            if(!previousHeld&&subsystem!=null){bool ln=NearCandidate(subsystem.leftHand),rn=NearCandidate(subsystem.rightHand);activeLeft=ln!=rn?ln:!subsystem.rightHand.isTracked||Pinching(subsystem.leftHand)&&!Pinching(subsystem.rightHand);}
-            if(subsystem!=null&&HasWorkspaceHandCapture&&!previousHeld&&!pinPressed){
-                if(!presenter.Manipulator.HandCaptured(true)&&subsystem.leftHand.isTracked)activeLeft=true;
-                else if(!presenter.Manipulator.HandCaptured(false)&&subsystem.rightHand.isTracked)activeLeft=false;
-            }
-            var selectedHand=subsystem==null?default:activeLeft?subsystem.leftHand:subsystem.rightHand;
-            if (subsystem != null && selectedHand.isTracked &&
-                selectedHand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var index))
-            {
-                var tip = ToWorld(index.position);if(!previousHeld)dragJoint=selectedHand.GetJoint(XRHandJointID.Palm).TryGetPose(out _)?XRHandJointID.Palm:selectedHand.GetJoint(XRHandJointID.Wrist).TryGetPose(out _)?XRHandJointID.Wrist:XRHandJointID.IndexTip;if(!selectedHand.GetJoint(dragJoint).TryGetPose(out var dragPose)){RequireInputRelease();return;}currentHandPosition=ToWorld(dragPose.position);int handIndex=activeLeft?0:1;var priorTip=previousTips[handIndex];bool hadPriorTip=havePreviousTip[handIndex];previousTips[handIndex]=tip;havePreviousTip[handIndex]=true;
-                if(HasWorkspaceHandCapture){
-                    bool hitPin=TryPinInputRay(tip,out var pinRay);
-                    if(pinPressed||requireInputRelease||!presenter.Manipulator.HandCaptured(activeLeft)&&hitPin){
-                        SubmitHand(panel,hitPin?pinRay:LastRay,IsPinching(selectedHand,previousHeld),3,false);return;
-                    }
-                    ReleaseAll();previousHeld=false;return;
-                }
-                if(previousHeld&&previousSource==2){ContinueDirectTouch(panel,tip);return;}
-                if(touchRetreat&&Vector3.Distance(tip,touchPoint)>.03f)touchRetreat=false;
-                if(PanelDragActive||previousHeld&&previousSource==3){SubmitHand(panel,new Ray(tip,presenter.view.transform.forward),IsPinching(selectedHand,true),previousSource);return;}
-                var wristPanel=GetComponent<WristTimeline>()?.Panel;
-                var nearRay = default(Ray); var nearest = float.PositiveInfinity;
-                if(PanelWindowController.TryNear(tip,out var windowNear,out var windowDistance)){nearRay=windowNear;nearest=windowDistance;}
-                if(presenter.NavigationMenu!=null&&presenter.NavigationMenu.TryNearSurface(tip,out var menuNear,out var menuDistance)&&menuDistance<nearest){nearRay=menuNear;nearest=menuDistance;}
-                if(presenter.ConnectionWizard?.NearSurface(tip)??false){var wizard=presenter.ConnectionWizard;nearRay=new Ray(tip-wizard.transform.forward*.1f,wizard.transform.forward);nearest=Mathf.Abs(Vector3.Dot(tip-wizard.transform.position,wizard.transform.forward));}
-                if (panel!=null&&panel.NearSurface(tip)&&nearest>0) { nearRay = new Ray(tip-panel.transform.forward*.1f,panel.transform.forward); nearest=Mathf.Abs(Vector3.Dot(tip-panel.transform.position,panel.transform.forward)); }
-                foreach (var plot in presenter.PlotPanels)
-                    if (plot.TryNearSurface(tip,out var ray,out var distance) && distance<nearest) {nearest=distance;nearRay=ray;}
-                foreach(var text in presenter.TextPanels)if(text.TryNearSurface(tip,out var textRay,out var textDistance)&&textDistance<nearest){nearest=textDistance;nearRay=textRay;}
-                foreach(var audio in presenter.AudioPanels)if(audio.TryNearSurface(tip,out var audioRay,out var audioDistance)&&audioDistance<nearest){nearest=audioDistance;nearRay=audioRay;}
-                foreach(var table in presenter.TablePanels)if(table.TryNearSurface(tip,out var tableRay,out var tableDistance)&&tableDistance<nearest){nearest=tableDistance;nearRay=tableRay;}
-                foreach(var map in presenter.GeoPanels)if(map.TryNearSurface(tip,out var mapRay,out var mapDistance)&&mapDistance<nearest){nearest=mapDistance;nearRay=mapRay;}
-                foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))if(p.TryNearSurface(tip,out var categoryRay,out var categoryDistance)&&categoryDistance<nearest){nearest=categoryDistance;nearRay=categoryRay;}
-                foreach(var graph in presenter.GraphPanels)if(graph.TryNearSurface(tip,out var graphRay,out var graphDistance)&&graphDistance<nearest){nearest=graphDistance;nearRay=graphRay;}
-                foreach(var tensor in presenter.TensorPanels)if(tensor.TryNearSurface(tip,out var tensorRay,out var tensorDistance)&&tensorDistance<nearest){nearest=tensorDistance;nearRay=tensorRay;}
-                if(presenter.points?.SpatialViews!=null&&presenter.points.SpatialViews.LookNearSurface(tip,out var lookRay,out var lookDistance)&&lookDistance<nearest){nearest=lookDistance;nearRay=lookRay;}
-                if (presenter.images != null && presenter.images.TryNearSurface(tip,out var imageRay,out var imageDistance) && imageDistance<nearest) {nearest=imageDistance;nearRay=imageRay;}
-                if (presenter.depthPanels != null && presenter.depthPanels.TryNearSurface(tip,out var depthRay,out var depthDistance) && depthDistance<nearest) {nearest=depthDistance;nearRay=depthRay;}
-                if (presenter.videos != null && presenter.videos.TryNearSurface(tip,out var videoRay,out var videoDistance) && videoDistance<nearest) {nearest=videoDistance;nearRay=videoRay;}
-                if(presenter.RecordedCanvases!=null&&presenter.RecordedCanvases.TryNearSurface(tip,out var canvasRay,out var canvasDistance)&&canvasDistance<nearest){nearest=canvasDistance;nearRay=canvasRay;}
-                if(presenter.Teleop!=null&&presenter.Teleop.TryNearSurface(tip,out var teleopRay,out var teleopDistance)&&teleopDistance<nearest){nearest=teleopDistance;nearRay=teleopRay;}
-                if(presenter.LinkPanel!=null&&presenter.LinkPanel.TryNearSurface(tip,out var linkRay,out var linkDistance)&&linkDistance<nearest){nearest=linkDistance;nearRay=linkRay;}
-                if(presenter.SelectionPanel!=null&&presenter.SelectionPanel.TryNearSurface(tip,out var selectionRay,out var selectionDistance)&&selectionDistance<nearest){nearest=selectionDistance;nearRay=selectionRay;}
-                if (presenter.WorkspacePanels != null && presenter.WorkspacePanels.TryNearSurface(tip,out var treeRay,out var treeDistance) && treeDistance<nearest) {nearest=treeDistance;nearRay=treeRay;}
-                if(wristPanel!=null&&wristPanel.NearSurface(tip)){var d=Mathf.Abs(Vector3.Dot(tip-wristPanel.transform.position,wristPanel.transform.forward));if(d<nearest){nearest=d;nearRay=new Ray(tip-wristPanel.transform.forward*.1f,wristPanel.transform.forward);}}
-                if(presenter.Onboarding?.TryNear(tip,out var tourRay,out var tourDistance)==true&&tourDistance<nearest){nearRay=tourRay;nearest=tourDistance;}
-                if(TryDirectSurface(tip,out var directRay,out var directDistance)&&directDistance<nearest){nearRay=directRay;nearest=directDistance;}
-                if (!float.IsPositiveInfinity(nearest)){
-                    if(PanelWindowController.TryHit(nearRay,out var nearWindow,out _)&&nearWindow.Hit(nearRay,out var nearHandle,out _)&&(nearHandle==PanelWindowController.Handle.Move||nearHandle==PanelWindowController.Handle.ResizeLeft||nearHandle==PanelWindowController.Handle.ResizeRight))SubmitHand(panel,nearRay,IsPinching(selectedHand,previousHeld),3,false);
-                    else if(IsPinching(selectedHand,previousHeld)){SubmitHand(panel,nearRay,true,3,false);}
-                    else{
-                        SubmitDirectTouch(panel,tip,nearRay,priorTip,hadPriorTip);
-                    }
-                }
-                else
-                {
-                    if(presenter.Manipulator!=null&&(presenter.Manipulator.Grabbed||presenter.Manipulator.HandGrabCandidate(tip)&&IsPinching(selectedHand,previousHeld))){ReleaseAll();previousHeld=false;return;}
-                    if(EyeRay(out var gaze)){SubmitHand(panel,gaze,IsPinching(selectedHand,previousHeld),3);}
-                    else {InterruptInput();}
-
-                }
+                InterruptInput();
                 return;
             }
-            // Missing tracking is cancellation, never a synthetic button release.
-            // Retain the release fence until an actual tracked input reports release.
-            if(previousHeld||spherePressed||requireInputRelease){
-                if(Mouse.current!=null){Submit(panel,presenter.view.ScreenPointToRay(Mouse.current.position.ReadValue()),Mouse.current.leftButton.isPressed,4);return;}
-                InterruptInput();return;
-            }
-            if(EyeRay(out var gazeOnly)){ShowAim(gazeOnly,true,false);Submit(panel,gazeOnly,false,3);return;}
+#if UNITY_ANDROID && DEVELOPMENT_BUILD
+            if (UiReviewProbe.Active) return;
+#endif
+            bool gazeReady = EyeRay(out var gaze);
+            Shader.SetGlobalFloat("_RerunGazeValid", gazeReady ? 1 : 0);
+            Shader.SetGlobalVector("_RerunGazeOrigin", gaze.origin);
+            Shader.SetGlobalVector("_RerunGazeDirection", gaze.direction);
+            Shader.SetGlobalFloat("_RerunGazeRadius", presenter.theme.gazeSpotRadius);
+            Shader.SetGlobalFloat("_RerunGazeGain", presenter.theme.gazeSpotBrightness);
+            var manipulator = presenter.Manipulator;
+            manipulator?.SetGazeTarget(gaze, gazeReady && manipulator.WorkspaceRaycast(gaze, out var workspaceDistance) && NearestUiDistance(gaze) > workspaceDistance);
+
+            SubsystemManager.GetSubsystems(hands);
+            var subsystem = hands.Find(item => item.running);
+            var left = ReadHandDevice(subsystem == null ? default : subsystem.leftHand, handButtons[0].Held);
+            var right = ReadHandDevice(subsystem == null ? default : subsystem.rightHand, handButtons[1].Held);
+            var leftController = ReadControllerDevice(XRNode.LeftHand, trackedControllers[0].DeviceId, controllerButtons[0].Held);
+            var rightController = ReadControllerDevice(XRNode.RightHand, trackedControllers[1].DeviceId, controllerButtons[1].Held);
+            if (RunTrackedInput(left, right, leftController, rightController, gazeReady, gaze, Time.realtimeSinceStartupAsDouble)) return;
+
             if (Mouse.current != null)
             {
-                Submit(panel, presenter.view.ScreenPointToRay(Mouse.current.position.ReadValue()), Mouse.current.leftButton.isPressed, 4); return;
+                Submit(presenter.Timeline, presenter.view.ScreenPointToRay(Mouse.current.position.ReadValue()), Mouse.current.leftButton.isPressed, 4);
+                return;
             }
-            if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false);ReleaseAll(); previousHeld = false;
+
+            if (gazeReady)
+            {
+                if (!requireInputRelease) Submit(presenter.Timeline, gaze, false, 3);
+                ShowAim(gaze, true, false);
+                return;
+            }
+
+            if (!requireInputRelease) ClearPointerHover();
         }
-        bool TwoRayGesture(){
-            bool Controller(XRNode node,out Ray ray,out bool held){ray=default;held=false;var device=InputDevices.GetDeviceAtXRNode(node);if((device.characteristics&InputDeviceCharacteristics.Controller)==0||(device.characteristics&InputDeviceCharacteristics.HandTracking)!=0)return false;if((device.characteristics&InputDeviceCharacteristics.Controller)==0||!device.TryGetFeatureValue(CommonUsages.isTracked,out var tracked)||!tracked||!device.TryGetFeatureValue(CommonUsages.devicePosition,out var position)||!device.TryGetFeatureValue(CommonUsages.deviceRotation,out var rotation))return false;ReadAimPose(device,ref position,ref rotation);device.TryGetFeatureValue(CommonUsages.triggerButton,out held);ray=new Ray(ToWorld(position),presenter.view.transform.parent!=null?presenter.view.transform.parent.TransformDirection(rotation*Vector3.forward):rotation*Vector3.forward);return true;}
-            if(Controller(XRNode.LeftHand,out var left,out var leftHeld)&&Controller(XRNode.RightHand,out var right,out var rightHeld)&&leftHeld&&rightHeld)return presenter.SubmitMapGesture(left,right,true);
-            presenter.SubmitMapGesture(default,default,false);return false;
-        }
+
         bool requireInputRelease;
         public bool WaitingForInputRelease => requireInputRelease;
-        public void RequireInputRelease(){requireInputRelease=true;CancelCapturedInput();}
-        public void CancelCapturedInput(){if(presenter!=null)ReleaseAll();previousHeld=false;haveStableRay=false;aimFrame=touchFrame=null;touchArmed=touchRetreat=false;havePreviousTip[0]=havePreviousTip[1]=false;}
-        void ReleaseAll() { pinPressed=false;CancelSphereCapture();presenter?.Onboarding?.CancelPreviewInteraction(); GetComponent<WorkspaceOverview>()?.Release();windowGrab?.Release();windowGrab=null;presenter.Manipulator?.EndPointerWorkspaceGrab(); EndPointerGrab(); foreach(var audio in presenter.AudioPanels)audio.Release(); presenter.Teleop?.Release();presenter.LinkPanel?.Release(); presenter.ConnectionWizard?.Release();presenter.NavigationMenu?.Release();foreach(var map in presenter.GeoPanels)map.Release(); foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))p.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release();GetComponent<WristTimeline>()?.Panel?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
-        void OnDisable() { if(previousHeld||spherePressed||requireInputRelease)InterruptInput();else CancelCapturedInput();Shader.SetGlobalFloat("_RerunGazeValid",0);if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false); }
-        Vector3 ToWorld(Vector3 value) => presenter.view.transform.parent!=null?presenter.view.transform.parent.TransformPoint(value):value;
-        internal static void ReadAimPose(UnityEngine.XR.InputDevice device, ref Vector3 position, ref Quaternion rotation)
+        public void RequireInputRelease()
         {
-            // The emulator's desktop cursor and a headset controller both drive the
-            // OpenXR aim pose. The grip pose describes the held device, not its ray.
-            if (device.TryGetFeatureValue(new InputFeatureUsage<Vector3>("PointerPosition"), out var aimPosition) &&
-                device.TryGetFeatureValue(new InputFeatureUsage<Quaternion>("PointerRotation"), out var aimRotation))
+            requireInputRelease = true;
+            FenceCurrentGesture();
+            CancelCapturedInput();
+        }
+        public void CancelCapturedInput()
+        {
+            dispatchGeneration++;
+            FenceCurrentGesture();
+            ResetTrackedGesture();
+            if (presenter != null) ReleaseAll(true);
+            previousHeld = LastHeld = false;
+            lastReceiverHover = default;
+            aimFrame = touchFrame = null;
+            touchArmed = touchRetreat = false;
+            HidePointerFeedback();
+        }
+        void ReleaseAll(bool cancel = false) { pinPressed=false;CancelSphereCapture();presenter?.Onboarding?.CancelPreviewInteraction(); GetComponent<WorkspaceOverview>()?.Release();windowGrab?.Release();windowGrab=null;presenter.Manipulator?.EndPointerWorkspaceGrab(); EndPointerGrab(); foreach(var audio in presenter.AudioPanels)audio.Release(); presenter.Teleop?.Release();presenter.LinkPanel?.Release(); presenter.ConnectionWizard?.Release();presenter.NavigationMenu?.Release();foreach(var map in presenter.GeoPanels)map.Release(); foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))p.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); if(cancel){presenter.Timeline?.CancelGesture();GetComponent<WristTimeline>()?.Panel?.CancelGesture();}else{presenter.Timeline?.Release();GetComponent<WristTimeline>()?.Panel?.Release();} foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels){if(cancel)tensor.CancelGesture();else tensor.Release();} presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
+        void OnDisable()
+        {
+            if (previousHeld || spherePressed || requireInputRelease || trackedMode != TrackedMode.None || mapGesture != null)
+                InterruptInput();
+            else
             {
-                position = aimPosition;
-                rotation = aimRotation;
+                FenceTrackedInput();
+                CancelCapturedInput();
+                Shader.SetGlobalFloat("_RerunGazeValid", 0);
             }
         }
+        Vector3 ToWorld(Vector3 value) => presenter.view.transform.parent!=null?presenter.view.transform.parent.TransformPoint(value):value;
         /// <summary>Last production panel route, for input diagnostics.</summary>
         public int LastTargetKind { get; private set; }
         public Ray LastRay { get; private set; }
@@ -347,7 +286,7 @@ namespace RerunXR.Presentation
                 var position=tracked.devicePosition.ReadValue();var rotation=tracked.deviceRotation.ReadValue();var direction=rotation*Vector3.forward;
                 if(float.IsNaN(position.x)||float.IsNaN(position.y)||float.IsNaN(position.z)||float.IsInfinity(position.x)||float.IsInfinity(position.y)||float.IsInfinity(position.z)||direction.sqrMagnitude<.5f||float.IsNaN(direction.sqrMagnitude))continue;
                 var origin=presenter.view.transform.parent;ray=new Ray(ToWorld(position),origin!=null?origin.TransformDirection(direction).normalized:direction.normalized);found=true;
-                if(device.usages.Contains(activeLeft?UnityEngine.InputSystem.CommonUsages.LeftHand:UnityEngine.InputSystem.CommonUsages.RightHand))return true;
+                if(device.usages.Contains(preferredHandSide == 0 ?UnityEngine.InputSystem.CommonUsages.LeftHand:UnityEngine.InputSystem.CommonUsages.RightHand))return true;
             }
             return found;
         }
@@ -389,191 +328,219 @@ namespace RerunXR.Presentation
         }
         void Submit(TimelinePanel panel, Ray ray, bool held, int source,double? sampledSeconds=null)
         {
-            LastRay=ray;LastRayTime=Time.realtimeSinceStartupAsDouble;LastHeld=held;LastSource=source;
-            if(source!=previousSource){bool interrupted=previousHeld||spherePressed;ReleaseAll();previousHeld=false;previousSource=source;if(interrupted)requireInputRelease=held;}
-            if(requireInputRelease){
-                CancelSphereCapture();
-                if(held){previousHeld=true;return;}
-                // One physical release must reach the existing tutorial/control gates too.
-                requireInputRelease=false;previousHeld=false;
-            }
-            ControlHover.UpdateAll(ray,held,NearestUiDistance(ray));
-            if(pinPressed){presenter.AssistantNarrator?.SetSphereHover(false);if(!held)pinPressed=false;previousHeld=held;LastTargetKind=28;return;}
-            bool capturedBeforeRoute=HasRoutedCapture;if(capturedBeforeRoute&&!spherePressed)presenter.AssistantNarrator?.SetSphereHover(false);
-            if(!capturedBeforeRoute&&held&&!previousHeld&&ButtonActivationGuard.Blocks(ray,NearestUiDistance(ray))){RequireInputRelease();return;}
-            if(!capturedBeforeRoute&&FeatureAnnotation.TryPinHit(ray,out var pinLabel,out var pinDistance)&&pinDistance<=NearestUiDistance(ray)+.0001f){if(held&&!previousHeld){pinPressed=true;presenter.AssistantNarrator?.UserInteraction();pinLabel.ActivatePin();UiSound.Play();}presenter.AssistantNarrator?.SetSphereHover(false);previousHeld=held;LastTargetKind=28;return;}
-            if((spherePressed||!capturedBeforeRoute)&&RouteSphere(ray,held,sampledSeconds??Time.realtimeSinceStartupAsDouble)){LastTargetKind=27;previousHeld=held;return;}
-            if(held&&!previousHeld&&presenter.Onboarding?.Running!=true)presenter.AssistantNarrator?.UserInteraction();
-            var recovery=presenter.NavigationMenu;
-            if(recovery?.Interactive==true&&(recovery.Captured||recovery.RaycastDistance(ray,out _))){
-                bool press=held&&!previousHeld&&!requireInputRelease;if(!held)requireInputRelease=false;
-                if(press)ReleaseAll();presenter.ClearPointHover();LastTargetKind=AppNavigationPanel.PointerKind;recovery.Pointer(ray,press,held);previousHeld=held;previousSource=source;return;
-            }
-            if(!PanelDragActive&&presenter.Onboarding?.Route(ray,held,source)==true){previousHeld=held;return;}
-            if(!PanelDragActive&&held&&presenter.Onboarding?.AllowsActivation(ray)==false)held=false;
-            var circle=presenter.Manipulator;circle?.mapBase?.PointerHover(circle.WorkspaceRaycast(ray,out var distanceToDisc)&&NearestUiDistance(ray)>distanceToDisc?ray:default);
-            var wristPanel=GetComponent<WristTimeline>()?.Panel;
-            if(wristPanel!=null&&(wristPanel.Captured||!((panel?.Captured)??false)&&wristPanel.RaycastDistance(ray,out var wristHit)&&wristHit<=NearestUiDistance(ray)+.0001f))panel=wristPanel;
-            if(panel!=wristPanel)wristPanel?.Release();else presenter.Timeline?.Release();
+            int generation = dispatchGeneration;
+            SubmitCore(ray, held, source, sampledSeconds);
+            if (generation != dispatchGeneration) previousHeld = LastHeld = false;
+        }
 
-            if(!held&&presenter.WorkspacePanels!=null){float scroll=source==4&&Mouse.current!=null?Mouse.current.scroll.ReadValue().y:0;if(source==1){var scrollDevice=InputDevices.GetDeviceAtXRNode(XRNode.RightHand);if(scrollDevice.TryGetFeatureValue(CommonUsages.primary2DAxis,out var axis)&&Mathf.Abs(axis.y)>.6f)scroll=axis.y;}if(Mathf.Abs(scroll)>.01f&&Time.unscaledTime>=nextEntityScroll&&(presenter.WorkspacePanels.ScrollAt(ray,scroll>0?-1:1)||presenter.TextPanels.Any(p=>p.ScrollAt(ray,scroll>0?-1:1))||(GetComponent<WorkspaceOverview>()?.ScrollAt(ray,scroll>0?-1:1)??false))){presenter.AssistantNarrator?.UserInteraction();nextEntityScroll=Time.unscaledTime+.12f;}}
-            LastRay=ray;LastHeld=held;LastSource=source;PanelWindowController.UpdateHover(ray,NearestUiDistance(ray));
-            if(requireInputRelease){previousHeld=held;if(!held){requireInputRelease=false;previousHeld=false;}return;}
-            var pressed = held && !previousHeld;if(pressed&&!float.IsPositiveInfinity(NearestUiDistance(ray)))UiSound.Play();
-            var overview=GetComponent<WorkspaceOverview>();if(overview!=null&&(overview.Captured||overview.RaycastDistance(ray,out var overviewDistance)&&overviewDistance<=NearestUiDistance(ray)+.0001f)){LastTargetKind=25;overview.Pointer(ray,pressed,held);previousHeld=held;return;}
-            if(windowGrab!=null)
+        void SubmitCore(Ray ray, bool held, int source, double? sampledSeconds)
+        {
+            LastRay = ray;
+            LastRayTime = Time.realtimeSinceStartupAsDouble;
+            LastHeld = held;
+            LastSource = source;
+            if (source != previousSource)
             {
-                LastTargetKind=24;presenter.ClearPointHover();windowGrab.Pointer(ray,false,held);
-                if(source==4&&Mouse.current!=null)windowGrab.AdjustDepth(Mouse.current.scroll.ReadValue().y*.001f);
-                if(!held||!windowGrab.Captured)windowGrab=null;previousHeld=held;return;
-            }
-            if(presenter.ConnectionWizard?.Captured==true){presenter.ConnectionWizard.Pointer(ray,pressed,held);previousHeld=held;return;}
-            if(presenter.Manipulator?.PointerWorkspaceCaptured==true)
-            {
-                LastTargetKind=23;presenter.ClearPointHover();
-                if(held)
+                if (previousHeld || spherePressed)
                 {
-                    tap.Move(Time.realtimeSinceStartupAsDouble,source,ray.origin.x,ray.origin.y,ray.origin.z);
-                    presenter.Manipulator.UpdatePointerWorkspaceGrab(ray);
-                    if(source==4&&Mouse.current!=null)presenter.Manipulator.ScalePointerWorkspace(Mouse.current.scroll.ReadValue().y*.0015f);
+                    ReleaseAll(true);
+                    requireInputRelease = true;
                 }
-                else
-                {
-                    bool moved=presenter.Manipulator.EndPointerWorkspaceGrab();
-                    if(!moved&&tap.Release(Time.realtimeSinceStartupAsDouble,source,ray.origin.x,ray.origin.y,ray.origin.z))presenter.RequestScenePick(ray);
-                    else tap.Cancel();
-                }
-                previousHeld=held;return;
+                previousHeld = false;
+                previousSource = source;
             }
-            if(pointerGrab!=null)
+            if (requireInputRelease)
             {
-                LastTargetKind=22;presenter.ClearPointHover();
-                if(held&&pointerGrab.Interactive){pointerGrab.UpdateGrab(ray);if(source==4&&Mouse.current!=null)pointerGrab.AdjustDepth(Mouse.current.scroll.ReadValue().y*.001f);}else EndPointerGrab();
-                previousHeld=held;return;
+                if (held) { previousHeld = true; return; }
+                requireInputRelease = previousHeld = false;
             }
-            var navigation=presenter.NavigationMenu;
-            if(navigation?.Interactive==true&&(navigation.Captured||navigation.RaycastDistance(ray,out _)))
+            if (TryRouteCaptured(ray, held, source, sampledSeconds))
             {
-                if(pressed)ReleaseAll();
-                presenter.ClearPointHover();LastTargetKind=AppNavigationPanel.PointerKind;
-                navigation.Pointer(ray,pressed,held);previousHeld=held;return;
+                previousHeld = held;
+                return;
             }
-            navigation?.Release();
-            float nearestUi=NearestUiDistance(ray);
-            if(PanelWindowController.TryHit(ray,out var window,out var windowHit)&&windowHit<=nearestUi+.0001f)
-            {
-                if(pressed){presenter.Manipulator?.Release();ReleaseAll();}
-                LastTargetKind=24;presenter.ClearPointHover();window.Pointer(ray,pressed,held);
-                if(window.Captured)windowGrab=window;previousHeld=held;return;
-            }
-            var wizard=presenter.ConnectionWizard;
-            if(wizard?.Interactive==true&&wizard.RaycastDistance(ray,out var wizardHit)&&wizardHit<=nearestUi+.0001f)
-            {if(pressed){presenter.Manipulator?.Release();ReleaseAll();}presenter.ClearPointHover();LastTargetKind=20;wizard.Pointer(ray,pressed,held);previousHeld=held;return;}
-            var captured = (presenter.Teleop?.Captured??false) || (presenter.SelectionPanel?.Captured??false) || (presenter.RecordedCanvases?.Captured ?? false) || (presenter.videos?.Captured ?? false) || (presenter.depthPanels?.Captured ?? false) || (panel?.Captured??false) || (presenter.WorkspacePanels?.Captured ?? false) || (presenter.images?.Captured ?? false);
-            foreach (var plot in presenter.PlotPanels) captured |= plot.Captured;foreach(var text in presenter.TextPanels)captured|=text.Captured;
-            foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))captured|=p.Captured;
-            foreach(var map in presenter.GeoPanels)captured|=map.Captured;
-            foreach(var tensor in presenter.TensorPanels)captured|=tensor.Captured;foreach(var graph in presenter.GraphPanels)captured|=graph.Captured;foreach(var table in presenter.TablePanels)captured|=table.Captured;
-            if (held && !captured && (source == 1 || source == 2 || source == 3 || source == 4) && !(presenter.images?.CameraActionHit(ray)??false)&&!(presenter.videos?.CameraActionHit(ray)??false)&&!(presenter.depthPanels?.CameraActionHit(ray)??false)&&!(presenter.RecordedCanvases?.CameraActionHit(ray)??false)&&!(presenter.points?.SpatialViews?.LookCloseHit(ray)??false) && PanelMotion.TryTitleHit(ray,out var title,out var titleDistance)&&titleDistance<=nearestUi+.0001f)
-            {
 
-                if(pressed)
+            UiHit hit;
+            if (publishingTrackedInput) hit = publishedHit;
+            else TryUiHit(ray, out hit);
+            float distance = hit.Target != null ? hit.Distance : float.PositiveInfinity;
+            if (!previousHeld && !hit.SameReceiver(lastReceiverHover)) ClearReceiverHover();
+            lastReceiverHover = hit;
+            bool pressed = held && !previousHeld;
+            if (pressed && hit.Target != null && ButtonActivationGuard.Blocks(ray, distance))
+            {
+                RequireInputRelease();
+                return;
+            }
+            UpdateRoutedHover(ray, held, distance);
+
+            if (hit.Target is FeatureAnnotation pin)
+            {
+                if (pressed)
                 {
-                    presenter.Manipulator?.Release();ReleaseAll();pointerGrab=title;
-                    pointerGrab.BeginGrab(ray,titleDistance);LastTargetKind=22;
-                    previousHeld=held;return;
+                    pinPressed = true;
+                    presenter.AssistantNarrator?.UserInteraction();
+                    pin.ActivatePin();
+                    UiSound.Play();
                 }
+                LastTargetKind = 28;
+                previousHeld = held;
+                return;
             }
-            foreach(var audio in presenter.AudioPanels)captured|=audio.Captured;
-            AudioPanelRenderer targetAudio=null;
-            GeoMapPanelRenderer targetMap=null;var kind=0; SeriesPanelRenderer targetPlot=null;RecordedTextPanelRenderer targetText=null;TensorPanelRenderer targetTensor=null;GraphPanelRenderer targetGraph=null;TablePanelRenderer targetTable=null; CategoricalPanelRenderer targetCategory=null; var nearest=float.PositiveInfinity;
-            // Keep an active drag captured until release, even when its ray crosses a peer.
-            if (previousHeld)
+            double now = sampledSeconds ?? Time.realtimeSinceStartupAsDouble;
+            if (hit.Target is NarratorCoordinator && RouteSphere(ray, held, now))
             {
-                if(presenter.Teleop?.Captured??false)kind=12;
-                if(presenter.SelectionPanel?.Captured??false)kind=11;
-                if (panel?.Captured??false) kind=1;
-                foreach (var plot in presenter.PlotPanels) if (plot.Captured) {kind=2;targetPlot=plot;break;}
-                if (presenter.WorkspacePanels?.Captured ?? false) kind=3;
-                if (presenter.images?.Captured ?? false) kind=4;
-                if (presenter.depthPanels?.Captured ?? false) kind=5;
-                if (presenter.videos?.Captured ?? false) kind=6;
-                foreach(var text in presenter.TextPanels)if(text.Captured){kind=7;targetText=text;break;}
-                foreach(var tensor in presenter.TensorPanels)if(tensor.Captured){kind=9;targetTensor=tensor;break;}
-                foreach(var audio in presenter.AudioPanels)if(audio.Captured){kind=15;targetAudio=audio;break;}
-                if(presenter.RecordedCanvases?.Captured??false)kind=8;
-                foreach(var table in presenter.TablePanels)if(table.Captured){kind=14;targetTable=table;break;}
-                foreach(var map in presenter.GeoPanels)if(map.Captured){kind=18;targetMap=map;break;}
-                foreach(var p in presenter.StatePanels)if(p.Captured){kind=16;targetCategory=p;break;}foreach(var p in presenter.BarPanels)if(p.Captured){kind=17;targetCategory=p;break;}
-                foreach(var graph in presenter.GraphPanels)if(graph.Captured){kind=10;targetGraph=graph;break;}
+                LastTargetKind = 27;
+                previousHeld = held;
+                return;
             }
-            if(kind!=0)foreach(var audio in presenter.AudioPanels)if(audio.Captured){kind=15;targetAudio=audio;break;}
-            if (kind==0)
+            presenter.AssistantNarrator?.SetSphereHover(false);
+            if (pressed && presenter.Onboarding?.Running != true) presenter.AssistantNarrator?.UserInteraction();
+
+            if (hit.Target is AppNavigationPanel navigation)
             {
-                if (panel!=null && panel.RaycastDistance(ray,out var distance)) {kind=1;nearest=distance;}
-                foreach (var plot in presenter.PlotPanels)
-                    if (plot.RaycastDistance(ray,out var hit) && hit<nearest) {kind=2;targetPlot=plot;nearest=hit;}
-                foreach(var text in presenter.TextPanels)if(text.RaycastDistance(ray,out var textHit)&&textHit<nearest){kind=7;targetText=text;nearest=textHit;}
-                foreach(var audio in presenter.AudioPanels)if(audio.RaycastDistance(ray,out var audioHit)&&audioHit<nearest){kind=15;targetAudio=audio;nearest=audioHit;}
-                foreach(var table in presenter.TablePanels)if(table.RaycastDistance(ray,out var tableHit)&&tableHit<nearest){kind=14;targetTable=table;nearest=tableHit;}
-                foreach(var map in presenter.GeoPanels)if(map.RaycastDistance(ray,out var mapHit)&&mapHit<nearest){kind=18;targetMap=map;nearest=mapHit;}
-                foreach(var p in presenter.StatePanels)if(p.RaycastDistance(ray,out var categoryHit)&&categoryHit<nearest){kind=16;targetCategory=p;nearest=categoryHit;}foreach(var p in presenter.BarPanels)if(p.RaycastDistance(ray,out var barHit)&&barHit<nearest){kind=17;targetCategory=p;nearest=barHit;}
-                foreach(var graph in presenter.GraphPanels)if(graph.RaycastDistance(ray,out var graphHit)&&graphHit<nearest){kind=10;targetGraph=graph;nearest=graphHit;}
-                foreach(var tensor in presenter.TensorPanels)if(tensor.RaycastDistance(ray,out var tensorHit)&&tensorHit<nearest){kind=9;targetTensor=tensor;nearest=tensorHit;}
-                if (presenter.WorkspacePanels!=null && presenter.WorkspacePanels.RaycastDistance(ray,out var treeHit) && treeHit<nearest) {kind=3;nearest=treeHit;}
-                if (presenter.images!=null && presenter.images.RaycastDistance(ray,out var imageHit) && imageHit<nearest) {kind=4;nearest=imageHit;}
-                if (presenter.depthPanels!=null && presenter.depthPanels.RaycastDistance(ray,out var depthHit) && depthHit<nearest) {kind=5;nearest=depthHit;}
-                if (presenter.videos!=null && presenter.videos.RaycastDistance(ray,out var videoHit) && videoHit<nearest) {kind=6;nearest=videoHit;}
-                if(presenter.RecordedCanvases!=null&&presenter.RecordedCanvases.RaycastDistance(ray,out var canvasHit)&&canvasHit<nearest){kind=8;nearest=canvasHit;}
-                if(presenter.Teleop!=null&&presenter.Teleop.RaycastDistance(ray,out var teleopHit)&&teleopHit<nearest){kind=12;nearest=teleopHit;}
-                if(presenter.LinkPanel!=null&&presenter.LinkPanel.RaycastDistance(ray,out var linkHit)&&linkHit<nearest){kind=19;nearest=linkHit;}
-                if(presenter.SelectionPanel!=null&&presenter.SelectionPanel.RaycastDistance(ray,out var selectionHit)&&selectionHit<nearest){kind=11;nearest=selectionHit;}
-                if(presenter.points?.SpatialViews!=null&&presenter.points.SpatialViews.LookRaycastDistance(ray,out var lookHit)&&lookHit<nearest){kind=20;nearest=lookHit;}
-                if(presenter.points?.SpatialViews!=null&&presenter.points.SpatialViews.RaycastDistance(ray,out var spatialHit)&&spatialHit<nearest){kind=13;nearest=spatialHit;}
+                if (pressed) ReleaseAll();
+                presenter.ClearPointHover();
+                LastTargetKind = AppNavigationPanel.PointerKind;
+                navigation.Pointer(ray, pressed, held);
+                previousHeld = held;
+                return;
             }
-            if((kind==0||kind==13)&&!held)presenter.UpdatePointHover(ray);else presenter.ClearPointHover();
-            LastTargetKind=kind;
-            if(kind!=12)presenter.Teleop?.Release();
-            if(kind!=19)presenter.LinkPanel?.Release();
-            foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))if((kind!=16&&kind!=17)||p!=targetCategory)p.Release();
-            if(kind!=11)presenter.SelectionPanel?.Release();
-            if (kind!=1) panel?.Release();
-            foreach(var plot in presenter.PlotPanels) if(kind!=2 || plot!=targetPlot) plot.Release();
-            foreach(var text in presenter.TextPanels)if(kind!=7||text!=targetText)text.Release();
-            foreach(var audio in presenter.AudioPanels)if(kind!=15||audio!=targetAudio)audio.Release();
-            foreach(var table in presenter.TablePanels)if(kind!=14||table!=targetTable)table.Release();
-            foreach(var map in presenter.GeoPanels)if(kind!=18||map!=targetMap)map.Release();
-            foreach(var graph in presenter.GraphPanels)if(kind!=10||graph!=targetGraph)graph.Release();
-            foreach(var tensor in presenter.TensorPanels)if(kind!=9||tensor!=targetTensor)tensor.Release();
-            if(kind!=3)presenter.WorkspacePanels?.Release();
-            if(kind!=4)presenter.images?.Release();
-            if(kind!=5)presenter.depthPanels?.Release();
-            if(kind!=6)presenter.videos?.Release();
-            if(kind!=8)presenter.RecordedCanvases?.Release();
-            if(kind==20)presenter.points.SpatialViews.LookPointer(ray,pressed);
-            else if(kind==12)presenter.Teleop.Pointer(ray,pressed,held);
-            else if(kind==19)presenter.LinkPanel.Pointer(ray,pressed,held);
-            else if(kind==16||kind==17)targetCategory.Pointer(ray,pressed,held);
-            else if(kind==11)presenter.SelectionPanel.Pointer(ray,pressed,held);
-            else if(kind==1)panel.Pointer(ray,pressed,held);
-            else if(kind==2)targetPlot.Pointer(ray,pressed,held);
-            else if(kind==3)presenter.WorkspacePanels.Pointer(ray,pressed,held);
-            else if(kind==4)presenter.images.Pointer(ray,pressed,held);
-            else if(kind==5)presenter.depthPanels.Pointer(ray,pressed,held);
-            else if(kind==6)presenter.videos.Pointer(ray,pressed,held);
-            else if(kind==7)targetText.Pointer(ray,pressed,held);
-            else if(kind==10)targetGraph.Pointer(ray,pressed,held);
-            else if(kind==15)targetAudio.Pointer(ray,pressed,held);
-            else if(kind==18)targetMap.Pointer(ray,pressed,held);
-            else if(kind==14)targetTable.Pointer(ray,pressed,held);
-            else if(kind==9)targetTensor.Pointer(ray,pressed,held);
-            else if(kind==8)presenter.RecordedCanvases.Pointer(ray,pressed,held);
-            if((kind==0||kind==13)&&source==4&&Mouse.current!=null)
-                presenter.Manipulator?.ScaleWorkspaceAtRay(ray,Mouse.current.scroll.ReadValue().y*.0015f);
-            if((kind==0||kind==13)&&pressed&&(source==1||source==4)&&presenter.Manipulator?.BeginPointerWorkspaceGrab(ray,source)==true)
-            {tap.Begin(Time.realtimeSinceStartupAsDouble,source,ray.origin.x,ray.origin.y,ray.origin.z);presenter.ClearPointHover();LastTargetKind=23;previousHeld=held;return;}
-            if(kind==0||kind==13){var pos=ray.origin;double now=Time.realtimeSinceStartupAsDouble;if(pressed)tap.Begin(now,source,pos.x,pos.y,pos.z);else if(held)tap.Move(now,source,pos.x,pos.y,pos.z);else if(previousHeld&&tap.Release(now,source,pos.x,pos.y,pos.z))presenter.RequestScenePick(ray);}else tap.Cancel();
+            presenter.NavigationMenu?.Release();
+            if (presenter.Onboarding?.Route(ray, held, source) == true) { previousHeld = held; return; }
+            if (held && presenter.Onboarding?.AllowsActivation(ray) == false)
+            {
+                previousHeld = true;
+                presenter.ClearPointHover();
+                return;
+            }
+
+            var workspace = presenter.Manipulator;
+            if (workspace != null)
+                workspace.mapBase?.PointerHover(workspace.WorkspaceRaycast(ray, out var discDistance) && distance > discDistance ? ray : default);
+            if (!held) ScrollAt(ray, source);
+            if (pressed && hit.Actionable) UiSound.Play();
+            bool routed = RouteUi(hit, ray, pressed, held);
+            if (routed)
+            {
+                presenter.ClearPointHover();
+                tap.Cancel();
+            }
+            else
+            {
+                if (!held) presenter.UpdatePointHover(ray);
+                else presenter.ClearPointHover();
+                if (source == 4 && Mouse.current != null)
+                    workspace?.ScaleWorkspaceAtRay(ray, Mouse.current.scroll.ReadValue().y * .0015f);
+                if (pressed && (source == 1 || source == 4) && workspace?.BeginPointerWorkspaceGrab(ray, source) == true)
+                {
+                    tap.Begin(now, source, ray.origin.x, ray.origin.y, ray.origin.z);
+                    LastTargetKind = 23;
+                }
+                else if (pressed) tap.Begin(now, source, ray.origin.x, ray.origin.y, ray.origin.z);
+                else if (held) tap.Move(now, source, ray.origin.x, ray.origin.y, ray.origin.z);
+                else if (previousHeld && tap.Release(now, source, ray.origin.x, ray.origin.y, ray.origin.z))
+                    presenter.RequestScenePick(ray);
+            }
             previousHeld = held;
+        }
+
+        UiHit lastReceiverHover;
+        void ClearReceiverHover()
+        {
+            var hit = lastReceiverHover;
+            lastReceiverHover = default;
+            if (hit.Target != null) RouteUi(hit, default, false, false);
+        }
+
+        void UpdateRoutedHover(Ray ray, bool held, float distance)
+        {
+            ControlHover.UpdateAll(ray, held, distance);
+            PanelWindowController.UpdateHover(ray, distance);
+        }
+
+        void ScrollAt(Ray ray, int source)
+        {
+            if (Time.unscaledTime < nextEntityScroll) return;
+            float scroll = source == 4 && Mouse.current != null ? Mouse.current.scroll.ReadValue().y : 0;
+            if (source == 1 && WorkingController(out var controller) && Mathf.Abs(controller.ScrollAxis) > .6f)
+                scroll = controller.ScrollAxis;
+            if (Mathf.Abs(scroll) <= .01f) return;
+            int direction = scroll > 0 ? -1 : 1;
+            if (presenter.WorkspacePanels?.ScrollAt(ray, direction) != true &&
+                !presenter.TextPanels.Any(panel => panel.ScrollAt(ray, direction)) &&
+                GetComponent<WorkspaceOverview>()?.ScrollAt(ray, direction) != true) return;
+            presenter.AssistantNarrator?.UserInteraction();
+            nextEntityScroll = Time.unscaledTime + .12f;
+        }
+
+        bool RouteUi(UiHit hit, Ray ray, bool pressed, bool held)
+        {
+            LastTargetKind = 0;
+            switch (hit.Target)
+            {
+                case WorkspaceOverview overview:
+                    LastTargetKind = 25; overview.Pointer(ray, pressed, held); break;
+                case PanelWindowController window:
+                    if (pressed) { presenter.Manipulator?.Release(); ReleaseAll(); }
+                    LastTargetKind = 24;
+                    window.Pointer(ray, pressed, held);
+                    if (window.Captured) windowGrab = window;
+                    break;
+                case ConnectWizard wizard:
+                    if (pressed) { presenter.Manipulator?.Release(); ReleaseAll(); }
+                    LastTargetKind = 20; wizard.Pointer(ray, pressed, held); break;
+                case PanelGrabAnchor title:
+                    if (pressed)
+                    {
+                        presenter.Manipulator?.Release();
+                        ReleaseAll();
+                        pointerGrab = title;
+                        title.BeginGrab(ray, hit.Distance);
+                    }
+                    LastTargetKind = 22; break;
+                case TimelinePanel timeline:
+                    LastTargetKind = 1; timeline.Pointer(ray, pressed, held); break;
+                case SeriesPanelRenderer plot:
+                    LastTargetKind = 2; plot.Pointer(ray, pressed, held); break;
+                case ReplayWorkspacePanels panels:
+                    LastTargetKind = 3; panels.Pointer(ray, pressed, held); break;
+                case ImagePanelRenderer images:
+                    LastTargetKind = 4; images.Pointer(ray, pressed, held); break;
+                case DepthPanelRenderer depth:
+                    LastTargetKind = 5; depth.Pointer(ray, pressed, held); break;
+                case VideoPanelRenderer video:
+                    LastTargetKind = 6; video.Pointer(ray, pressed, held); break;
+                case RecordedTextPanelRenderer text:
+                    LastTargetKind = 7; text.Pointer(ray, pressed, held); break;
+                case RecordedCanvasRenderer canvas:
+                    LastTargetKind = 8; canvas.Pointer(ray, pressed, held); break;
+                case TensorPanelRenderer tensor:
+                    LastTargetKind = 9; tensor.Pointer(ray, pressed, held); break;
+                case GraphPanelRenderer graph:
+                    LastTargetKind = 10; graph.Pointer(ray, pressed, held); break;
+                case SelectionPanelRenderer selection:
+                    LastTargetKind = 11; selection.Pointer(ray, pressed, held); break;
+                case TeleopPad teleop:
+                    LastTargetKind = 12; teleop.Pointer(ray, pressed, held); break;
+                case SpatialViewPresentation spatial:
+                    if (hit.Frame == null) { LastTargetKind = 13; return false; }
+                    LastTargetKind = 20; spatial.LookPointer(ray, pressed); break;
+                case TablePanelRenderer table:
+                    LastTargetKind = 14; table.Pointer(ray, pressed, held); break;
+                case AudioPanelRenderer audio:
+                    LastTargetKind = 15; audio.Pointer(ray, pressed, held); break;
+                case CategoricalPanelRenderer category:
+                    LastTargetKind = presenter.StatePanels.Contains(category) ? 16 : 17;
+                    category.Pointer(ray, pressed, held); break;
+                case GeoMapPanelRenderer map:
+                    LastTargetKind = 18; map.Pointer(ray, pressed, held); break;
+                case PlaybackLinkPanel link:
+                    LastTargetKind = 19; link.Pointer(ray, pressed, held); break;
+                default:
+                    return false;
+            }
+            return true;
         }
     }
 }

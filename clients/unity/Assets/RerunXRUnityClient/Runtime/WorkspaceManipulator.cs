@@ -115,8 +115,8 @@ namespace RerunXR.Presentation
                 if(panel!=null){if(presenter.Onboarding?.Running!=true)presenter.AssistantNarrator?.UserInteraction();Release();grabbedPanel=panel;panelLeft=useLeft;panel.BeginGrab(useLeft?rayL:rayR,distance);mapBase?.SetInteraction(false,false);return;}
             }
             var router=presenter.GetComponent<TimelinePointerInput>();
-            bool blockedUiL=router?.WorkspaceHandInputBlocked(rayL,fromHandL)==true||UiBlocks(rayL);
-            bool blockedUiR=router?.WorkspaceHandInputBlocked(rayR,fromHandR)==true||UiBlocks(rayR);
+            bool blockedUiL=router?.WorkspaceHandInputBlocked(rayL,fromHandL,true)==true||UiBlocks(rayL);
+            bool blockedUiR=router?.WorkspaceHandInputBlocked(rayR,fromHandR,false)==true||UiBlocks(rayR);
             var hitL=trackedL&&!blockedUiL&&(fromHandL?HandGrabCandidate(l):Near(l)||RayHit(rayL));
             var hitR=trackedR&&!blockedUiR&&(fromHandR?HandGrabCandidate(r):Near(r)||RayHit(rayR));
             Hovered=motion.requested&&!Captured&&(hitL||hitR);mapBase?.HoverHands(l,trackedL,r,trackedR);

@@ -130,13 +130,17 @@ namespace RerunXR.Spikes.Editor
             xr.foveatedRenderingApi=OpenXRSettings.BackendFovationApi.SRPFoveation;
             EnableFeature<UnityEngine.XR.OpenXR.Features.CompositionLayers.OpenXRCompositionLayersFeature>(xr);
             EnableFeature<ByteDance.PICO.OpenXR.Interactions.PICO4UltraControllerProfile>(xr);
+            EnableFeature<ByteDance.PICO.OpenXR.Interactions.PICO4ControllerProfile>(xr);
+            EnableFeature<ByteDance.PICO.OpenXR.Interactions.PICONeo3ControllerProfile>(xr);
             var handFeature = xr.GetFeatures<OpenXRFeature>().SingleOrDefault(feature =>
                 feature.GetType().FullName == "UnityEngine.XR.Hands.OpenXR.HandTracking");
             if (handFeature == null) throw new InvalidOperationException("Unity XR Hands OpenXR feature is missing");
             handFeature.enabled = true;
             EditorUtility.SetDirty(handFeature);
+            EnableFeature<UnityEngine.XR.OpenXR.Features.Interactions.HandInteractionProfile>(xr);
             var pico = PXR_OpenXRProjectSetting.GetProjectConfig();
             pico.isHandTracking = true;
+            pico.handTrackingSupportType = HandTrackingSupport.ControllersAndHands;
             pico.isEyeTracking = true;
             pico.isEyeTrackingCalibration = true;
             EnableFeature<UnityEngine.XR.OpenXR.Features.Interactions.EyeGazeInteraction>(xr);
@@ -252,9 +256,19 @@ namespace RerunXR.Spikes.Editor
             foreach (var rule in failures) Debug.LogWarning($"M0 validation: {rule.Category}: {rule.Message}");
             if (errors.Count > 0) throw new InvalidOperationException("PICO/XR project validation failed: " +
                 string.Join("; ", errors.Select(rule => rule.Category + ": " + rule.Message)));
-            if (OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Android).GetFeatures<OpenXRFeature>()
-                .Count(feature => feature.enabled) == 0)
-                throw new InvalidOperationException("No OpenXR features are enabled");
+            var settings = OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Android);
+            if (settings == null || !settings.GetFeatures<OpenXRFeature>().Any(feature =>
+                    feature.enabled && feature.GetType().FullName == "UnityEngine.XR.Hands.OpenXR.HandTracking") ||
+                settings.GetFeature<UnityEngine.XR.OpenXR.Features.Interactions.HandInteractionProfile>()?.enabled != true ||
+                settings.GetFeature<UnityEngine.XR.OpenXR.Features.Interactions.EyeGazeInteraction>()?.enabled != true)
+                throw new InvalidOperationException("The Android OpenXR build must configure hand joints, hand interaction and eye gaze");
+#if ENABLE_PICO_OPENXR_SDK
+            var pico = PXR_OpenXRProjectSetting.GetProjectConfig();
+            if (!pico.isHandTracking || !pico.isEyeTracking ||
+                pico.handTrackingSupportType != HandTrackingSupport.ControllersAndHands)
+                throw new InvalidOperationException("The PICO Android build must configure hands, controllers and eye tracking");
+#endif
+            Debug.Log("RERUN_XR_ANDROID_INPUT_CONFIG hand_joints=true hand_interaction=true eye_gaze=true");
             Debug.Log($"RERUN_XR_M0_VALIDATION errors={errors.Count}, warnings={failures.Count - errors.Count}");
         }
 

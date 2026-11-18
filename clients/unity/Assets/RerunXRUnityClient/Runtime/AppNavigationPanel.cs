@@ -21,7 +21,7 @@ namespace RerunXR.Presentation
         }
         readonly List<XRHandSubsystem> hands=new List<XRHandSubsystem>();
         Camera head;Func<bool> expanded,dominantRight;Action openMenu,closeMenu;RerunTheme theme;
-        Surface left,right;Surface[] surfaces=Array.Empty<Surface>();bool previousPrimary;
+        Surface left,right;Surface[] surfaces=Array.Empty<Surface>();bool previousPrimary, shortcutReady;
         public Transform TutorialSurface=>left?.Visible==true?left.Root:right?.Visible==true?right.Root:null;
         public bool ScreenHud=>false;
         public bool LeftPalmVisible=>left?.Visible==true;
@@ -61,8 +61,18 @@ namespace RerunXR.Presentation
             SubsystemManager.GetSubsystems(hands);var subsystem=hands.Find(item=>item.running);
             UpdatePalm(left,subsystem!=null?subsystem.leftHand:default);UpdatePalm(right,subsystem!=null?subsystem.rightHand:default);
             var node=(dominantRight?.Invoke()??true)?XRNode.LeftHand:XRNode.RightHand;
-            var controller=InputDevices.GetDeviceAtXRNode(node);controller.TryGetFeatureValue(CommonUsages.primaryButton,out var primary);
-            if(primary&&!previousPrimary)Activate();previousPrimary=primary;
+            var controller = InputDevices.GetDeviceAtXRNode(node);
+            if ((controller.characteristics & InputDeviceCharacteristics.Controller) == 0 ||
+                (controller.characteristics & InputDeviceCharacteristics.HandTracking) != 0 ||
+                !controller.TryGetFeatureValue(CommonUsages.isTracked, out var tracked) || !tracked ||
+                !controller.TryGetFeatureValue(CommonUsages.primaryButton, out var primary))
+            {
+                shortcutReady = false;
+                return;
+            }
+            if (!primary) shortcutReady = true;
+            else if (shortcutReady && !previousPrimary) Activate();
+            previousPrimary = primary;
         }
         void UpdatePalm(Surface surface,XRHand hand)
         {
@@ -107,6 +117,8 @@ namespace RerunXR.Presentation
             if(pressed&&hit){Captured=held;Activate();}if(!held)Captured=false;return hit;
         }
         public void Release(){Captured=false;foreach(var surface in surfaces)if(surface!=null)surface.Fill.color=theme.panel;}
-        void OnDisable(){Release();foreach(var surface in surfaces)if(surface!=null){surface.Visible=false;surface.Canvas.enabled=false;surface.Gate.Reset();surface.Filter.Reset();surface.Reveal.HideImmediately();}}
+        void OnApplicationFocus(bool focused) { if (!focused) shortcutReady = false; }
+        void OnApplicationPause(bool paused) { if (paused) shortcutReady = false; }
+        void OnDisable(){shortcutReady=false;Release();foreach(var surface in surfaces)if(surface!=null){surface.Visible=false;surface.Canvas.enabled=false;surface.Gate.Reset();surface.Filter.Reset();surface.Reveal.HideImmediately();}}
     }
 }

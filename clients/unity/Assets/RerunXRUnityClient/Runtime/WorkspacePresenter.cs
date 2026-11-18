@@ -264,14 +264,10 @@ namespace RerunXR.Presentation
             if (Mathf.Abs(matrix.determinant) < .9f) throw new InvalidOperationException("Recording axes are not orthogonal");
             return matrix;
         }
-        public void DiscardMenuPlaybackResume(){menuResume=false;}
-        object menuSource;bool menuPaused,menuResume;
         void Update()
         {
             bool menuOpen=ConnectionWizard?.PresentationOpen==true;
-            if(!ReferenceEquals(menuSource,Session?.Recording)){menuSource=Session?.Recording;menuPaused=false;menuResume=false;}
-            if(menuOpen&&!menuPaused&&Ready){EndSettingsGrabs();motion.SpatialPresentation?.ClearPreview();if(MapBase!=null)MapBase.ScaleGatePreview=0;menuPaused=true;menuResume=TimelinePlayingIntent;if(menuResume)TogglePlayback();}
-            if(!menuOpen&&menuPaused){menuPaused=false;if(menuResume&&Ready&&!TimelinePlayingIntent)TogglePlayback();menuResume=false;}
+            UpdateMenuPlayback(menuOpen);
             motion.MenuSuspended=menuOpen&&Ready;
             if(panelMotion!=null){if(motion.MenuSuspended||panelMotion.MenuSuspended)panelMotion.TransitionSpeed=2;else if(panelMotion.Visibility==WorkspaceVisibility.Shown)panelMotion.TransitionSpeed=1;panelMotion.MenuSuspended=motion.MenuSuspended;}
             motion.TutorialPanelsHeld=Onboarding?.HoldTutorialPanels??false;motion.TimelineRequired=Onboarding?.TimelineEligible??true;

@@ -73,6 +73,21 @@ class ReplacementReview(unittest.TestCase):
         capture=tutorial_capture();capture.pop('presentation_contract')
         with self.assertRaisesRegex(AssertionError,'presentation contract'):review.validate_tutorial_capture(capture,False)
 
+    def test_input_walkthrough_requires_both_routed_appendices(self):
+        capture = tutorial_capture()
+        for mode, title, actions in zip(review.INPUT_ACTIONS, review.INPUT_CHAPTERS, review.INPUT_ACTIONS.values()):
+            capture['chapters'].append({'title': title, 'frame': len(capture['frames'])})
+            for action, result in actions:
+                capture['frames'].extend(dict(step='Done', input_demo=mode, input_demo_action=action,
+                    input_demo_result=result, input_demo_reticle_visible=True) for _ in range(15))
+        self.assertEqual(set(review.validate_input_appendices(capture)), set(review.INPUT_ACTIONS))
+        capture['frames'][-1]['input_demo_result'] = None
+        with self.assertRaisesRegex(AssertionError, 'slider_drag'):
+            review.validate_input_appendices(capture)
+        capture['chapters'][-1], capture['chapters'][-2] = capture['chapters'][-2], capture['chapters'][-1]
+        with self.assertRaisesRegex(AssertionError, 'must end with controller input'):
+            review.validate_input_appendices(capture)
+
     def test_all_six_and_translated_titles(self):
         frames,index = self.fixture()
         review.validate_replay_introductions(frames,index)

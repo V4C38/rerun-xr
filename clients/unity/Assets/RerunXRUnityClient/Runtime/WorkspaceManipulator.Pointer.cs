@@ -107,11 +107,11 @@ namespace RerunXR.Presentation
             if(!WorkspacePointerAvailable){EndPointerWorkspaceGrab();return false;}
             if(actions&&pointerWorkspaceSource==1)
             {
-                var device=InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-                if(!device.TryGetFeatureValue(CommonUsages.isTracked,out var tracked)||!tracked){EndPointerWorkspaceGrab();return false;}
-                if(device.TryGetFeatureValue(CommonUsages.primary2DAxis,out var axis)&&Mathf.Abs(axis.y)>.15f)
+                var router = presenter.GetComponent<TimelinePointerInput>();
+                if (router != null && router.WorkingController(out var controller))
                 {
-                    ScalePointerWorkspace(axis.y*Time.unscaledDeltaTime);
+                    if (Mathf.Abs(controller.ScrollAxis) > .15f)
+                        ScalePointerWorkspace(controller.ScrollAxis * Time.unscaledDeltaTime);
                 }
             }
             return true;

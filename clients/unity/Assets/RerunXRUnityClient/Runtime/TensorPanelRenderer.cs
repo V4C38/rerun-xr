@@ -92,6 +92,16 @@ namespace RerunXR.Presentation
         }
         public bool RaycastDistance(Ray ray,out float distance){distance=0;return Interactive&&new Plane(transform.forward,transform.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&PanelRect.Contains((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)));}
         public bool TryNearSurface(Vector3 tip,out Ray ray,out float distance){distance=Mathf.Abs(Vector3.Dot(tip-transform.position,transform.forward));ray=new Ray(tip-transform.forward*.1f,transform.forward);return Interactive&&distance<=.012f&&PanelRect.Contains((Vector2)transform.InverseTransformPoint(tip));}
+        internal int SliderAt(Vector2 point)
+        {
+            if(Parameters==null)return -1;
+            var sliders=Sliders();
+            if(SliceRect.Contains(point)&&sliders.Length>0)return 0;
+            if(!MriLayout)
+                for(int row=0;row<4;row++)
+                    if(SliderTrackRect(row).Contains(point)&&firstSlider+row<sliders.Length)return 1+row;
+            return -1;
+        }
         public void Pointer(Ray ray,bool pressed,bool held)
         {
             bool hit=RaycastDistance(ray,out var distance);Chrome.SetState(hit,selectedSource);var point=(Vector2)transform.InverseTransformPoint(ray.GetPoint(distance));if(!held){GetComponent<MotionSystem>()?.HoldContentPose(false);if(dragDimension>=0&&Parameters!=null&&distance>=0){var final=(JObject)displayed.DeepClone();long size=Parameters.Dimensions[dragDimension]["size"].Value<long>();final["selection"]["indices"][dragDimension.ToString()]=(long)Math.Round(Mathf.Clamp01((point.x-activeSliceRect.x)/activeSliceRect.width)*(double)(size-1));pendingSlice=final;}if(pendingSlice!=null){ControlsRequested?.Invoke(Entity.Key,pendingSlice);pendingSlice=null;}Captured=false;dragDimension=-1;return;}if(!hit||Parameters==null)return;
@@ -100,7 +110,7 @@ namespace RerunXR.Presentation
             if(dragDimension>=0){var controls=(JObject)displayed.DeepClone();long size=Parameters.Dimensions[dragDimension]["size"].Value<long>();double index=Math.Round(Mathf.Clamp01((point.x-activeSliceRect.x)/activeSliceRect.width)*(double)(size-1));controls["selection"]["indices"][dragDimension.ToString()]=(long)index;pendingSlice=controls;if(Time.unscaledTimeAsDouble>=nextDrag){nextDrag=Time.unscaledTimeAsDouble+.1;ControlsRequested?.Invoke(Entity.Key,controls);}}
         }
         public void Release(){GetComponent<MotionSystem>()?.HoldContentPose(false);if(pendingSlice!=null&&Entity!=null){ControlsRequested?.Invoke(Entity.Key,pendingSlice);pendingSlice=null;}Captured=false;dragDimension=-1;Chrome?.SetState(false,selectedSource);}
-        void CancelGesture(){GetComponent<MotionSystem>()?.HoldContentPose(false);pendingSlice=null;Captured=false;dragDimension=-1;Chrome?.SetState(false,selectedSource);}
+        internal void CancelGesture(){GetComponent<MotionSystem>()?.HoldContentPose(false);pendingSlice=null;Captured=false;dragDimension=-1;Chrome?.SetState(false,selectedSource);}
         void OnDisable()=>CancelGesture();
         void OnDestroy(){if(Material!=null){if(Application.isPlaying)Destroy(Material);else DestroyImmediate(Material);}}
     }

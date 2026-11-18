@@ -25,6 +25,11 @@ namespace RerunXR.Presentation
         void AddRenderer(Renderer renderer){renderer.sharedMaterial=material;renderer.shadowCastingMode=ShadowCastingMode.Off;renderers.Add(renderer);}
         Bounds Bounds(){var bounds=new Bounds(model.position,Vector3.zero);foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);return bounds;}
         public bool TryNear(Vector3 tip,Transform head,out Ray ray,out float distance){ray=default;distance=float.PositiveInfinity;if(!shown||opacity<.99f||model==null)return false;distance=Vector3.Distance(Bounds().ClosestPoint(tip),tip);ray=new Ray(tip-head.forward*.3f,head.forward);return distance<.06f;}
+        internal bool TryPointerHit(Ray ray,out float distance)
+        {
+            distance=0;
+            return shown&&opacity>.99f&&model!=null&&Bounds().IntersectRay(ray,out distance);
+        }
         public bool Pointer(Ray ray,bool held,Transform head)=>shown&&opacity>.99f&&model!=null&&interaction.Pointer(ray,held,Bounds(),head);
         public void CancelInteraction()=>interaction.Cancel();
         public void Hide(){shown=false;interaction.Cancel();foreach(var annotation in annotations)annotation.Hide();}

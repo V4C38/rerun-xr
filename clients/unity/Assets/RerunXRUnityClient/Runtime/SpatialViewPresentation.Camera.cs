@@ -76,6 +76,7 @@ namespace RerunXR.Presentation
             }
             finally{current=null;cameraPass=false;lookCamera.targetTexture=null;}
         }
+        internal Transform LookSurface=>lookCanvas!=null?lookCanvas.transform:null;
         public bool LookRaycastDistance(Ray ray,out float distance)
         {
             distance=0;if(lookCanvas==null||!lookCanvas.enabled||lookGroup.alpha<.8f)return false;

@@ -112,6 +112,15 @@ namespace RerunXR.Presentation
             if(!visible||!(open?panelMotion:collapsedMotion).Interactive||!new Plane(target.forward,target.position).Raycast(ray,out distance)||distance<0||distance>5)return false;
             local=target.InverseTransformPoint(ray.GetPoint(distance));return (open?Full:Collapsed).Contains(local);
         }
+        internal enum PointerControl { None, Toggle, EmergencyStop, Goal, Stick }
+        internal Transform PointerSurface=>open?panel:collapsed;
+        internal PointerControl ControlAt(Vector2 local)
+        {
+            if(!open||Close.Contains(local))return PointerControl.Toggle;
+            if(EmergencyStop.Contains(local))return PointerControl.EmergencyStop;
+            if(goalAvailable&&Goal.Contains(local))return PointerControl.Goal;
+            return available&&Stick.Contains(local)?PointerControl.Stick:PointerControl.None;
+        }
         public bool RaycastDistance(Ray ray,out float distance)=>Hit(ray,out distance,out _);
         public bool TryNearSurface(Vector3 point,out Ray ray,out float distance)
         {

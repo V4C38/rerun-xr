@@ -1,10 +1,10 @@
 # Headset interaction
 
-Look at a control and pinch, or touch a nearby control. When eye tracking is unavailable, the client can use a visible hand ray. Settings also offers explicit hand-ray targeting.
+Look at a control and pinch with either hand. To point instead, reach toward a control until the hand laser and reticle appear, then pinch with that hand. Lower the pointing hand to return to gaze targeting. Hand pointing also works without eye tracking. Aim either controller and press its trigger.
 
-A pinch captures its initial target. Drag a window by its title or lower handle; use corner handles to resize it. Use both hands to move, rotate and scale the recording. Window dimensions remain independent of recording scale.
+Poke a nearby button with your index finger. To scrub a slider by touch, keep your finger on it and slide along its track. A pinch keeps its initial target while you drag. Drag a window by its title or lower handle; use corner handles to resize it. Use both hands to move, rotate and scale the recording. Window dimensions remain independent of recording scale.
 
-Wrist gear controls reopen navigation. The menu follows the head until grabbed; placed windows retain their position. The main and wrist timelines control the same replay clock.
+Choose **Main menu** on the recording toolbar to reopen Home. Close the menu to continue with the same recording. The wrist gear and controller shortcut also open the menu. The main and wrist timelines control the same replay clock.
 
 QR connection setup uses PICO CameraPack on Android. Permission denial, unsupported capture and startup timeout retain manual address/PIN entry. See [connection setup](CONNECTIVITY.md).
 

@@ -22,6 +22,20 @@ import sys
 
 GOLDEN_GO2_MANIFEST = 'debac1c8f7c21c319dcf7f158b56a04bd6b126fb57b75b19a14a05a8edc76247'
 
+INPUT_CHAPTERS = ('Controller input', 'Hand tracking input')
+INPUT_ACTIONS = {
+    'controller': (
+        ('controller_aim', None),
+        ('controller_trigger', 'main_menu'),
+        ('controller_trigger', 'settings'),
+    ),
+    'hand_tracking': (
+        ('gaze_pinch', 'home'),
+        ('hand_ray', 'recording_resumed'),
+        ('direct_poke', 'loop_toggled'),
+        ('slider_drag', 'rail_moved'),
+    ),
+}
 REQUIRED_TUTORIAL_STEPS = ('Boot','Welcome','Introduction','Go2','Robot','Sees','Move','Scale','Camera','Play','RobotPlayback','Entities','AccumulatedMap','Wrist','Finish','Explore','Assistant','Done')
 
 
@@ -57,6 +71,32 @@ def validate_tutorial_capture(capture, short):
         home=[frame for frame in capture['frames'] if frame.get('menu_page')=='home' and frame.get('menu_stage')==0 and frame['step']=='Done']
         assert len(home)>=90, 'Compact preview must finish with at least three seconds of the normal home menu'
 
+
+
+def validate_input_appendices(capture):
+    """Require rendered, successful interactions in the two final chapters."""
+    chapters = capture.get('chapters', [])
+    assert tuple(chapter['title'] for chapter in chapters[-2:]) == INPUT_CHAPTERS, (
+        'Extended walkthrough must end with controller input, then hand tracking input')
+    controller_start, hand_start = (chapter['frame'] for chapter in chapters[-2:])
+    assert 0 < controller_start < hand_start < len(capture['frames']), 'Input chapter timing is invalid'
+    for mode, start, end in (
+        ('controller', controller_start, hand_start),
+        ('hand_tracking', hand_start, len(capture['frames'])),
+    ):
+        frames = capture['frames'][start:end]
+        assert all(frame.get('input_demo') == mode and frame.get('step') == 'Done'
+                   for frame in frames), 'Input demonstration escaped its chapter: ' + mode
+        for action, result in INPUT_ACTIONS[mode]:
+            matching = [frame for frame in frames
+                        if frame.get('input_demo_action') == action
+                        and (frame.get('input_demo_result') == result if result else True)]
+            assert len(matching) >= 15, f'Input demonstration lacks frames for {mode} {action} {result or ""}'
+        reticle_action = 'controller_aim' if mode == 'controller' else 'hand_ray'
+        assert any(frame.get('input_demo_action') == reticle_action
+                   and frame.get('input_demo_reticle_visible') is True
+                   for frame in frames), 'Walkthrough missed the in-app reticle: ' + mode
+    return {'controller': 'Unity controller samples', 'hand_tracking': 'Unity tracked-hand samples'}
 
 
 def validate_replay_introductions(frames, example_index, translations=None):
@@ -109,6 +149,16 @@ def select_review_frames(frames, example_index, short=False, available=lambda fr
         bound=lambda f,identity=identity,manifest=manifest:f.get('menu_stage',-1)>=0 and f.get('example_id')==identity and f.get('manifest_sha256')==manifest
         choose(f'{11+number*2:02d}-{identity}-intro.png',f'Unity capture: {title} 3D introduction',lambda f,bound=bound:bound(f) and f['step']=='Robot')
         choose(f'{12+number*2:02d}-{identity}-replay.png',f'Unity capture: {title} — {description}',lambda f,bound=bound:bound(f) and f['step']=='Done' and f.get('content_ready') is True and f.get('opening_held') is False and f.get('menu_suspended') is False and f.get('workspace_requested') is True and f.get('menu_visibility',0)>=.999)
+    if any(frame.get('input_demo') for frame in frames):
+        choose('23-controller-reticle.png', 'Unity input sample: controller reticle on a visible control',
+               lambda frame: frame.get('input_demo_action') == 'controller_aim'
+               and frame.get('input_demo_reticle_visible') is True)
+        choose('24-hand-ray.png', 'Unity input sample: tracked hand laser and reticle',
+               lambda frame: frame.get('input_demo_action') == 'hand_ray'
+               and frame.get('input_demo_reticle_visible') is True)
+        choose('25-hand-slider.png', 'Unity input sample: fingertip drag on the playback rail',
+               lambda frame: frame.get('input_demo_action') == 'slider_drag'
+               and frame.get('input_demo_result') == 'rail_moved')
     return selected
 
 
@@ -141,7 +191,8 @@ def walkthrough_recorder_identity(project):
     """Bind capture behavior separately from the runtime shipped in the APK."""
     project=Path(project)
     identity={}
-    for name in ('ReviewWalkthroughCapture','ReviewFrameEncoder','ReviewCaptureClock','ReviewNarrationAudit','PreferenceVerificationScope'):
+    for name in ('ReviewWalkthroughCapture','ReviewFrameEncoder','ReviewCaptureClock','ReviewNarrationAudit','PreferenceVerificationScope',
+                 'ReviewTrackedPointerDemonstration','ReviewTrackedHandPose'):
         for suffix in ('.cs','.cs.meta'):
             relative='Assets/RerunXRUnityClient/Editor/'+name+suffix
             path=project/relative
@@ -480,6 +531,7 @@ def main():
         assert json.loads(review_meta_path(output,names['source-restoration.json']).read_text())['original_files_preserved'], 'Previous capture source restoration failed'
     capture = json.loads((stage / 'capture.json').read_text())
     validate_tutorial_capture(capture,args.short)
+    input_demonstrations = {} if args.short else validate_input_appendices(capture)
     frames = capture['frames']
     example_index=json.loads((project/'Assets/RerunXRUnityClient/Resources/RerunXR/Examples/index.json').read_text())
     assert sum(f['step']=='Boot' for f in frames)>=100, 'Startup animation frames missing'
@@ -508,6 +560,7 @@ def main():
     if args.video_only:
         review=dict(language=args.language,video_only=True,short_preview=args.short,tutorial_completed=capture['tutorial_completed'],tutorial_steps=capture['tutorial_steps'],normal_menu_completed=capture['normal_menu_completed'],created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),apk=None,apk_sha256=None,capture='Unity production rendering; scripted interactions; not headset footage',duration_seconds=round(total,2),frame_count=len(frames),chapters=chapters,video_sha256=digest(video),runtime_sources_unchanged=True,runtime_code_matches_qualified_apk=False)
         review.update(review_layout(output))
+        if input_demonstrations: review['input_demonstrations'] = input_demonstrations
         review['recorder_sources']=original_recorder
         review.update(video_file=names['video'],runtime_metadata=names['runtime'],capture_profile='paced-complete-tutorial/1' if args.short else 'long-only-review/1' if args.long_only else 'extended-review/1',long_only=args.long_only)
         if tutorial is not None:review['tutorial_video_sha256']=tutorial['video_sha256']
@@ -532,6 +585,7 @@ def main():
                   chapters=chapters, screenshots=[dict(file=screenshot_reference(name), caption=caption) for name, caption in selected],
                   video_sha256=digest(video), runtime_sources_unchanged=True, runtime_code_matches_qualified_apk=True, installation='Tracked separately from Unity capture; this media command does not install the APK')
     review.update(review_layout(output))
+    review['input_demonstrations'] = input_demonstrations
     review['recorder_sources']=original_recorder
     review.update(video_file=names['video'],runtime_metadata='qualified-runtime.json',capture_profile='long-only-review/1' if args.long_only else 'extended-review/1',long_only=args.long_only)
     members=[(False,review)]

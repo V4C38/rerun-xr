@@ -18,12 +18,51 @@ namespace RerunXR.Presentation
         static readonly List<Transform> nodes=new List<Transform>();
         public static void SetLayer(Transform root){root.GetComponentsInChildren(true,nodes);foreach(var node in nodes)node.gameObject.layer=Layer;}
         BackdropPass pass;ForegroundPass foreground;OrbPass orbPass;
-        public override void Create(){pass=new BackdropPass();foreground=new ForegroundPass();orbPass=new OrbPass();}
+        UiPointerReticlePass uiPointerReticlePass;
+        public override void Create()
+        {
+            pass=new BackdropPass();foreground=new ForegroundPass();orbPass=new OrbPass();
+            uiPointerReticlePass = new UiPointerReticlePass();
+        }
         public override void AddRenderPasses(ScriptableRenderer renderer,ref RenderingData data)
         {
             int mask=data.cameraData.camera.cullingMask;
             if((mask&(1<<Layer))!=0){if(NarrativeBrushVolume.HasVisibleClouds)renderer.EnqueuePass(pass);renderer.EnqueuePass(foreground);}
             if(NarratorCoordinator.Active?.SphereRenderingReady==true&&(mask&(1<<OrbLayer))!=0)renderer.EnqueuePass(orbPass);
+            if (UiPointerReticle.ForCamera(data.cameraData.camera) != null)
+                renderer.EnqueuePass(uiPointerReticlePass);
+        }
+
+        sealed class UiPointerReticlePass : ScriptableRenderPass
+        {
+            sealed class DrawData
+            {
+                public Mesh Mesh;
+                public Material Material;
+                public Matrix4x4 Matrix;
+            }
+
+            public UiPointerReticlePass()
+            {
+                renderPassEvent = (RenderPassEvent)((int)RenderPassEvent.AfterRenderingTransparents + 5);
+            }
+
+            public override void RecordRenderGraph(RenderGraph graph, ContextContainer frame)
+            {
+                var camera = frame.Get<UniversalCameraData>().camera;
+                var pointer = UiPointerReticle.ForCamera(camera);
+                if (pointer == null || !pointer.TryGetMatrix(camera, out var matrix)) return;
+                var resources = frame.Get<UniversalResourceData>();
+                using (var builder = graph.AddRasterRenderPass<DrawData>("UI pointer reticle above panels", out var data))
+                {
+                    data.Mesh = pointer.Mesh;
+                    data.Material = pointer.Material;
+                    data.Matrix = matrix;
+                    builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
+                    builder.SetRenderFunc((DrawData draw, RasterGraphContext context) =>
+                        context.cmd.DrawMesh(draw.Mesh, draw.Matrix, draw.Material, 0, 0));
+                }
+            }
         }
         // Independent of refraction: no camera-color copy, mip chain, sampling or full-screen work for the orb.
         sealed class OrbPass:ScriptableRenderPass

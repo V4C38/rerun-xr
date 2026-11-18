@@ -218,6 +218,42 @@ namespace RerunXR.Presentation
         }
         public static bool Hit(Transform frame,Rect bounds,Ray ray,out float distance){distance=0;return frame!=null&&frame.gameObject.activeInHierarchy&&new Plane(frame.forward,frame.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&bounds.Contains((Vector2)frame.InverseTransformPoint(ray.GetPoint(distance)));}
         public Transform ContactFrame(Ray ray){if(Narration.TryPrimary(out var narrativeFrame,out var narrativeBounds)&&Hit(narrativeFrame,narrativeBounds,ray,out _))return narrativeFrame;if(Running&&Hit(skipFrame,skipFrame.rect,ray,out _))return skipFrame;if(Step==TutorialStep.Welcome&&Narration.TrySecondary(out var secondaryFrame,out var secondaryBounds)&&Hit(secondaryFrame,secondaryBounds,ray,out _))return secondaryFrame;if(Restricted&&TryTarget(out var f,out var b,out _)&&Hit(f,b,ray,out _))return f;return null;}
+        internal bool TryPointerTarget(Ray ray,out Transform frame,out float distance,out int control)
+        {
+            Transform receiver=null;
+            float nearest=float.PositiveInfinity;
+            int target=0;
+            void Consider(Transform candidate,Rect bounds,int index)
+            {
+                if(!Hit(candidate,bounds,ray,out var hit)||hit>=nearest)return;
+                receiver=candidate;
+                nearest=hit;
+                target=index;
+            }
+            if(Running&&!Paused&&Step!=TutorialStep.Boot)
+            {
+                if(!SampleIntroductionOnly&&skipFrame!=null)Consider(skipFrame,skipFrame.rect,1);
+                if(Narration?.Interactive==true)
+                {
+                    if(Narration.TryPrimary(out var primary,out var primaryBounds))Consider(primary,primaryBounds,2);
+                    if(Narration.TrySecondary(out var secondary,out var secondaryBounds))Consider(secondary,secondaryBounds,3);
+                }
+                if((Step==TutorialStep.Robot||SampleIntroductionOnly)&&robotIntroduction!=null
+                    &&robotIntroduction.TryPointerHit(ray,out var preview)&&preview<nearest)
+                {
+                    receiver=null;
+                    nearest=preview;
+                    target=4;
+                }
+                bool tutorialAction=Step==TutorialStep.Library||Step==TutorialStep.Go2||Step==TutorialStep.Play
+                    ||Step==TutorialStep.AccumulatedMap||Step==TutorialStep.Finish;
+                if(Restricted&&tutorialAction&&!LeavingHighlight&&TryTarget(out var highlighted,out var bounds,out _)
+                    &&HighlightReady(highlighted))
+                    Consider(highlighted,bounds,5+(int)Step);
+            }
+            frame=receiver;distance=nearest;control=target;
+            return target!=0;
+        }
         public bool ExtraRaycast(Ray ray,out float distance){distance=float.PositiveInfinity;if(!Running||Step==TutorialStep.Boot)return false;if(Hit(skipFrame,skipFrame.rect,ray,out var d))distance=d;if(Narration.Visible&&Narration.Raycast(ray,out d))distance=Mathf.Min(distance,d);if(Restricted&&TryTarget(out var frame,out var bounds,out _)&&Step!=TutorialStep.Move&&Step!=TutorialStep.Scale&&Hit(frame,bounds,ray,out d))distance=Mathf.Min(distance,d);return !float.IsPositiveInfinity(distance);}
         public bool TryNear(Vector3 tip,out Ray ray,out float distance){ray=default;distance=float.PositiveInfinity;if(!Running||Step==TutorialStep.Boot)return false;Transform best=null;float nearest=float.PositiveInfinity; // Local candidates avoid capturing an out parameter in callbacks.
             if(Step==TutorialStep.Welcome&&Narration.TrySecondary(out var secondaryFrame,out var secondaryBounds)&&Hit(secondaryFrame,secondaryBounds,new Ray(tip-secondaryFrame.forward*.1f,secondaryFrame.forward),out var secondaryHit)&&Mathf.Abs(secondaryHit-.1f)<.06f){distance=Mathf.Abs(secondaryHit-.1f);ray=new Ray(tip-secondaryFrame.forward*.1f,secondaryFrame.forward);return true;}

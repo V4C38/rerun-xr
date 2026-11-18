@@ -2,7 +2,7 @@ using UnityEngine;
 using UnityEngine.UI;
 namespace RerunXR.Presentation {
  public sealed partial class TimelinePanel {
-  public static readonly Rect SubjectPinRect=new Rect(116,20,344,60);
+  public static readonly Rect SubjectPinRect=new Rect(20,20,260,60);
   Graphic subjectPinButton;PinGraphic subjectPinIcon;Text subjectPinCaption;
   public bool SubjectPinButtonVisible=>subjectPinButton!=null&&subjectPinButton.gameObject.activeInHierarchy;
   public Rect SubjectPinButtonRect=>CompactWrist?WristSubjectPinRect:SubjectPinRect;

@@ -47,6 +47,11 @@ namespace RerunXR.Presentation
         public bool RaycastDistance(Ray ray,out float distance){distance=0;return Interactive&&new Plane(transform.forward,transform.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&PanelRect.Contains((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)));}
         public bool TryNearSurface(Vector3 tip,out Ray ray,out float distance){distance=Mathf.Abs(Vector3.Dot(tip-transform.position,transform.forward));ray=new Ray(tip-transform.forward*.1f,transform.forward);return Interactive&&distance<=.012f&&PanelRect.Contains((Vector2)transform.InverseTransformPoint(tip));}
         public bool NearSurface(Vector3 tip)=>TryNearSurface(tip,out _,out _);
+        internal int WaveformRowAt(Vector2 point)
+        {
+            int row=Mathf.FloorToInt((FirstY+20-point.y)/RowHeight);
+            return row>=0&&row<sources.Length&&point.x>=WaveLeft?row:-1;
+        }
         public void Pointer(Ray ray,bool pressed,bool held)
         {
             bool hit=RaycastDistance(ray,out var distance);Chrome?.SetState(hit,false);if(!held){if(dragging&&sources.Length>0&&new Plane(transform.forward,transform.position).Raycast(ray,out distance)){var s=sources[selected];float delta=((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance))-dragStart).x/WaveWidth;var release=(Vector2)transform.InverseTransformPoint(ray.GetPoint(distance));if((release-dragStart).sqrMagnitude<4){long frame=initialFirst+(long)(Mathf.Clamp01((release.x-WaveLeft)/WaveWidth)*(initialEnd-initialFirst));long time=s.StartNs+(frame*1000000000+s.SourceRate-1)/s.SourceRate;SeekRequested?.Invoke(s.Key,Math.Min(s.EndNs,time));}else{long shift=(long)(-delta*(initialEnd-initialFirst));RequestWindow(s,initialFirst+shift,initialEnd+shift);}}Release();return;}

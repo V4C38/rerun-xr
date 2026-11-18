@@ -29,9 +29,10 @@ namespace RerunXR.Presentation {
    loop.color=owner.TimelineLoopEnabled?theme.selection:Tint(Control.Loop);play.color=Tint(Control.Play);speed.color=Tint(Control.Speed);
    var d=owner.Session?.ActiveTimeline;RefreshRail();time.text=d==null?"":(((decimal)owner.Session.Timeline.Current.t-d.Bounds.Start)/1000000000m).ToString("0.0")+" / "+(((decimal)d.Bounds.End-d.Bounds.Start)/1000000000m).ToString("0.0")+" s";WristOverlay.Apply(transform);
   }
+  Control HitWrist(Vector2 local)=>wristPlayBounds.Contains(local)?Control.Play:wristLoopBounds.Contains(local)?Control.Loop:wristSpeedBounds.Contains(local)?Control.Speed:WristSubjectPinVisible&&owner.SubjectPinControlAvailable&&WristSubjectPinRect.Contains(local)?Control.SubjectPin:WristRail.Contains(local)?Control.Rail:Control.None;
   Control PointerWrist(Ray ray,bool pressed,bool held){
    if(!Interactive){Release();return Control.None;}bool hit=new Plane(transform.forward,transform.position).Raycast(ray,out float distance)&&distance>=0;var local=hit?(Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)):Vector2.zero;
-   hover=!hit?Control.None:wristPlayBounds.Contains(local)?Control.Play:wristLoopBounds.Contains(local)?Control.Loop:wristSpeedBounds.Contains(local)?Control.Speed:WristSubjectPinVisible&&owner.SubjectPinControlAvailable&&WristSubjectPinRect.Contains(local)?Control.SubjectPin:WristRail.Contains(local)?Control.Rail:Control.None;
+   hover=hit?HitWrist(local):Control.None;
    if(PointerRail(ray,pressed,held,hover==Control.Rail))return pressed&&Captured?Control.Rail:Control.None;if(!held){Captured=false;active=Control.None;return Control.None;}
    if(pressed&&!Captured){active=hover;Captured=active!=Control.None;if(active==Control.Loop)owner.ToggleTimelineLoop();if(active==Control.Play)owner.TogglePlayback();if(active==Control.Speed)owner.ChangePlaybackSpeed();if(active==Control.SubjectPin)owner.ToggleSubjectPin();return active;}return Control.None;
   }

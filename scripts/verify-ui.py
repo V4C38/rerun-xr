@@ -114,6 +114,8 @@ def source_identity():
     for name in ('rerunxr-sherpa.aar', 'rerunxr-onnxruntime.aar'):
         speech_runtime = Path('clients/unity/Assets/Plugins/Android') / name
         if speech_runtime.is_file(): paths.append(speech_runtime)
+    paths += [Path('clients/unity/Assets/XR/Settings/OpenXRPackageSettings.asset'),
+              Path('clients/unity/Assets/Resources/PICOProjectSetting.asset')]
     paths += [Path(__file__),Path('scripts/verify-example-loading.py'),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('tests/test_ui_localization.py'),Path('tests/test_data_credits.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py'),Path('scripts/verify-private-review-key.py'),Path('scripts/verify-private-voice-device.py'),Path('tests/test_private_voice_build.py'),Path('tests/test_ui_unity_log_failures.py'),Path('tests/test_ui_candidate_run.py'),Path('scripts/prepare-authored-narration.py'),Path('scripts/prepare-assistant-knowledge.py'),Path('scripts/verify-local-assistant-knowledge.py'),Path('scripts/python-unit-receipt.py'),Path('assistant/semantic/mobile.py'),Path('assistant/semantic/bundled-local-inputs.json')]
     return {str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(paths))}
 
@@ -199,6 +201,8 @@ def main():
                 result=subprocess.run(unity_command('-batchmode','-quit','-projectPath',str(project),'-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.WalkingSkeletonBuild.AudioAndroid','-logFile',str(log)),env=environment,timeout=1800)
                 if result.returncode:raise subprocess.CalledProcessError(result.returncode,result.args)
             require_clean_unity_log(log)
+            if 'RERUN_XR_ANDROID_INPUT_CONFIG hand_joints=true hand_interaction=true eye_gaze=true' not in log.read_text(errors='replace'):
+                raise RuntimeError('Android build did not attest hand tracking, hand interaction and eye gaze')
             apk=output/'android/audio/rerun-xr-replay.apk'
             gates.apk_build_completed=not args.existing_apk and apk.is_file()
             gates.save()  # Publish artifact availability while software qualification is pending.

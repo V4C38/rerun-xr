@@ -52,6 +52,7 @@ namespace RerunXR.Presentation.Connectivity
         }
         public const float DefaultDistance=1.1f, DefaultScale=.00054f;
         Transform pendingPlacement;
+        bool pendingBringIntoView;
         bool TrackedHeadReady(){
 #if UNITY_ANDROID && !UNITY_EDITOR
             var device=UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.Head);return device.isValid&&device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.isTracked,out var tracked)&&tracked;
@@ -60,16 +61,40 @@ namespace RerunXR.Presentation.Connectivity
 #endif
         }
         bool menuClosing;
-        void LateUpdate(){UpdateCarousel();UpdateOpening();UpdatePageFade();if(menuClosing&&GetComponent<MotionSystem>()?.Visibility==WorkspaceVisibility.Hidden){menuClosing=false;gameObject.SetActive(false);return;}LayoutDescription();MenuOverlay.Apply(transform);if(pendingPlacement!=null&&TrackedHeadReady()){var camera=pendingPlacement;pendingPlacement=null;Place(camera);}}
-        public void Place(Transform camera)
+        void LateUpdate()
+        {
+            UpdateCarousel();UpdateOpening();UpdatePageFade();
+            if(menuClosing&&GetComponent<MotionSystem>()?.Visibility==WorkspaceVisibility.Hidden)
+            {menuClosing=false;gameObject.SetActive(false);return;}
+            LayoutDescription();MenuOverlay.Apply(transform);
+            if(pendingPlacement!=null&&TrackedHeadReady())Place(pendingPlacement,pendingBringIntoView);
+        }
+        public void Place(Transform camera,bool bringIntoView=false)
         {
             if(camera==null)return;
-            if(!TrackedHeadReady()){pendingPlacement=camera;GetComponent<Canvas>().enabled=false;chromeRoot?.GetComponent<PanelWindowController>()?.SetSourceVisible(false);return;}
-            GetComponent<Canvas>().enabled=true;chromeRoot?.GetComponent<PanelWindowController>()?.SetSourceVisible(true);
-            if(GetComponent<PanelGrabAnchor>()?.ManualPlacement==true)return;
-            var direction=Vector3.ProjectOnPlane(camera.forward,Vector3.up);if(direction.sqrMagnitude<.001f)direction=Quaternion.Euler(0,camera.eulerAngles.y,0)*Vector3.forward;direction.Normalize();transform.position=camera.position+direction*DefaultDistance-Vector3.up*.12f;transform.rotation=Quaternion.LookRotation(direction,Vector3.up);
-            GetComponent<PanelGrabAnchor>()?.RecenterStandalone(camera.GetComponent<Camera>());
-
+            var window=chromeRoot?.GetComponent<PanelWindowController>();
+            if(!TrackedHeadReady())
+            {
+                pendingPlacement=camera;pendingBringIntoView=bringIntoView;
+                GetComponent<Canvas>().enabled=false;window?.SetSourceVisible(false);return;
+            }
+            pendingPlacement=null;pendingBringIntoView=false;
+            GetComponent<Canvas>().enabled=true;window?.SetSourceVisible(true);
+            var head=camera.GetComponent<Camera>();
+            var anchor=GetComponent<PanelGrabAnchor>();
+            if(anchor?.ManualPlacement==true&&(!bringIntoView||MenuInView(head)))return;
+            var direction=Vector3.ProjectOnPlane(camera.forward,Vector3.up);
+            if(direction.sqrMagnitude<.001f)direction=Quaternion.Euler(0,camera.eulerAngles.y,0)*Vector3.forward;
+            direction.Normalize();
+            transform.SetPositionAndRotation(camera.position+direction*DefaultDistance-Vector3.up*.12f,Quaternion.LookRotation(direction,Vector3.up));
+            anchor?.RecenterStandalone(head);
+        }
+        bool MenuInView(Camera head)
+        {
+            if(head==null)return false;
+            var viewport=head.WorldToViewportPoint(transform.position);
+            return viewport.z>head.nearClipPlane&&viewport.x>0&&viewport.x<1&&viewport.y>0&&viewport.y<1&&
+                Vector3.Dot(transform.position-head.transform.position,transform.forward)>0;
         }
         void AcquireMulticast()
         {
@@ -343,9 +368,19 @@ namespace RerunXR.Presentation.Connectivity
         }
         public bool RaycastDistance(Ray ray,out float distance)=>TryDistance(ray,out distance);
         public bool NearSurface(Vector3 point){var local=transform.InverseTransformPoint(point);return Interactive&&Mathf.Abs(Vector3.Dot(point-transform.position,transform.forward))<.012f&&GetComponent<RectTransform>().rect.Contains(new Vector2(local.x,local.y));}
+        Control FindControl(Ray ray)
+        {
+            var local=content.InverseTransformPoint(ray.origin);
+            var direction=content.InverseTransformVector(ray.direction);
+            if(Mathf.Abs(direction.z)<1e-6f)return null;
+            var hit=local+direction*(-local.z/direction.z);
+            return controls.FirstOrDefault(control=>control.Enabled&&control.Rect.Contains(new Vector2(hit.x,hit.y)));
+        }
+        internal Graphic ControlAt(Ray ray)=>TryDistance(ray,out _)?FindControl(ray)?.Background:null;
         public bool Pointer(Ray ray,bool pressed,bool held)
         {
-            if(!TryDistance(ray,out _)){if(!held)Release();return false;}var local=content.InverseTransformPoint(ray.origin);var direction=content.InverseTransformVector(ray.direction);var hit=local+direction*(-local.z/direction.z);var target=controls.FirstOrDefault(control=>control.Enabled&&control.Rect.Contains(new Vector2(hit.x,hit.y)));
+            if(!TryDistance(ray,out _)){if(!held)Release();return false;}
+            var target=FindControl(ray);
             foreach(var control in controls)control.Background.color=control==target?(held?theme.selection:theme.hover):IdleColor(control);
             if(pressed&&target!=null){target.Action();Captured=Interactive&&held;}if(!held)Captured=false;return true;
         }

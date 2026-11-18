@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using RerunXR.Client;
 using RerunXR.Client.Connectivity;
 using RerunXR.Presentation.Connectivity;
 using UnityEngine;
@@ -47,11 +48,80 @@ namespace RerunXR.Presentation
             NavigationMenu.Initialize(theme,view,()=>ConnectionWizard?.PresentationOpen==true,ShowMainMenu,()=>ConnectionWizard?.CloseMenu(),()=>DominantRight);
         }
         public void ShowMainMenu(){ShowConnectionWizard();Onboarding?.MenuOpened();}
+        internal void ShowMainMenuFromRecording()
+        {
+            OpenConnectionWizard(true);
+            Onboarding?.MenuOpened();
+        }
         void EnsureConnectionWizard()
         {
             if(ConnectionWizard!=null)return;var obj=new GameObject("Connect wizard",typeof(RectTransform));ConnectionWizard=obj.AddComponent<ConnectWizard>();ConnectionWizard.Initialize(theme,(credentials,cancel)=>{Onboarding?.SourceRequested();return ConnectToHostAsync(credentials,cancel);});ConnectionWizard.ConfigurePresentation(()=>Ready);ConfigureSettingsWizard();ConfigureRecordingBrowser();ConfigureRecoveryWizard();ConnectionWizard.Place(view.transform);
         }
-        public void ShowConnectionWizard(){UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>()?.CancelCapturedInput();EnsureConnectionWizard();ConnectionWizard.Reopen();ConnectionWizard.Place(view.transform);}
+        public void ShowConnectionWizard()=>OpenConnectionWizard(false);
+        void OpenConnectionWizard(bool fromRecordingToolbar)
+        {
+            var input=GetComponent<TimelinePointerInput>();
+            if(fromRecordingToolbar)input?.RequireInputRelease();else input?.CancelCapturedInput();
+            EnsureConnectionWizard();ConnectionWizard.Reopen();
+            ConnectionWizard.Place(view.transform,fromRecordingToolbar);
+        }
+        (RerunXRSession Session,long Generation,string Store,string Timeline) menuPlaybackSource;
+        Task menuPlaybackCommand=Task.CompletedTask;
+        long menuPlaybackEpoch;
+        bool menuPaused,menuResume;
+
+        (RerunXRSession Session,long Generation,string Store,string Timeline) CurrentMenuPlaybackSource
+            =>(Session,Session?.SourceGeneration??-1,(string)Session?.Recording?["store_id"],Session?.ActiveTimeline?.name);
+
+        public void DiscardMenuPlaybackResume(){menuResume=false;}
+
+        void UpdateMenuPlayback(bool menuOpen)
+        {
+            var source=CurrentMenuPlaybackSource;
+            if(menuPlaybackSource!=source)
+            {
+                menuPlaybackSource=source;
+                menuPlaybackEpoch++;
+                menuPlaybackCommand=Task.CompletedTask;
+                menuPaused=menuResume=false;
+            }
+            if(menuOpen&&!menuPaused&&Ready)
+            {
+                EndSettingsGrabs();motion.SpatialPresentation?.ClearPreview();
+                if(MapBase!=null)MapBase.ScaleGatePreview=0;
+                menuPaused=true;menuResume=TimelinePlayingIntent;
+                if(menuResume)RequestMenuPlayback(false);
+            }
+            if(!menuOpen&&menuPaused)
+            {
+                menuPaused=false;
+                if(menuResume&&Ready)RequestMenuPlayback(true);
+                menuResume=false;
+            }
+        }
+        void RequestMenuPlayback(bool playing)
+        {
+            if(Session==null||lifetime==null||Session.ActiveTimeline?.IsNavigation!=false)return;
+            loopPauseRequested=!playing;AudioRenderer?.MuteImmediately();
+            if(seekRequests.PlayingIntent.HasValue){seekRequests.SetPlayingIntent(playing);return;}
+            seekResumeCancellation?.Cancel();seekResumeIntent=false;
+            CancelPickInput();
+            menuPlaybackCommand=ApplyMenuPlaybackAsync(menuPlaybackCommand,menuPlaybackSource,menuPlaybackEpoch,playing,lifetime.Token);
+        }
+        async Task ApplyMenuPlaybackAsync(Task previous,(RerunXRSession Session,long Generation,string Store,string Timeline) source,long epoch,bool playing,CancellationToken cancellation)
+        {
+            try
+            {
+                // The host can still be acknowledging Pause when the user closes the menu.
+                // Send explicit playback states in order and retain the originating source.
+                await previous;
+                if(cancellation.IsCancellationRequested||epoch!=menuPlaybackEpoch||source!=CurrentMenuPlaybackSource)return;
+                if(playing&&source.Session.Timeline.Current.t>=source.Session.ActiveTimeline.Bounds.End)return;
+                await source.Session.SetPlayingAsync(playing,cancellation);
+            }
+            catch(OperationCanceledException){}
+            catch(Exception error){if(source==CurrentMenuPlaybackSource&&!cancellation.IsCancellationRequested)Status=error.Message;}
+        }
         public async Task CloseTutorialRecordingAsync(){
             // Cancellation hides this source synchronously. After retirement a newer
             // source may already own the workspace; never hide that replacement here.

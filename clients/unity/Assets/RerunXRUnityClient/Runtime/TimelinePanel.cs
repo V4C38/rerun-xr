@@ -11,7 +11,7 @@ namespace RerunXR.Presentation
     /// <summary>World-space controls. The thumb follows time facts; pointer input only sends requests.</summary>
     public sealed partial class TimelinePanel : MonoBehaviour
     {
-        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow, Connect, Network, ZoomIn, ZoomOut, PanLeft, PanRight, FullRange, FitActivity, Loop, SubjectPin }
+        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow, Connect, Network, ZoomIn, ZoomOut, PanLeft, PanRight, FullRange, FitActivity, Loop, SubjectPin, MainMenu }
         public static readonly Vector2 PanelSize = new Vector2(960, 290);
         public static readonly Rect PanelRect = new Rect(-480, -145, 960, 290);
         public static readonly Rect PreviousRect = new Rect(0,0,0,0);
@@ -25,6 +25,7 @@ namespace RerunXR.Presentation
         public static readonly Rect ReducedRect = new Rect(10000,10000,0,0);
         public static readonly Rect NetworkRect = new Rect(10000,10000,0,0);
         public static readonly Rect ConnectRect = new Rect(10000,10000,0,0);
+        public static readonly Rect MainMenuRect = new Rect(288,20,172,60);
         public static readonly Rect HideRect = new Rect(0,0,0,0);
         public static readonly Rect StatusRect = new Rect(-460,-94,450,32);
         public static readonly Rect TimeRect = new Rect(0,-94,460,32);
@@ -37,6 +38,7 @@ namespace RerunXR.Presentation
                 yield return new KeyValuePair<Control,Rect>(Control.Play,PlayRect);yield return new KeyValuePair<Control,Rect>(Control.Speed,SpeedRect);
                 yield return new KeyValuePair<Control,Rect>(Control.Follow,FollowRect);
                 yield return new KeyValuePair<Control,Rect>(Control.SubjectPin,SubjectPinRect);
+                yield return new KeyValuePair<Control,Rect>(Control.MainMenu,MainMenuRect);
             }
         }
         public bool Captured { get; private set; }
@@ -59,6 +61,10 @@ namespace RerunXR.Presentation
         public TimelineDensityGraphic DensityGraph => densityGraph;
         Text playText, speedText, reducedText, followText;
         Graphic follow,loop;
+        Graphic mainMenuButton;
+        Text mainMenuCaption;
+        bool MainMenuAvailable=>owner.Ready&&owner.Onboarding?.Restricted!=true&&
+            owner.ConnectionWizard?.OpeningRecording!=true&&owner.ConnectionWizard?.PresentationOpen!=true;
         Control active, hover;
         Font font;
         readonly List<Graphic> activityBands = new List<Graphic>();
@@ -81,6 +87,8 @@ namespace RerunXR.Presentation
             speed = Surface("Replay speed", SpeedRect, theme.title); speedText = Label("Speed text", "1x", SpeedRect, 18, TextAnchor.MiddleCenter);
             follow=Surface("Follow live",FollowRect,theme.title);followText=Label("Follow live text",UiLocalization.Text("Live"),FollowRect,18,TextAnchor.MiddleCenter);
             InitializeSubjectPin(SubjectPinRect,24,1.4f,48);
+            mainMenuButton=UiButton.Create(transform,"Main menu",MainMenuRect,UiLocalization.Text("Main menu"),theme,out mainMenuCaption);
+            RefreshMainMenu();
             status = Label("Status", "", StatusRect, 18);
             InitializeRail(RailRect);
             var densityObject=new GameObject("Source timeline density",typeof(RectTransform),typeof(CanvasRenderer),typeof(TimelineDensityGraphic));densityObject.transform.SetParent(transform,false);
@@ -97,7 +105,8 @@ namespace RerunXR.Presentation
             if (owner == null) return;
             if(Layers==null&&layerHidden.Count>0){foreach(var item in layerHidden)if(item.Key!=null)item.Key.SetActive(item.Value);layerHidden.Clear();}
             if(CompactWrist){RefreshWrist();return;}
-            if(Layers is TensorPanelRenderer layer){timeline.text=UiLocalization.Text("MRI layers");time.text=UiLocalization.Text("Layer ")+(layer.LayerIndex+1)+" / "+layer.LayerCount;status.text=UiLocalization.Text("Drag to explore the volume");foreach(var graphic in GetComponentsInChildren<Graphic>(true)){if(graphic.transform.parent==transform&&graphic.rectTransform.anchoredPosition.y>=20&&graphic.rectTransform.anchoredPosition.y<=80){if(!layerHidden.ContainsKey(graphic.gameObject))layerHidden.Add(graphic.gameObject,graphic.gameObject.activeSelf);graphic.gameObject.SetActive(false);}}densityGraph.gameObject.SetActive(false);requestedThumb.gameObject.SetActive(false);presentedThumb.gameObject.SetActive(false);float fraction=layer.LayerCount<=1?0:layer.LayerIndex/(float)(layer.LayerCount-1);SetRect(fill.rectTransform,new Rect(railBounds.x,railBounds.center.y-3,railBounds.width*fraction,6));SetRect(thumb.rectTransform,new Rect(railBounds.x+railBounds.width*fraction-1,railBounds.center.y-20,2,40));return;}
+            RefreshMainMenu();
+            if(Layers is TensorPanelRenderer layer){RefreshLayers(layer);return;}
             densityGraph.gameObject.SetActive(true);
             var definition = owner.Session?.ActiveTimeline;
             timeline.text = definition == null ? UiLocalization.Text("Timeline") : UiLocalization.Text("Timeline · ")+(definition.IsNavigation?definition.navigation.label:definition.name);
@@ -172,12 +181,41 @@ namespace RerunXR.Presentation
             }
             for(var i=used;i<activityBands.Count;i++)activityBands[i].gameObject.SetActive(false);
         }
+        void RefreshLayers(TensorPanelRenderer layer)
+        {
+            timeline.text=UiLocalization.Text("MRI layers");
+            time.text=UiLocalization.Text("Layer ")+(layer.LayerIndex+1)+" / "+layer.LayerCount;
+            status.text=UiLocalization.Text("Drag to explore the volume");
+            foreach(var graphic in GetComponentsInChildren<Graphic>(true))
+            {
+                if(graphic==mainMenuButton||graphic==mainMenuCaption||graphic.transform.parent!=transform)continue;
+                float row=graphic.rectTransform.anchoredPosition.y;
+                if(row<20||row>80)continue;
+                var obj=graphic.gameObject;
+                if(!layerHidden.ContainsKey(obj))layerHidden.Add(obj,obj.activeSelf);
+                obj.SetActive(false);
+            }
+            densityGraph.gameObject.SetActive(false);
+            requestedThumb.gameObject.SetActive(false);
+            presentedThumb.gameObject.SetActive(false);
+            float fraction=layer.LayerCount<=1?0:layer.LayerIndex/(float)(layer.LayerCount-1);
+            SetRect(fill.rectTransform,new Rect(railBounds.x,railBounds.center.y-3,railBounds.width*fraction,6));
+            SetRect(thumb.rectTransform,new Rect(railBounds.x+railBounds.width*fraction-1,railBounds.center.y-20,2,40));
+        }
+        void RefreshMainMenu()
+        {
+            bool available=MainMenuAvailable;
+            mainMenuButton.gameObject.SetActive(available);
+            mainMenuCaption.gameObject.SetActive(available);
+            mainMenuButton.color=Tint(Control.MainMenu);
+        }
         void Update() { Refresh(); }
         Color Tint(Control control) => active == control ? theme.selection : hover == control ? theme.hover : theme.title;
         Control Hit(Vector2 p)
         {
             if(owner!=null&&!owner.Ready)return owner.NetworkRecovery?(NetworkRect.Contains(p)?Control.Network:ConnectRect.Contains(p)?Control.Connect:Control.None):Control.None;
             if(owner?.Session?.ActiveTimeline?.IsNavigation==true&&(PlayRect.Contains(p)||SpeedRect.Contains(p)||PreviousRect.Contains(p)||NextRect.Contains(p)||RailRect.Contains(p)))return Control.None;
+            if(MainMenuAvailable&&MainMenuRect.Contains(p))return Control.MainMenu;
             if(ConnectRect.Contains(p))return Control.Connect;
             if (ReducedRect.Contains(p)) return Control.Reduced;
             if (FollowRect.Contains(p)&&LiveSourceCatalog.Negotiated(owner?.Session?.Hello)) return Control.Follow;
@@ -191,6 +229,18 @@ namespace RerunXR.Presentation
             if (RailRect.Contains(p)) return Control.Rail;
             return Control.None;
         }
+        internal Control ControlAt(Ray ray)
+        {
+            if(!RaycastDistance(ray,out var distance))return Control.None;
+            var local=(Vector2)transform.InverseTransformPoint(ray.GetPoint(distance));
+            if(Layers!=null)return HitLayers(local);
+            return CompactWrist?HitWrist(local):Hit(local);
+        }
+        Control HitLayers(Vector2 local)
+        {
+            if(!CompactWrist&&MainMenuAvailable&&MainMenuRect.Contains(local))return Control.MainMenu;
+            return railBounds.Contains(local)?Control.Rail:Control.None;
+        }
         public bool RaycastDistance(Ray ray,out float distance)
         {
             distance=0;
@@ -201,7 +251,7 @@ namespace RerunXR.Presentation
             EffectiveRect.Contains((Vector2)transform.InverseTransformPoint(worldPoint));
         public Control Pointer(Ray ray, bool pressed, bool held)
         {
-            if(Layers is TensorPanelRenderer layer){if(!Interactive){Captured=false;return Control.None;}bool accepted=false;if(new Plane(transform.forward,transform.position).Raycast(ray,out var hit)){var layerPoint=(Vector2)transform.InverseTransformPoint(ray.GetPoint(hit));if(pressed&&railBounds.Contains(layerPoint)){Captured=true;accepted=true;}if(Captured&&(!held||PresentationTime.Seconds>=nextLayerRequest)){layer.SelectLayer((layerPoint.x-railBounds.x)/railBounds.width);nextLayerRequest=PresentationTime.Seconds+.1;}}if(!held)Captured=false;return accepted?Control.Rail:Control.None;}
+            if(Layers is TensorPanelRenderer layer)return PointerLayers(ray,pressed,held,layer);
             if(CompactWrist)return PointerWrist(ray,pressed,held);
             if (!Interactive) { Release(); return Control.None; }
             var plane = new Plane(transform.forward, transform.position);
@@ -221,6 +271,7 @@ namespace RerunXR.Presentation
                 {
                     case Control.Network: owner.CycleNetworkBudget();break;
                     case Control.Connect: owner.ShowConnectionWizard();break;
+                    case Control.MainMenu: owner.ShowMainMenuFromRecording();return Control.MainMenu;
                     case Control.Reduced: owner.SetReducedMotion(!owner.ReducedMotion); break;
                     case Control.Follow: owner.ToggleFollowLive(); break;
                     case Control.SubjectPin: owner.ToggleSubjectPin(); break;
@@ -236,9 +287,34 @@ namespace RerunXR.Presentation
             }
             return Control.None;
         }
+        Control PointerLayers(Ray ray,bool pressed,bool held,TensorPanelRenderer layer)
+        {
+            if(!Interactive){Release();return Control.None;}
+            bool accepted=false;
+            hover=Control.None;
+            if(new Plane(transform.forward,transform.position).Raycast(ray,out var hit)&&hit>=0&&hit<=5)
+            {
+                var local=(Vector2)transform.InverseTransformPoint(ray.GetPoint(hit));
+                hover=HitLayers(local);
+                if(pressed&&!Captured&&hover==Control.MainMenu){owner.ShowMainMenuFromRecording();return Control.MainMenu;}
+                if(pressed&&hover==Control.Rail){active=Control.Rail;Captured=true;accepted=true;}
+                if(Captured&&active==Control.Rail&&(!held||PresentationTime.Seconds>=nextLayerRequest))
+                {
+                    layer.SelectLayer((local.x-railBounds.x)/railBounds.width);
+                    nextLayerRequest=PresentationTime.Seconds+.1;
+                }
+            }
+            if(!held){Captured=false;active=Control.None;}
+            return accepted?Control.Rail:Control.None;
+        }
         public void Release()
         {
-            if(Captured&&active==Control.Rail)owner?.FinishTimelineGesture();
+            if(Captured&&active==Control.Rail&&Layers==null)owner?.FinishTimelineGesture();
+            CancelGesture();
+        }
+
+        internal void CancelGesture()
+        {
             active = hover = Control.None; Captured = false;
             if (cursor != null) cursor.gameObject.SetActive(false);
         }

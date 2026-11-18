@@ -31,6 +31,83 @@ namespace RerunXR.Spikes.Editor
         static bool Settled(WorkspacePresenter p)=>p.Ready&&!p.Loading&&p.motion.ContentReady&&p.OpeningComplete&&p.Session?.PresentedRevision==p.Session?.SceneRevision&&!p.depths.PendingDepthBlobIds.Any();
         static Task Seek(WorkspacePresenter p)=>p.Session.SeekAsync(p.Session.ActiveTimeline.name,p.Session.ActiveTimeline.Bounds.AtFraction(Fractions[seek]),CancellationToken.None,false);
         static async Task Wait(Func<bool> ready,string reason){var end=DateTime.UtcNow.AddSeconds(20);while(!ready()){Need(DateTime.UtcNow<end,reason);await Task.Delay(20);}}
+        static async Task VerifyMainMenuRoundTrip(WorkspacePresenter p,bool wasPlaying)
+        {
+            var wizard=p.ConnectionWizard;
+            var timeline=p.Timeline;
+            var input=p.GetComponent<TimelinePointerInput>();
+            bool wasEnabled=input.enabled;
+            input.enabled=false;
+            try
+            {
+                await Wait(()=>timeline.Interactive&&!wizard.PresentationOpen,"recording toolbar did not become interactive");
+                Need(p.TimelinePlayingIntent==wasPlaying,"unexpected playback state before opening Main menu");
+                var session=p.Session;
+                long sourceGeneration=session.SourceGeneration;
+                var package=p.LocalPackageIdentity;
+                long cursor=session.Timeline.Current.t;
+                long[] Layers()=>p.TensorPanels.OrderBy(panel=>panel.ViewId).Select(panel=>panel.LayerIndex).ToArray();
+                var layers=Layers();
+                bool SameSource()=>p.Session==session&&p.Session.SourceGeneration==sourceGeneration&&p.LocalPackageIdentity==package;
+                Need(timeline.LayerNavigation==!wasPlaying,"incorrect recording toolbar variant for this verification");
+
+                timeline.Refresh();
+                var button=timeline.transform.Find("Main menu").GetComponent<UnityEngine.UI.Graphic>();
+                Need(button.isActiveAndEnabled&&button.GetComponent<ButtonActivationGuard>()!=null,"Main menu button is missing shared admission");
+                Ray ToolbarRay()=>timeline.RayAt(TimelinePanel.MainMenuRect.center);
+                var ray=ToolbarRay();
+                input.SubmitRay(ray,false);
+                ButtonActivationGuard.Rearm(button);
+                input.SubmitRay(ray,true);
+                Need(input.WaitingForInputRelease&&!wizard.PresentationOpen,"early Main menu press was accepted");
+                await Wait(()=>!ButtonActivationGuard.Blocks(ToolbarRay(),input.NearestUiDistance(ToolbarRay())),"Main menu button never became ready");
+                input.SubmitRay(ToolbarRay(),true);
+                Need(!wizard.PresentationOpen,"holding an early press opened Main menu");
+                input.SubmitRay(ToolbarRay(),false);
+
+                if(wasPlaying)
+                {
+                    // Emulate a menu that was grabbed and left behind the current head pose.
+                    var anchor=wizard.GetComponent<PanelGrabAnchor>();
+                    typeof(PanelGrabAnchor).GetField("sessionManualPlacement",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(anchor,true);
+                    wizard.transform.position=p.view.transform.position-p.view.transform.forward;
+                    Need(p.view.WorldToViewportPoint(wizard.transform.position).z<0,"offscreen menu fixture remained in front of the viewer");
+                }
+                ray=ToolbarRay();
+                input.SubmitRay(ray,true);
+                Need(wizard.PresentationOpen&&wizard.Page=="home","Main menu toolbar press did not open Home");
+                input.SubmitRay(ray,false);
+                await Wait(()=>wizard.Interactive&&!p.TimelinePlayingIntent,"Main menu did not pause the current recording");
+                Need(SameSource(),"opening Main menu changed the active recording");
+                var viewport=p.view.WorldToViewportPoint(wizard.transform.position);
+                Need(viewport.z>0&&viewport.x>0&&viewport.x<1&&viewport.y>0&&viewport.y<1,"reopened Main menu is outside the current view");
+                if(!wasPlaying)Need(Layers().SequenceEqual(layers)&&session.Timeline.Current.t==cursor,"Main menu changed the paused MRI slices or cursor");
+                Go2ReplayVerification.Capture(p,Path.Combine(Output,wasPlaying?"go2-main-menu-from-recording.png":"mri-main-menu-from-recording.png"));
+
+                var window=PanelWindowController.Windows.Single(candidate=>candidate.Standalone&&candidate.Target==wizard.transform);
+                Ray CloseRay()
+                {
+                    var frame=window.ControlFrame;
+                    return new Ray(frame.TransformPoint(window.CloseRect.center)-frame.forward*.2f,frame.forward);
+                }
+                await Wait(()=>{
+                    var hoverRay=CloseRay();
+                    input.SubmitRay(hoverRay,false);
+                    return window.ControlsOpacity>=.99f&&!ButtonActivationGuard.Blocks(hoverRay,input.NearestUiDistance(hoverRay));
+                },"Main menu close control did not become interactive");
+                ray=CloseRay();
+                input.SubmitRay(ray,true);
+                input.SubmitRay(ray,false);
+                await Wait(()=>!wizard.PresentationOpen&&timeline.Interactive&&p.TimelinePlayingIntent==wasPlaying,"closing Home failed to restore the recording toolbar or playback state");
+                Need(SameSource(),"closing Main menu changed the active recording");
+                if(!wasPlaying)Need(Layers().SequenceEqual(layers)&&session.Timeline.Current.t==cursor,"returning from Main menu changed the paused MRI slices or cursor");
+            }
+            finally
+            {
+                input.CancelCapturedInput();
+                input.enabled=wasEnabled;
+            }
+        }
         static async Task SetPriorThroughBrowser(WorkspacePresenter p,bool visible){
             var end=DateTime.UtcNow.AddSeconds(8);
             while(true){
@@ -129,11 +206,16 @@ namespace RerunXR.Spikes.Editor
                 if(source==0||source==2||source==5)Need(captureDrawPairs>0,"capture submitted no point draws for "+SixRecordingProof.Ids[source]);
                 samples.Add(new JObject{["fraction"]=Fractions[seek],["cursor"]=p.Session.Timeline.Current.t.ToString(),["manifest_sha256"]=p.LocalPackageIdentity,["camera_signature"]=camera,["robot_pose"]=source==0?pose:null,["capture_point_draw_pairs"]=captureDrawPairs,["capture_production_passes_resubmitted"]=true,["source_capabilities"]=capabilities,["recorded_labels"]=LabelReceipt(p,labelTargets),["layout"]=LayoutReceipt(p)});
                 if(++seek<Fractions.Length){stage=2;return;}
-                if(source==4){stage=6;return;}
+                if(source==4){operation=VerifyMainMenuRoundTrip(p,false);stage=6;return;}
                 playingCursor=p.Session.Timeline.Current.t;advanced=false;operation=p.Session.SetPlayingAsync(true,CancellationToken.None);playingAt=EditorApplication.timeSinceStartup;stage=4;return;
             }
-            if(stage==4){if(EditorApplication.timeSinceStartup-playingAt<1.5)return;Need(advanced,"playback clock did not advance");operation=p.Session.SetPlayingAsync(false,CancellationToken.None);stage=6;return;}
-            if(stage==6){results.Add(new JObject{["id"]=SixRecordingProof.Ids[source],["manifest_sha256"]=p.LocalPackageIdentity,["source_cursors"]=samples,["playback_advanced"]=source==4?(JToken)JValue.CreateNull():advanced,["camera_panels"]=p.RecordedCanvases.CanvasCount,["labels_after_skipped_intro"]=source==0?(JToken)LabelDiagnostics(p):JValue.CreateNull()});
+            if(stage==4){
+                if(EditorApplication.timeSinceStartup-playingAt<1.5)return;Need(advanced,"playback clock did not advance");
+                if(source==0){operation=VerifyMainMenuRoundTrip(p,true);stage=41;return;}
+                stage=41;
+            }
+            if(stage==41){operation=p.Session.SetPlayingAsync(false,CancellationToken.None);stage=6;return;}
+            if(stage==6){results.Add(new JObject{["id"]=SixRecordingProof.Ids[source],["manifest_sha256"]=p.LocalPackageIdentity,["source_cursors"]=samples,["playback_advanced"]=source==4?(JToken)JValue.CreateNull():advanced,["camera_panels"]=p.RecordedCanvases.CanvasCount,["main_menu_round_trip"]=source==0||source==4,["labels_after_skipped_intro"]=source==0?(JToken)LabelDiagnostics(p):JValue.CreateNull()});
                 if(++source<SixRecordingProof.Ids.Length){stage=0;stable=0;return;}operation=RecordingCancellationVerification.Check(p,Root,Output);stage=7;return;}
             if(stage==7){SessionState.SetBool(Active,false);File.WriteAllText(Path.Combine(Output,"verification.json"),new JObject{["result"]="passed",["sources"]=results,["hardware_verified"]=false}.ToString());EditorApplication.Exit(0);}
         }catch(Exception error){SessionState.SetBool(Active,false);File.WriteAllText(Path.Combine(Output,"verification.json"),new JObject{["result"]="failed",["source_index"]=source,["stage"]=stage,["error"]=error.ToString(),["labels"]=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>() is WorkspacePresenter failedPresenter?LabelDiagnostics(failedPresenter):null}.ToString());Debug.LogException(error);EditorApplication.Exit(1);}}

@@ -25,6 +25,7 @@ namespace RerunXR.Spikes.Editor {
     }finally{if(hadCursorSetting)WorkspacePassthrough.ShowEyeCursor=cursorSetting;else{PlayerPrefs.DeleteKey("rerunxr.showEyeCursor");PlayerPrefs.Save();}}
     Debug.Log("RERUN_XR_HAND_SCRUB_PASS eye selection, hand translation, moving wrist compensation, final release and direct-touch lateral drag");
    }finally{UnityEngine.Object.DestroyImmediate(surface);UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(head);UnityEngine.Object.DestroyImmediate(theme);}
+   TrackedPointerVerification.Check();
   }
  }
 }

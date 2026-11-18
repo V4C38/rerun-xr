@@ -37,15 +37,45 @@ namespace RerunXR.Presentation
         }
         bool Ready(double now)=>Observe(now)&&now-appeared>=DelaySeconds;
         void LateUpdate(){Observe(Time.realtimeSinceStartupAsDouble);}
+        internal static ButtonActivationGuard VisibleControlAt(Ray ray, Transform surface, float surfaceDistance)
+        {
+            if(surface==null)return null;
+            ButtonActivationGuard result=null;
+            float closest=surfaceDistance+.002f;
+            double now=Time.realtimeSinceStartupAsDouble;
+            foreach(var button in buttons)
+            {
+                if(button==null||!button.transform.IsChildOf(surface)||!button.Observe(now))continue;
+                if(button.Hit(ray,out float hit)&&hit<=closest&&hit>=surfaceDistance-.012f)
+                {
+                    closest=hit;
+                    result=button;
+                }
+            }
+            return result;
+        }
+
+        bool Hit(Ray ray,out float distance)
+        {
+            if(hitDistance!=null)
+            {
+                distance=hitDistance(ray);
+                return !float.IsInfinity(distance)&&distance>=0;
+            }
+            var rect=graphic.rectTransform;
+            return new Plane(rect.forward,rect.position).Raycast(ray,out distance)&&distance>=0
+                &&rect.rect.Contains((Vector2)rect.InverseTransformPoint(ray.GetPoint(distance)));
+        }
+
         public static bool Blocks(Ray ray,float nearest)=>BlocksAt(ray,nearest,Time.realtimeSinceStartupAsDouble);
-        static bool BlocksAt(Ray ray,float nearest,double now){
-            foreach(var button in buttons){
+        static bool BlocksAt(Ray ray,float nearest,double now)
+        {
+            foreach(var button in buttons)
+            {
                 if(button==null)continue;
                 bool shown=button.Observe(now);
-                if(shown?button.Ready(now):button.customVisibility!=null||button.hitDistance==null)continue;
-                if(button.hitDistance!=null){var hit=button.hitDistance(ray);if(!float.IsInfinity(hit)&&hit>=0&&hit<=nearest+.002f)return true;continue;}
-                var rect=button.graphic.rectTransform;
-                if(new Plane(rect.forward,rect.position).Raycast(ray,out var distance)&&distance>=0&&distance<=nearest+.002f&&rect.rect.Contains((Vector2)rect.InverseTransformPoint(ray.GetPoint(distance))))return true;
+                if(shown?now-button.appeared>=DelaySeconds:button.customVisibility!=null||button.hitDistance==null)continue;
+                if(button.Hit(ray,out float hit)&&hit<=nearest+.002f)return true;
             }
             return false;
         }

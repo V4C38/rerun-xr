@@ -16,6 +16,8 @@ namespace RerunXR.Presentation
         public ulong TextureBlobId;
         public DepthProjection Depth;
         public GpuResidency.DepthResource DepthResource;
+        public GpuResidency.DepthResource NextDepthResource;
+        public float DepthInterpolationFraction;
         public Matrix4x4 RootFromGeometry,Scene;
         public Bounds LocalBounds;
         public int Count,BaseOffset,ArgumentIndex,SampleCount;

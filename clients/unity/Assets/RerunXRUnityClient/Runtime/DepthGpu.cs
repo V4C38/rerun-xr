@@ -6,6 +6,13 @@ namespace RerunXR.Presentation
     /// <summary>One payload-relative decoder binding for cloud and panel presentations.</summary>
     public static class DepthGpu
     {
+        public static void BindInterpolation(ComputeShader shader, int kernel, GpuResidency.DepthResource current,
+            GpuResidency.DepthResource next, float fraction)
+        {
+            shader.SetBuffer(kernel, "_NextDepth", (next ?? current).Buffer);
+            shader.SetFloat("_DepthInterpolation", next == null ? 0 : fraction);
+        }
+
         /// <summary>Exact floor(q*positiveCount/quota), without a potentially overflowing uint product.</summary>
         public static int SampleOrdinal(int q,int positiveCount,int quota)
         {

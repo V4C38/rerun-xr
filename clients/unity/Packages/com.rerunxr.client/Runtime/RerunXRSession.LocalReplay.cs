@@ -47,6 +47,12 @@ namespace RerunXR.Client
             && Timeline.Current.t >= presentedLocalFrame.Cursor
             && (!presentedLocalFrame.NextCursor.HasValue || Timeline.Current.t < presentedLocalFrame.NextCursor.Value);
         public decimal? LocalPresentationCursor => localClock?.PresentationCursor;
+        /// <summary>The existing next playback candidate, without triggering preparation.</summary>
+        public PreparedLocalFrame? LocalInterpolationCandidate =>
+            localPlaybackCandidate && localPlayingIntent && !LocalSuspended && !LocalBuffering &&
+            Timeline.Current.mode == "playing" && LocalPresentationCoversCursor &&
+            PendingLocalFrame is { } next && next.Cursor == presentedLocalFrame?.NextCursor &&
+            next.Timeline == Timeline.Current.timeline ? next : null;
         public bool LocalSuspended => localSuspended;
         /// <summary>Freeze monotonic elapsed time across app pause/focus loss, preserving play intent.</summary>
         public void SetLocalSuspended(bool suspended)

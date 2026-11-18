@@ -12,11 +12,15 @@ Shader "RerunXR/Depth"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
+            #pragma multi_compile_local _ RERUN_DEPTH_INTERPOLATION
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             #define UNITY_INDIRECT_DRAW_ARGS IndirectDrawArgs
             #include "UnityIndirect.cginc"
             #include "DepthProjection.hlsl"
+            #ifdef RERUN_DEPTH_INTERPOLATION
+            #include "DepthInterpolation.hlsl"
+            #endif
             #include "PinnedColormaps.hlsl"
             #include "WorkspaceCircleClip.hlsl"
             float4x4 _Scene;
@@ -36,6 +40,9 @@ Shader "RerunXR/Depth"
                 uint pixel=DepthSamplePixel(q,_Samples);
                 float z = DepthValue(pixel);
                 if (!(z > 0) || !isfinite(z)) { o.position=float4(0,0,0,1); return o; }
+                #ifdef RERUN_DEPTH_INTERPOLATION
+                z = PresentedDepth(pixel, z);
+                #endif
                 float3 world = mul(_Scene,float4(BackprojectDepth(pixel,z),1)).xyz;
                 float2 corners[6] = {float2(-1,-1),float2(1,-1),float2(1,1),float2(-1,-1),float2(1,1),float2(-1,1)};
                 o.uv=corners[vertex%6];

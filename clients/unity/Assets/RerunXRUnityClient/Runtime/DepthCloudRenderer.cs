@@ -18,6 +18,9 @@ namespace RerunXR.Presentation
         public MotionSystem motion;
         public int RenderLayer;
         public Camera RenderCamera;
+        internal WorkspacePresenter InterpolationOwner { get; set; }
+        public bool InterpolationEnabled { get; set; }
+        Material interpolationMaterial;
         public sealed class Cloud
         {
             public PresentationKey Entity;
@@ -30,6 +33,9 @@ namespace RerunXR.Presentation
             public Texture ColorTexture;
             public ulong ColorBlob;
             public GpuResidency.DepthResource ValidatedResource;
+            internal GpuResidency.DepthResource NextDepth;
+            internal float InterpolationFraction;
+            internal Bounds InterpolationBounds;
             public MaterialPropertyBlock Properties = new MaterialPropertyBlock();
         }
         public readonly List<Cloud> Visible = new List<Cloud>();
@@ -53,6 +59,9 @@ namespace RerunXR.Presentation
         void Awake()
         {
             material = Instantiate(material); material.enableInstancing = true;
+#if UNITY_EDITOR
+            InterpolationEnabled = Environment.GetEnvironmentVariable("RERUN_XR_HAND_DEPTH_INTERPOLATION") == "1";
+#endif
             unbound = new Texture2D(1, 1, TextureFormat.RGBA32, false, false) { name = "Unbound depth color", filterMode = FilterMode.Point };
             unbound.SetPixel(0, 0, Color.black); unbound.Apply(false, true);
         }
@@ -122,11 +131,60 @@ namespace RerunXR.Presentation
             points.Residency.KeepDepthSampleDraws(Visible.Select(cloud=>cloud.DrawKey));
         }
         static float RadiusScale(Matrix4x4 matrix){var x=matrix.MultiplyVector(Vector3.right).magnitude;var y=matrix.MultiplyVector(Vector3.up).magnitude;var z=matrix.MultiplyVector(Vector3.forward).magnitude;return Mathf.Pow(x*y*z,.3333f);}
+        static Bounds ProjectionBounds(DepthProjection projection)
+        {
+            var lo = new Vector3(projection.bounds_min[0], projection.bounds_min[1], projection.bounds_min[2]);
+            var hi = new Vector3(projection.bounds_max[0], projection.bounds_max[1], projection.bounds_max[2]);
+            return new Bounds((lo + hi) * .5f, hi - lo);
+        }
+
+        // Look only at the normal staging slot and at completed GPU resources.
+        // Interpolation is never a dependency of candidate admission.
+        void Interpolate(Cloud cloud, GpuResidency.DepthResource current, IReadOnlyList<SceneEntity> next,
+            long nextCursor, decimal cursor)
+        {
+            if (cloud.NextDepth != null) cloud.Properties.SetBuffer("_NextDepth", current.Buffer);
+            cloud.NextDepth = null;
+            cloud.InterpolationFraction = 0;
+            if (next == null || cloud.GroupSource.Parameters["depth_samples"] != null) return;
+            var tile = current.Tile;
+            if (tile.Format != 2 || tile.DataType != 8 || tile.Meter != 1000 || !tile.HasSourceIndices) return;
+            var source = cloud.Source.Parameters;
+            if (source["sample_time"]?.Type != JTokenType.Integer) return;
+            long start = source["sample_time"].Value<long>();
+            // Bundled Hand normally advances three source indices, with a shorter final interval.
+            if ((decimal)nextCursor - start is <= 0 or > 3 || cursor <= start || cursor >= nextCursor) return;
+            var target = next.FirstOrDefault(entity => entity.kind == "depth" && entity.Key.Equals(cloud.Entity));
+            if (target == null || target.blob_ids.Length != 1 || target.blob_ids[0] == cloud.Blob) return;
+            var parameters = target.Parameters;
+            if (parameters["depth_samples"] != null || (long?)parameters["sample_time"] != nextCursor ||
+                !JToken.DeepEquals(source["entity_path"], parameters["entity_path"]) ||
+                !JToken.DeepEquals(source["intrinsics"], parameters["intrinsics"]) ||
+                !JToken.DeepEquals(source["root_from_rdf"], parameters["root_from_rdf"]) ||
+                !JToken.DeepEquals(source["source_resolution"], parameters["source_resolution"]) ||
+                !JToken.DeepEquals(source["sample_origin"], parameters["sample_origin"]) ||
+                !JToken.DeepEquals(source["sample_stride"], parameters["sample_stride"])) return;
+            var resident = points.Residency.Depth(target.blob_ids[0]);
+            if (resident == null || resident.PositiveCount == 0) return;
+            var following = resident.Tile;
+            if (following.Format != tile.Format || following.DataType != tile.DataType || following.Meter != tile.Meter ||
+                following.Width != tile.Width || following.Height != tile.Height || following.IndicesOffset != tile.IndicesOffset) return;
+            var bounds = ProjectionBounds(cloud.Projection);
+            var targetBounds = ProjectionBounds(DepthProjection.Read(parameters));
+            bounds.Encapsulate(targetBounds.min);
+            bounds.Encapsulate(targetBounds.max);
+            cloud.InterpolationBounds = bounds;
+            cloud.NextDepth = resident;
+            cloud.InterpolationFraction = (float)((cursor - start) / ((decimal)nextCursor - start));
+            cloud.Properties.SetBuffer("_NextDepth", resident.Buffer);
+            cloud.Properties.SetFloat("_DepthInterpolation", cloud.InterpolationFraction);
+        }
+
         public IEnumerable<PickDraw> PickDraws(uint viewId)
         {
             foreach(var cloud in Visible){if(cloud.Entity.ViewId!=viewId||cloud.Arguments[0]==0)continue;var resource=points.Residency.Depth(cloud.Blob);if(resource==null)continue;
-                var p=cloud.Projection;var lo=new Vector3(p.bounds_min[0],p.bounds_min[1],p.bounds_min[2]);var hi=new Vector3(p.bounds_max[0],p.bounds_max[1],p.bounds_max[2]);
-                yield return new PickDraw{Entity=cloud.Source,BlobId=cloud.Blob,Kind=PickPrimitiveKind.Depth,Buffer=resource.Buffer,Texture=cloud.ColorTexture,TextureBlobId=cloud.ColorBlob,DepthResource=resource,Depth=p,Count=resource.PositiveCount,SampleCount=(int)(cloud.Arguments[0]/6),RootFromGeometry=Matrix4x4.identity,Scene=points.SceneMatrixFor(viewId),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo),MaxWorldRadius=Mathf.Abs(p.point_fill_ratio*p.point_radius_scale*resource.MaximumPositiveDepth/p.intrinsics[1])};
+                var p=cloud.Projection;var maximumDepth=Mathf.Max(resource.MaximumPositiveDepth,cloud.NextDepth?.MaximumPositiveDepth??0);
+                yield return new PickDraw{Entity=cloud.Source,BlobId=cloud.Blob,Kind=PickPrimitiveKind.Depth,Buffer=resource.Buffer,Texture=cloud.ColorTexture,TextureBlobId=cloud.ColorBlob,DepthResource=resource,NextDepthResource=cloud.NextDepth,DepthInterpolationFraction=cloud.InterpolationFraction,Depth=p,Count=resource.PositiveCount,SampleCount=(int)(cloud.Arguments[0]/6),RootFromGeometry=Matrix4x4.identity,Scene=points.SceneMatrixFor(viewId),LocalBounds=cloud.NextDepth!=null?cloud.InterpolationBounds:ProjectionBounds(p),MaxWorldRadius=Mathf.Abs(p.point_fill_ratio*p.point_radius_scale*maximumDepth/p.intrinsics[1])};
             }
         }
         void LateUpdate(){if(points?.SpatialViews==null&&!PresentationTime.Capturing)RenderPass();}
@@ -148,25 +206,42 @@ namespace RerunXR.Presentation
             for (var i = 0; spare > 0 && i < active.Length; i++) if (quotas[i] < points.Residency.Depth(active[i].Blob).PositiveCount) { quotas[i]++; spare--; }
             material.SetMatrix("_Scene", transform.localToWorldMatrix * points.wireToUnity * Matrix4x4.Translate(-points.recordingCenter));
             material.SetFloat("_Opacity", motion.Opacity);
+            var session = InterpolationOwner?.Session;
+            var next = InterpolationEnabled && InterpolationOwner?.ActiveExampleId == "hocap" &&
+                session?.ActiveTimeline?.name == "frame_index" ? session.LocalInterpolationCandidate : null;
+            decimal cursor = next == null ? 0 : session.LocalPresentationCursor.GetValueOrDefault();
             for (var i = 0; i < active.Length; i++)
             {
                 var cloud = active[i]; var resource = points.Residency.Depth(cloud.Blob); var quota = quotas[i];
                 if(cloud.ValidatedResource!=resource){cloud.Projection.Validate(resource.Tile);cloud.ValidatedResource=resource;}
                 cloud.Properties.SetMatrix("_Scene",points.SceneMatrixFor(cloud.Entity.ViewId));points.BindCircleClip(cloud.Properties,RenderCamera);
                 DepthGpu.Bind(cloud.Properties,resource); cloud.Properties.SetInteger("_Samples", quota);
+                Interpolate(cloud, resource, next?.Scene.Representations, next?.Cursor ?? 0, cursor);
+                var drawMaterial = material;
+                if (cloud.NextDepth != null)
+                {
+                    if (interpolationMaterial == null)
+                    {
+                        interpolationMaterial = Instantiate(material);
+                        interpolationMaterial.EnableKeyword("RERUN_DEPTH_INTERPOLATION");
+                    }
+                    interpolationMaterial.SetFloat("_Opacity", motion.Opacity);
+                    drawMaterial = interpolationMaterial;
+                    points.Residency.QueueDepthDraw(cloud.NextDepth);
+                }
                 var registered = cloud.ColorTexture != null && cloud.Projection.sample_stride >= 1 && cloud.Projection.source_resolution != null && cloud.Projection.source_resolution.Length == 2 && cloud.Projection.source_resolution[0] > 0;
                 cloud.Properties.SetFloat("_Registered", registered ? 1 : 0);
                 cloud.Properties.SetTexture("_Color", registered ? cloud.ColorTexture : unbound);
                 var args = points.Residency.DepthDraw(cloud.DrawKey);
                 var eyeInstances = ((RenderCamera!=null?RenderCamera:points.RenderCamera)).stereoEnabled && XRSettings.stereoRenderingMode == XRSettings.StereoRenderingMode.SinglePassInstanced ? 2u : 1u;
                 cloud.Arguments[0]=(uint)quota*6;cloud.Arguments[1]=eyeInstances;args.SetData(cloud.Arguments);
-                var parameters = new RenderParams(material) { camera=(RenderCamera!=null?RenderCamera:points.RenderCamera),layer=RenderCamera!=null?RenderLayer:points.DrawLayer, matProps = cloud.Properties, worldBounds = new Bounds(motion.targetPosition, Vector3.one * 10000), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                var parameters = new RenderParams(drawMaterial) { camera=(RenderCamera!=null?RenderCamera:points.RenderCamera),layer=RenderCamera!=null?RenderLayer:points.DrawLayer, matProps = cloud.Properties, worldBounds = new Bounds(motion.targetPosition, Vector3.one * 10000), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                 points.Residency.QueueDepthDraw(resource);
                 Graphics.RenderPrimitivesIndirect(parameters, MeshTopology.Triangles, args);
                 DrawnPixels += quota;
             }
             points.ReservedDepthPoints = DrawnPixels;
         }
-        void OnDestroy() { colorOwner?.SetPriorityReferences(this,Array.Empty<ulong>());colorOwner?.ReleaseBorrowed(this);Destroy(material); if (unbound != null) Destroy(unbound); }
+        void OnDestroy() { colorOwner?.SetPriorityReferences(this,Array.Empty<ulong>());colorOwner?.ReleaseBorrowed(this);Destroy(material); if (interpolationMaterial != null) Destroy(interpolationMaterial); if (unbound != null) Destroy(unbound); }
     }
 }

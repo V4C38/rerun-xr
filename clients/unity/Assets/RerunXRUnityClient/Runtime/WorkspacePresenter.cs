@@ -125,6 +125,7 @@ namespace RerunXR.Presentation
             if(volumes!=null){volumes.points=points;volumes.motion=motion;}
             if (depthPanels == null) depthPanels = gameObject.AddComponent<DepthPanelRenderer>();
             depthPanels.points = points; depthPanels.motion = motion; depthPanels.theme = theme;
+            if (depths != null) depths.InterpolationOwner = this;
             depthPanels.CameraAvailable=CameraAvailable;depthPanels.CameraRequested+=LookThroughCamera;depthPanels.FocusRequested += FocusEntity; depthPanels.SelectionRequested += key => SetSelection(key);
             if(videos==null)videos=gameObject.AddComponent<VideoPanelRenderer>();
             videos.motion=motion;videos.theme=theme;videos.Images=images;videos.points=points;

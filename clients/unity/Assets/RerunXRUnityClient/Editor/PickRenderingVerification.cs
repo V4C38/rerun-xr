@@ -88,11 +88,58 @@ namespace RerunXR.Presentation.Editor
                 Common(shader);kernel=shader.FindKernel("Depth");var fixture=JObject.Parse(File.ReadAllText(Path.GetFullPath(Path.Combine(Application.dataPath,"../../../tests/fixtures/typed-depth/typed-depth.json"))));var selected=fixture["valid"].First(item=>(string)item["name"]=="selected_source_pixel_nonzero_origin_stride");var hex=(string)selected["frame_hex"];var depthBytes=Enumerable.Range(0,hex.Length/2).Select(i=>Convert.ToByte(hex.Substring(i*2,2),16)).ToArray();var tile=new DepthTile(depthBytes);var payload=depthBytes.Skip(BinaryHeader.Size).ToArray();
                 using(var buffer=Raw(payload))using(var positive=new GraphicsBuffer(GraphicsBuffer.Target.Structured,tile.PositivePixelIndices().Length,4))
                 {
-                    var resource=new GpuResidency.DepthResource(tile){Buffer=buffer,PositiveBuffer=positive};positive.SetData(resource.PositivePixels);DepthGpu.Bind(shader,kernel,resource);shader.SetVector("_Sample",new Vector4(2,1,2,0));shader.SetVector("_SourceSize",new Vector4(8,6,0,0));shader.SetVector("_Intrinsics",new Vector4(4,8,1,.5f));shader.SetMatrix("_CameraToRoot",Matrix4x4.identity);shader.SetFloat("_Fill",.2f);shader.SetInt("_Colormap",1);shader.SetVector("_DepthRange",new Vector4(0,4,0,0));shader.SetInt("_HasSurfaceTexture",0);shader.SetInt("_SampleCount",4);shader.SetBuffer(kernel,"_Candidates",output);var white=Texture2D.whiteTexture;shader.SetTexture(kernel,"_SurfaceTexture",white);shader.SetVector("_RayOrigin",new Vector3(-.25f,.125f,0));shader.Dispatch(kernel,1,1,1);var picked=Read(output);Require(picked.Valid==1&&picked.Index==2&&Vector3.Distance(picked.Root,new Vector3(-.25f,.125f,2))<1e-5f,"typed depth uses selected source pixel and nonzero sample origin/stride");shader.SetInt("_SampleCount",1);shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"depth pick excludes pixels removed by actual LOD sample count");shader.SetInt("_SampleCount",2);shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==1&&Read(output).Index==2,"depth actual LOD picks floor-distributed source sample");
+                    var resource=new GpuResidency.DepthResource(tile){Buffer=buffer,PositiveBuffer=positive};positive.SetData(resource.PositivePixels);DepthGpu.Bind(shader,kernel,resource);DepthGpu.BindInterpolation(shader,kernel,resource,null,0);shader.SetVector("_Sample",new Vector4(2,1,2,0));shader.SetVector("_SourceSize",new Vector4(8,6,0,0));shader.SetVector("_Intrinsics",new Vector4(4,8,1,.5f));shader.SetMatrix("_CameraToRoot",Matrix4x4.identity);shader.SetFloat("_Fill",.2f);shader.SetInt("_Colormap",1);shader.SetVector("_DepthRange",new Vector4(0,4,0,0));shader.SetInt("_HasSurfaceTexture",0);shader.SetInt("_SampleCount",4);shader.SetBuffer(kernel,"_Candidates",output);var white=Texture2D.whiteTexture;shader.SetTexture(kernel,"_SurfaceTexture",white);shader.SetVector("_RayOrigin",new Vector3(-.25f,.125f,0));shader.Dispatch(kernel,1,1,1);var picked=Read(output);Require(picked.Valid==1&&picked.Index==2&&Vector3.Distance(picked.Root,new Vector3(-.25f,.125f,2))<1e-5f,"typed depth uses selected source pixel and nonzero sample origin/stride");shader.SetInt("_SampleCount",1);shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"depth pick excludes pixels removed by actual LOD sample count");shader.SetInt("_SampleCount",2);shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==1&&Read(output).Index==2,"depth actual LOD picks floor-distributed source sample");
                 }
+                VerifyDepthInterpolation(shader, output);
                 kernel=shader.FindKernel("Reduce");output.SetData(new[]{new PickPass.Candidate{Distance=2,Root=new Vector3(0,0,2),Valid=1,Owner=2,Index=0},new PickPass.Candidate{Distance=2,Root=new Vector3(0,0,2),Valid=1,Owner=1,Index=3},new PickPass.Candidate{Distance=2,Root=new Vector3(0,0,2),Valid=1,Owner=1,Index=2}});shader.SetInt("_InputCount",3);shader.SetBuffer(kernel,"_InputCandidates",output);shader.SetBuffer(kernel,"_Result",result);shader.Dispatch(kernel,1,1,1);var tied=Read(result);Require(tied.Owner==1&&tied.Index==2,"stable nearest tie reduction");
             }
             finally{output.Dispose();result.Dispose();counts.Dispose();UnityEngine.Object.DestroyImmediate(shader);}
+        }
+        static void VerifyDepthInterpolation(ComputeShader shader, GraphicsBuffer output)
+        {
+            byte[] Grid(ushort depth, int? changedPixel = null, ushort value = 0, int? changedRay = null) =>
+                Bytes(writer =>
+                {
+                    writer.Write((ushort)3); writer.Write((ushort)3);
+                    writer.Write((byte)2); writer.Write((byte)8); writer.Write((ushort)1);
+                    writer.Write(1000.0);
+                    for (int i = 0; i < 9; i++) writer.Write(i == changedPixel ? value : depth);
+                    writer.Write((ushort)0);
+                    for (int i = 0; i < 9; i++) writer.Write((uint)(i == changedRay ? 0 : i));
+                });
+            var source = Grid(1000);
+            var tile = new DepthTile(Frame("DPTH", source));
+            using var current = Raw(source);
+            using var positive = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 9, 4);
+            var resource = new GpuResidency.DepthResource(tile) { Buffer = current, PositiveBuffer = positive };
+            positive.SetData(resource.PositivePixels);
+            Common(shader);
+            int kernel = shader.FindKernel("Depth");
+            DepthGpu.Bind(shader, kernel, resource);
+            shader.SetMatrix("_CameraToRoot", Matrix4x4.identity);
+            shader.SetVector("_Intrinsics", new Vector4(3, 3, 1, 1));
+            shader.SetFloat("_Fill", .1f);
+            shader.SetInt("_HasSurfaceTexture", 0);
+            shader.SetInt("_SampleCount", 9);
+            shader.SetVector("_DepthRange", new Vector4(0, 2, 0, 0));
+            shader.SetInt("_Colormap", 1);
+            shader.SetTexture(kernel, "_SurfaceTexture", Texture2D.whiteTexture);
+            shader.SetBuffer(kernel, "_Candidates", output);
+            void Probe(byte[] next, float fraction, float z, string label)
+            {
+                using var target = Raw(next);
+                var nextResource = new GpuResidency.DepthResource(new DepthTile(Frame("DPTH", next))) { Buffer = target };
+                DepthGpu.BindInterpolation(shader, kernel, resource, nextResource, fraction);
+                shader.Dispatch(kernel, 1, 1, 1);
+                Hit(Read(output), 4, z, label);
+            }
+            Probe(Grid(1016), .5f, 1.008f, "matching surface blends in depth picking");
+            Probe(Grid(1016), 0, 1, "zero fraction keeps the original surface");
+            Probe(Grid(1016, changedRay: 4), .5f, 1, "different center ray holds");
+            Probe(Grid(1016, changedRay: 5), .5f, 1, "non-adjacent neighbour ray holds");
+            Probe(Grid(1016, 4), .5f, 1, "invalid future depth holds");
+            Probe(Grid(1021), .5f, 1, "large temporal depth change holds");
+            Probe(Grid(1016, 5, 1090), .5f, 1, "future depth edge holds");
         }
         static void RaycastsReady(MeshPickCache cache,PickDraw draw,Ray ray,float limit,List<RaycastHit> hits)
         {

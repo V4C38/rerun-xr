@@ -95,3 +95,23 @@ warp prototype. For Vehicle, prototype rigid actor-local LiDAR using the existin
 box tracks. Assess visual artifacts, exact endpoint recovery, added storage,
 preparation time, decoder/upload cost and physical-headset frame timing separately.
 No surface synthesis or point advection is enabled by this implementation.
+
+
+## Hand depth interpolation experiment
+
+Set `RERUN_XR_HAND_DEPTH_INTERPOLATION=1` before launching the Unity Editor
+to try the prototype in bundled Hand playback. It uses two existing GPU depth
+buffers from normal playback. An unavailable or incompatible next sample leaves
+the recorded surface visible. The blend adds no samples, motion files, resource
+requests, uploads, or admission conditions. Pause and seek retain exact depth.
+
+The shader checks the centre and four neighbouring camera rays in both samples.
+It blends along the shared ray when the depth change and each local depth step
+are at most 20 mm. Changing rays, invalid depth, and detected edges hold their
+recorded positions. Picking evaluates the same surface and keeps the buffers
+alive until its GPU result returns. Colour uses the current sample.
+
+The Unity entry point `RerunXR.Spikes.Editor.HandDepthInterpolationVerification.Run`
+compares matching on/off captures with `RERUN_XR_UI_EXAMPLE_ROOT` set to the
+prepared examples directory. The prototype is opt-in pending a visual and
+GPU cost assessment.

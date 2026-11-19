@@ -11,8 +11,9 @@ from PIL import Image
 FPS = 30
 WIDTH, HEIGHT = 2160, 1440
 RATE = 48000
-CUT_FRAMES = (0, 104, 183, 213, 298, 403, 516, 603, 678)
+CUT_FRAMES = (0, 104, 204, 254, 339, 452, 554, 627, 702)
 DURATION = CUT_FRAMES[-1] / FPS
+TAIL_TRIMS = {5: 3, 6: 5}
 MUSIC_SHA256 = '73f5628439c4ebb2a3242f1cf40a194ce3c552caad155646c32dce8b02337d09'
 MUSIC_CREDIT = (
     'Music: Singularity (calm) by Vitalezzz, CC0 1.0. '
@@ -31,16 +32,17 @@ def probe(path):
 
 
 def render(capture, output, music):
-    initial, minimum = map(float, (capture / 'scale-proof.txt').read_text().split())
-    if not (initial * .63 <= minimum <= initial * .86):
-        raise ValueError('Capture did not shrink recording data by 14–37%')
+    initial, peak = map(float, (capture / 'scale-proof.txt').read_text().split())
+    if not (initial * 1.08 <= peak <= initial * 1.50):
+        raise ValueError('Capture did not grow recording data by 8–50%')
     with music.open('rb') as source:
         if hashlib.file_digest(source, 'sha256').hexdigest() != MUSIC_SHA256:
             raise ValueError('Music file differs from the credited CC0 source. See docs/PICO_STORE_REEL.md.')
 
     frames = [end - start for start, end in zip(CUT_FRAMES, CUT_FRAMES[1:])]
-    shots = [capture / f'shot-{index:02}.mp4' for index in (1, 2, 3, 4, 5, 7, 8, 9)]
-    for shot, expected in zip(shots, frames):
+    shots = [capture / f'shot-{index:02}.mp4' for index in (1, 2, 3, 4, 7, 5, 8, 9)]
+    for index, (shot, expected) in enumerate(zip(shots, frames)):
+        expected += TAIL_TRIMS.get(index, 0)
         stream = probe(shot)['streams'][0]
         actual = (stream['width'], stream['height'], stream['avg_frame_rate'], int(stream['nb_frames']))
         if actual != (WIDTH, HEIGHT, f'{FPS}/1', expected):
@@ -52,16 +54,17 @@ def render(capture, output, music):
     inputs = [arg for shot in shots for arg in ('-threads', '2', '-i', shot)]
     callouts = {
         0: ('Tracked vehicle', 1.48, 3.15, '84', '125'),
-        1: ('Move and scale in 3D', .80, 2.36, '84', 'h-th-95'),
+        1: ('Move and scale in 3D', .82, 2.75, '84', 'h-th-95'),
         3: ('Synchronized camera views', .86, 2.62, 'w-tw-95', 'h-th-108'),
-        4: ('Expand the workspace', 1.22, 3.18, 'w-tw-95', 'h-th-108'),
+        5: ('Expand the workspace', 1.22, 3.03, 'w-tw-95', 'h-th-108'),
     }
     font = Path(__file__).resolve().parents[1] / (
         'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Fonts/JetBrainsMono-Regular.ttf'
     )
     filters = []
     for index in range(len(shots)):
-        chain = f'[{index}:v]setpts=PTS-STARTPTS,setsar=1'
+        trim = f'trim=end_frame={frames[index]},' if index in TAIL_TRIMS else ''
+        chain = f'[{index}:v]{trim}setpts=PTS-STARTPTS,setsar=1'
         if index in callouts:
             label, start, end, x, y = callouts[index]
             chain += (f",drawtext=fontfile='{font}':text='{label}':fontsize=46:"
@@ -84,14 +87,14 @@ def render(capture, output, music):
     metadata = probe(video)
     if int(metadata['streams'][0]['nb_frames']) != CUT_FRAMES[-1]:
         raise ValueError('Output frame count does not match the assembled edit')
-    if float(metadata['format']['duration']) != DURATION or video.stat().st_size > 100_000_000:
-        raise ValueError(f'Output must be exactly {DURATION} seconds and no larger than 100 MB')
+    if abs(float(metadata['format']['duration']) - DURATION) > .002 or video.stat().st_size > 100_000_000:
+        raise ValueError(f'Output must be {CUT_FRAMES[-1]} frames at {FPS} fps and no larger than 100 MB')
     with Image.open(cover) as image:
         if image.size != (2560, HEIGHT) or cover.stat().st_size > 5_000_000:
             raise ValueError('Cover must be 2560×1440 and no larger than 5 MB')
     subprocess.run(['ffmpeg', '-v', 'error', '-xerror', '-i', video, '-f', 'null', '-'], check=True)
     print(json.dumps({'video': str(video), 'duration': DURATION, 'bytes': video.stat().st_size,
-                      'cover': str(cover), 'observed_scale': [initial, minimum],
+                      'cover': str(cover), 'observed_scale': [initial, peak],
                       'music_credit': MUSIC_CREDIT, 'music_sha256': MUSIC_SHA256}, indent=2))
 
 

@@ -22,17 +22,17 @@ float3 StoreReelSky(float3 baseColor, float2 uv)
     float phase = _StoreReelSkyTime * .19;
     float wave = sin(phase) * .055;
     float3 color = baseColor;
-    color = lerp(color, float3(.34, .52, .70), .27 * SoftGlow(uv, float2(.19 + wave, .66), .42));
-    color = lerp(color, float3(.56, .36, .61), .25 * SoftGlow(uv, float2(.85, .76 - wave), .41));
-    color = lerp(color, float3(.73, .47, .32), .18 * SoftGlow(uv, float2(.79 - wave, .17), .34));
-    for (int i = 0; i < 8; ++i)
+    color = lerp(color, float3(.34, .52, .70), .41 * SoftGlow(uv, float2(.19 + wave, .66), .42));
+    color = lerp(color, float3(.56, .36, .61), .39 * SoftGlow(uv, float2(.85, .76 - wave), .41));
+    color = lerp(color, float3(.73, .47, .32), .29 * SoftGlow(uv, float2(.79 - wave, .17), .34));
+    for (int i = 0; i < 12; ++i)
     {
         float index = float(i);
         float2 anchor = float2(frac(.13 + index * .618), frac(.23 + index * .427));
         float2 drift = .048 * float2(sin(phase + index * 1.7), cos(phase * .75 + index * 2.4));
         float radius = .065 + .047 * frac(index * .732);
         float3 tint = lerp(float3(.53, .70, .87), float3(.84, .53, .69), frac(index * .393));
-        color = lerp(color, tint, .12 * SoftGlow(uv, anchor + drift, radius));
+        color = lerp(color, tint, .17 * SoftGlow(uv, anchor + drift, radius));
     }
     return color;
 }

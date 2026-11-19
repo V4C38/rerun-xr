@@ -22,9 +22,9 @@ namespace RerunXR.Spikes.Editor
         const int Width = 2160, Height = 1440, Fps = 30;
         static readonly string[] Sources =
             { "nuscenes", "go2-moving", "ur5-hanoi", "ur5-hanoi", "hocap", "hocap", "openneuro-mri", "openneuro-mri", "openneuro-mri" };
-        static readonly int[] Frames = { 104, 79, 30, 85, 105, 0, 113, 87, 75 };
+        static readonly int[] Frames = { 104, 100, 50, 85, 105, 0, 113, 78, 75 };
         static readonly float[] Angles = { -20, -9, -20, 28, -22, 14, 23, 0, 8 };
-        static readonly double[] Fractions = { .37, .38, .457, .457, .50, .50, .50, .50, .50 };
+        static readonly double[] Fractions = { .37, .67, .43775, .43775, .50, .50, .50, .50, .50 };
 
         static PreferenceVerificationScope preferences;
         static RenderTexture target;
@@ -41,7 +41,7 @@ namespace RerunXR.Spikes.Editor
         static long? lastCapturedCursor;
         static int replayAdvances;
         static readonly StringBuilder ReplayEvidence = new StringBuilder();
-        static float startingScale, smallestScale, initialRadius;
+        static float startingScale, largestScale, initialRadius;
         static Vector3 startingContentOffset;
         static RerunTheme captureTheme;
         static StartupArtwork endArtwork;
@@ -132,7 +132,7 @@ namespace RerunXR.Spikes.Editor
                     if (owner.Onboarding.Closing) return;
                     if (shot == 0)
                         operation = owner.OpenLocalPackageAsync(StreetPackage, CancellationToken.None, allowDiagnostics: true);
-                    else if (owner.ActiveExampleId != Sources[shot] || shot is 5 or 7 or 8)
+                    else if (owner.ActiveExampleId != Sources[shot] || shot is 7 or 8)
                         operation = owner.OpenBundledRecordingAsync(owner.BundledRecordings.Single(entry => entry.Id == Sources[shot]), CancellationToken.None);
                     stage = 1;
                     break;
@@ -253,7 +253,7 @@ namespace RerunXR.Spikes.Editor
             throw new InvalidOperationException($"Invalid shot number in {variable}.");
         }
 
-        static bool IsReplayShot => shot is 0 or 1 or 2 or 3 or 4 or 5;
+        static bool IsReplayShot => shot is 0 or 1 or 2 or 3 or 4;
 
         static bool Settled() => owner.Ready && !owner.Loading && owner.motion.ContentReady &&
             owner.OpeningComplete && owner.motion.MenuVisibility >= .999f &&
@@ -285,10 +285,11 @@ namespace RerunXR.Spikes.Editor
                 endArtwork = new GameObject("Store reel startup artwork").AddComponent<StartupArtwork>();
                 endArtwork.Initialize(root.transform, owner.theme);
             }
-            if (shot is >= 4 and <= 7) interaction = new StoreReelInteraction(owner, shot);
+            if (shot is 4 or 6 or 7) interaction = new StoreReelInteraction(owner, shot);
             if (shot != 1) return;
             owner.Manipulator.enabled = false;
-            startingScale = smallestScale = owner.Manipulator.ContentScale;
+            owner.Manipulator.SettleScaleTo(owner.Manipulator.ContentScale * .78f);
+            startingScale = largestScale = owner.Manipulator.ContentScale;
             startingContentOffset = owner.motion.SpatialPresentation.ContentOffset;
             hands = new ReviewTrackedHandPose(owner);
         }
@@ -311,7 +312,7 @@ namespace RerunXR.Spikes.Editor
                 float azimuth = Angles[shot] + direction * Mathf.Lerp(-6.5f, 6.5f, move);
                 float elevation = (shot == 4 ? 2.1f : 1.35f) + .12f * Mathf.Sin(progress * Mathf.PI);
                 var offset = Quaternion.Euler(0, azimuth, 0) *
-                    new Vector3(0, radius * elevation, -radius * (shot == 1 ? 2.52f : 3.4f));
+                    new Vector3(0, radius * elevation, -radius * (shot == 1 ? Mathf.Lerp(3.02f, 2.75f, Mathf.InverseLerp(.56f, 1, progress)) : 3.4f));
                 camera.transform.position = center + offset;
                 camera.transform.LookAt(center + Vector3.up * radius * (shot == 6 ? .65f : .2f));
                 camera.fieldOfView = shot switch
@@ -324,37 +325,38 @@ namespace RerunXR.Spikes.Editor
             }
             if (shot == 1)
             {
+                float gestureProgress = Mathf.Clamp01(frame / 90f);
                 float reach = Mathf.Clamp(radius * 1.65f, .64f, .98f);
                 var midpoint = camera.transform.position + camera.transform.forward * reach - camera.transform.up * .10f;
-                float gather = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0f, .49f, progress));
-                float halfSpan = Mathf.Lerp(.255f, .188f, gather);
-                float travel = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.10f, .53f, progress));
+                float gather = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0f, .49f, gestureProgress));
+                float halfSpan = Mathf.Lerp(.173f, .19f, gather);
+                float travel = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.10f, .53f, gestureProgress));
                 midpoint += camera.transform.right * (-.105f * travel) - camera.transform.forward * (.095f * travel);
                 if (frame == 0)
                 {
-                    var preRollSpan = camera.transform.right * .285f;
+                    var preRollSpan = camera.transform.right * .149f;
                     owner.Manipulator.ApplyTrackedHands(midpoint - preRollSpan, true,
                         midpoint + preRollSpan, true, false, center);
                 }
                 var left = midpoint - camera.transform.right * halfSpan;
-                var right = midpoint + camera.transform.right * (halfSpan + .012f * Mathf.Sin(progress * Mathf.PI))
-                    + camera.transform.up * (.018f * Mathf.Sin(progress * Mathf.PI));
-                bool held = progress < .58f;
-                float pinch = 1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.55f, .74f, progress));
+                var right = midpoint + camera.transform.right * (halfSpan + .012f * Mathf.Sin(gestureProgress * Mathf.PI))
+                    + camera.transform.up * (.018f * Mathf.Sin(gestureProgress * Mathf.PI));
+                bool held = gestureProgress < .58f;
+                float pinch = 1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.55f, .74f, gestureProgress));
                 hands.UpdatePair(left, right, camera.transform.forward + camera.transform.up * .14f, pinch,
-                    1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.62f, .81f, progress)));
+                    1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.62f, .81f, gestureProgress)));
                 owner.Manipulator.ApplyTrackedHands(left, held, right, held, false, center);
-                smallestScale = Mathf.Min(smallestScale, owner.Manipulator.ContentScale);
+                largestScale = Mathf.Max(largestScale, owner.Manipulator.ContentScale);
                 if (frame == Frames[shot] - 1)
                 {
-                    if (smallestScale > startingScale * .86f || smallestScale < startingScale * .63f)
-                        throw new InvalidOperationException($"Two-hand shot did not moderately shrink data ({startingScale} → {smallestScale}).");
+                    if (largestScale < startingScale * 1.08f || largestScale > startingScale * 1.50f)
+                        throw new InvalidOperationException($"Two-hand shot did not moderately grow data ({startingScale} → {largestScale}).");
                     var offset = owner.motion.SpatialPresentation.ContentOffset - startingContentOffset;
                     if (offset.magnitude < .04f)
                         throw new InvalidOperationException("Two-hand shot did not translate the Go2 data.");
                     File.WriteAllText(Path.Combine(Output, "translation-proof.txt"), FormattableString.Invariant(
                         $"{offset.x:R} {offset.y:R} {offset.z:R}\n"));
-                    File.WriteAllText(Path.Combine(Output, "scale-proof.txt"), FormattableString.Invariant($"{startingScale:R} {smallestScale:R}\n"));
+                    File.WriteAllText(Path.Combine(Output, "scale-proof.txt"), FormattableString.Invariant($"{startingScale:R} {largestScale:R}\n"));
                 }
             }
             opening?.Tick(frame);
@@ -384,7 +386,15 @@ namespace RerunXR.Spikes.Editor
                 ReplayEvidence.Append(frame.ToString(CultureInfo.InvariantCulture)).Append(',')
                     .AppendLine(cursor.ToString(CultureInfo.InvariantCulture));
             }
-            Shader.SetGlobalFloat("_StoreReelSkyTime", (Frames.Take(shot).Sum() + frame) / (float)Fps);
+            int start = shot switch
+            {
+                4 => Frames.Take(4).Sum() + Frames[6],
+                6 => Frames.Take(4).Sum(),
+                7 => Frames.Take(shot).Sum() - 3,
+                8 => Frames.Take(shot).Sum() - 8,
+                _ => Frames.Take(shot).Sum()
+            };
+            Shader.SetGlobalFloat("_StoreReelSkyTime", (start + frame) / (float)Fps);
             var previous = camera.targetTexture;
             var active = RenderTexture.active;
             var mapRoot = owner.MapBase.gameObject;
@@ -399,8 +409,15 @@ namespace RerunXR.Spikes.Editor
                 Canvas.ForceUpdateCanvases();
                 camera.targetTexture = target;
                 owner.RenderForReview();
+                if (shot == 1) owner.GetComponent<WristTimeline>()?.HideImmediately();
                 hands?.Draw();
                 interaction?.Draw();
+                if (shot == 7 && frame >= 55)
+                {
+                    var menu = owner.ConnectionWizard.gameObject;
+                    var opacity = menu.GetComponent<CanvasGroup>() ?? menu.AddComponent<CanvasGroup>();
+                    opacity.alpha = 1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(55, 72, frame));
+                }
                 if (hideWorkspace)
                 {
                     foreach (var panel in workspacePanels) panel.enabled = false;

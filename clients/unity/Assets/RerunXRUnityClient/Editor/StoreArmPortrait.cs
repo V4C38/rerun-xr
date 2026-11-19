@@ -1,8 +1,8 @@
 #if UNITY_EDITOR
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using RerunXR.Presentation;
-using TMPro;
 using UnityEngine;
 
 namespace RerunXR.Spikes.Editor
@@ -11,7 +11,9 @@ namespace RerunXR.Spikes.Editor
     {
         readonly WorkspacePresenter owner;
         readonly ExampleHero hero;
-        readonly TextMeshPro title;
+        readonly NarrativeScreen narration;
+        readonly MotionSystem narrationMotion;
+        bool replayRevealed;
         readonly Vector3 armAnchor;
         readonly Vector3 portraitPosition;
         readonly Vector3 workcellCenter;
@@ -20,12 +22,15 @@ namespace RerunXR.Spikes.Editor
         readonly float contentScale;
         readonly float timelineSpeed;
         readonly MotionSystem[] panelDrivers;
+        readonly Dictionary<Canvas, bool> readmeCanvases = new Dictionary<Canvas, bool>();
         readonly Quaternion portraitFacing;
-        const int PortraitFrames = 30;
+        readonly int cameraMask;
+        const float PortraitDrop = .34f;
+        const int PortraitFrames = 50;
         const int ReplayFrames = 85;
         const float LastFrame = PortraitFrames + ReplayFrames - 1;
 
-        public bool Ready => hero.EditorCaptureReady;
+        public bool Ready => hero.EditorCaptureReady && narration.RevealStarted && narration.ContentSeconds >= 1f;
 
         public StoreArmPortrait(WorkspacePresenter owner)
         {
@@ -69,42 +74,44 @@ namespace RerunXR.Spikes.Editor
             portraitFacing = Quaternion.Euler(0, -14, 0);
             PlaceCamera(0, 0);
 
+            var profile = ExampleIntroduction.For("ur5-hanoi");
+            narration = new GameObject("Store reel UR5e introduction", typeof(RectTransform)).AddComponent<NarrativeScreen>();
+            narration.Initialize(camera, owner.theme);
+            narrationMotion = narration.GetComponent<MotionSystem>();
+            PositionNarration();
+            narration.Show("Bringing Physical AI to life", UiLocalization.Text("Continue"), BeginReplayReveal, withHero: true);
+            narration.ConfigureEditorHeadline(58f, 250f);
+            narration.BeginNarrationReveal(narration.NarrationRevision);
+
             hero = new GameObject("Store reel UR5e model").AddComponent<ExampleHero>();
-            hero.Initialize(owner.Onboarding.Narration, owner.theme);
-            hero.EditorCapturePose = new Pose(armAnchor - Vector3.up * .15f, portraitFacing);
+            hero.Initialize(narration, owner.theme);
+            hero.EditorCapturePose = new Pose(armAnchor - Vector3.up * PortraitDrop, portraitFacing);
             hero.EditorCaptureScale = .98f;
             hero.EditorCaptureLabelOffset = (index, target) =>
             {
                 float depth = camera.WorldToViewportPoint(target).z;
                 return camera.ViewportToWorldPoint(
-                    new Vector3(index == 0 ? .18f : .68f, index == 0 ? .59f : .43f, depth)) - target;
+                    new Vector3(index == 0 ? .18f : .68f, index == 0 ? .50f : .34f, depth)) - target;
             };
-            hero.Show(ExampleIntroduction.For("ur5-hanoi"));
-
-            title = new GameObject("Store reel UR5e title").AddComponent<TextMeshPro>();
-            title.font = Resources.Load<TMP_FontAsset>("RerunXR/Fonts/Inter-Medium-SDF");
-            title.alignment = TextAlignmentOptions.Center;
-            title.text = "UR5e";
-            title.fontSize = 12;
-            title.color = new Color(.9f, .94f, 1);
-            title.ForceMeshUpdate();
-            PositionTitle();
+            hero.Show(profile);
+            narration.ApplyEditorTypewriter(0);
+            cameraMask = camera.cullingMask;
+            camera.cullingMask &= ~(1 << NarrativeBackdropFeature.OrbLayer);
         }
 
         public void FramePortrait(int frame)
         {
             PlaceCamera(frame / LastFrame, 0);
-            PositionTitle();
+            PositionNarration();
+            narration.ApplyEditorTypewriter(Mathf.Max(0, (frame - 2) / 30f));
         }
 
-        void PositionTitle()
+        void PositionNarration()
         {
             var camera = owner.view;
-            const float titleDepth = 1;
-            float frameWidth = 2 * titleDepth * Mathf.Tan(camera.fieldOfView * .5f * Mathf.Deg2Rad) * camera.aspect;
-            title.transform.SetPositionAndRotation(
-                camera.ViewportToWorldPoint(new Vector3(.49f, .88f, titleDepth)), camera.transform.rotation);
-            title.transform.localScale = Vector3.one * (frameWidth * .13f / Mathf.Max(title.textBounds.size.x, .001f));
+            const float depth = 1.42f;
+            narrationMotion.SnapPose(camera.ViewportToWorldPoint(new Vector3(.5f, .55f, depth)),
+                camera.transform.rotation, .001f, true);
         }
 
         void PlaceCamera(float progress, float reveal)
@@ -138,25 +145,21 @@ namespace RerunXR.Spikes.Editor
                 float depth = Vector3.Dot(relative, direction);
                 distance = Mathf.Max(distance, depth + Mathf.Max(horizontal, vertical) * 1.07f);
             }
+            fitAim -= Vector3.up * .10f;
             var widePosition = fitAim + distance * direction;
             camera.transform.position = Vector3.Lerp(workcellCenter + offset, widePosition, reveal);
             camera.transform.LookAt(Vector3.Lerp(portraitAim, fitAim, reveal), Vector3.up);
-            camera.fieldOfView = Mathf.Lerp(39, 48, reveal);
+            camera.fieldOfView = Mathf.Lerp(39, 45.5f, reveal);
         }
 
         public void RevealReplay(int frame)
         {
             PlaceCamera((frame + PortraitFrames) / LastFrame, Mathf.SmoothStep(0, 1, (frame - 5) / 28f));
             hero.EditorCapturePose = new Pose(
-                Vector3.Lerp(armAnchor - Vector3.up * .15f, armAnchor, Mathf.SmoothStep(0, 1, frame / 20f)),
+                Vector3.Lerp(armAnchor - Vector3.up * PortraitDrop, armAnchor, Mathf.SmoothStep(0, 1, frame / 20f)),
                 portraitFacing);
-            if (frame == 0)
-            {
-                hero.Hide();
-                title.gameObject.SetActive(false);
-                owner.motion.OpeningHeld = false;
-                owner.motion.PrepareContentReveal();
-            }
+            if (frame == 0) BeginReplayReveal();
+            HideReadme();
 
             float growth = Mathf.SmoothStep(1, 1.24f, (frame - 17) / 48f);
             var spatial = owner.motion.SpatialPresentation;
@@ -174,11 +177,41 @@ namespace RerunXR.Spikes.Editor
                 driver.TransitionSpeed = 2.5f;
         }
 
+        void HideReadme()
+        {
+            void Hide(Transform surface)
+            {
+                var canvas = surface != null ? surface.GetComponent<Canvas>() : null;
+                if (canvas == null) return;
+                if (!readmeCanvases.ContainsKey(canvas))
+                    readmeCanvases.Add(canvas, canvas.enabled);
+                canvas.enabled = false;
+            }
+
+            Hide(owner.GetComponent<WorkspaceOverview>()?.Surface);
+            foreach (var panel in owner.TextPanels)
+                if (panel.OverviewCandidate) Hide(panel.transform);
+        }
+
+        void BeginReplayReveal()
+        {
+            if (replayRevealed) return;
+            replayRevealed = true;
+            hero.Hide();
+            narration.HideImmediately();
+            owner.motion.OpeningHeld = false;
+            owner.motion.PrepareContentReveal();
+        }
+
         public void Dispose()
         {
+            owner.view.cullingMask = cameraMask;
+            foreach (var entry in readmeCanvases)
+                if (entry.Key != null) entry.Key.enabled = entry.Value;
             hero.HideImmediately();
             UnityEngine.Object.Destroy(hero.gameObject);
-            UnityEngine.Object.Destroy(title.gameObject);
+            narration.HideImmediately();
+            UnityEngine.Object.Destroy(narration.gameObject);
             if (owner.motion.TimelineDriver != null)
                 owner.motion.TimelineDriver.TransitionSpeed = timelineSpeed;
             foreach (var driver in panelDrivers)

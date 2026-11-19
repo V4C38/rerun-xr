@@ -26,7 +26,6 @@ SOURCE = ("https://huggingface.co/datasets/georghess/pandaset/resolve/"
           "53f4a13073719592d42a4fbf991e673be2f7cf1e/pandaset.zip")
 LIDAR = "pandaset/001/lidar/"
 CUBOIDS = "pandaset/001/annotations/cuboids/"
-CROSSING_CAR = "8de8c466-c0b7-48c1-8218-693636888bf6"
 ALLOWED_PICKLE_GLOBALS = {
     ("builtins", "slice"),
     ("numpy", "ndarray"),
@@ -141,7 +140,7 @@ def recurring_returns(scans):
 
 
 def write_vehicle_track(destination, raw, archive, poses, timestamps):
-    """Export PandaSet's measured fused cuboid centers for the crossing car."""
+    """Export the recording LiDAR trajectory and nearby measured object bounds."""
     cuboid_cache = raw / "cuboids"
     cuboid_cache.mkdir(exist_ok=True)
     frames = range(27, 73)
@@ -150,21 +149,36 @@ def write_vehicle_track(destination, raw, archive, poses, timestamps):
         files = list(pool.map(lambda entry: extract(entry, cuboid_cache), entries))
     anchor = np.array([poses[40]["position"][axis] for axis in "xyz"])
     cursor = []
-    roof = []
+    lidar_origin = []
+    objects = {}
     for frame, path in zip(frames, files):
         with gzip.open(path, "rb") as stream:
             cuboids = ScanUnpickler(stream).load()
-        match = cuboids[(cuboids["uuid"] == CROSSING_CAR) & (cuboids["label"] == "Car")
-                        & (cuboids["cuboids.sensor_id"] == -1)]
-        if len(match) != 1:
-            raise ValueError(f"PandaSet crossing car annotation missing or ambiguous at frame {frame}")
-        row = match.iloc[0]
-        point = np.array([row[f"position.{axis}"] for axis in "xyz"]) - anchor
-        point[2] += row["dimensions.z"] / 2
+        position = np.array([poses[frame]["position"][axis] for axis in "xyz"]) - anchor
         cursor.append(round((timestamps[frame] - timestamps[0]) * 1e9))
-        roof.append(dict(zip("xyz", point.tolist())))
-    result = {"source": SOURCE, "sequence": "001", "cuboid_id": CROSSING_CAR,
-              "cursor": cursor, "roof": roof}
+        lidar_origin.append(dict(zip("xyz", position.tolist())))
+        for _, box in cuboids[cuboids["cuboids.sensor_id"] == -1].iterrows():
+            if box["label"] not in {"Car", "Truck", "Pickup Truck", "Bus", "Motorcycle", "Pedestrian"}:
+                continue
+            center = np.array([box[f"position.{axis}"] for axis in "xyz"]) - anchor
+            if np.linalg.norm(center[:2]) > 43 or np.linalg.norm(center[:2] - position[:2]) > 50:
+                continue
+            item = objects.setdefault(box["uuid"], {"cursor": [], "center": [], "size": [], "yaw": []})
+            item["cursor"].append(cursor[-1])
+            item["center"].append(dict(zip("xyz", center.tolist())))
+            item["size"].append({axis: float(box[f"dimensions.{axis}"]) for axis in "xyz"})
+            item["yaw"].append(float(box["yaw"]))
+    reference = 20
+    candidates = [track for track in objects.values()
+                  if all(value in track["cursor"] for value in cursor[reference:37])]
+    def distance_to_lidar(track):
+        point = track["center"][track["cursor"].index(cursor[reference])]
+        return sum((point[axis] - lidar_origin[reference][axis]) ** 2 for axis in "xy")
+    boxes = sorted(candidates, key=distance_to_lidar)[:8]
+    if len(boxes) < 8:
+        raise ValueError("Insufficient nearby PandaSet cuboids for the annotated pullback")
+    result = {"source": SOURCE, "sequence": "001", "trajectory": "lidar/poses.json",
+              "cursor": cursor, "lidarOrigin": lidar_origin, "boxes": boxes}
     (destination / "vehicle-track.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
@@ -175,7 +189,7 @@ def main():
     parser.add_argument("--reference-map", action="store_true",
                         help="Add repeatedly measured LiDAR returns as a dim reference map")
     parser.add_argument("--vehicle-track-only", action="store_true",
-                        help="Write the source-grounded car track beside an existing replay package")
+                        help="Write the LiDAR source track and object bounds beside an existing replay package")
     options = parser.parse_args()
     raw = options.raw_cache or options.destination / "raw"
     options.destination.mkdir(parents=True, exist_ok=True)

@@ -119,18 +119,38 @@ namespace RerunXR.Presentation
         /// <summary>The first actual PCM playback receipt starts the same visual reveal.</summary>
         public void BeginNarrationReveal(long revision){if(requested&&revision==NarrationRevision&&!revealStarted){revealStarted=true;revealAge=0;}}
         public bool RevealStarted=>revealStarted;
-        static void RevealCharacters(TMP_Text text,float age,float disappear)
+        static void RevealCharacters(TMP_Text text,float age,float disappear,float staggerDuration=.24f,float fadeDuration=.24f)
         {
             text.ForceMeshUpdate();int count=text.textInfo.characterCount;
             for(int i=0;i<count;i++){
                 var character=text.textInfo.characterInfo[i];if(!character.isVisible)continue;
-                float stagger=i*.24f/Mathf.Max(1,count);
-                float alpha=Mathf.SmoothStep(0,1,(age-stagger)/.24f)*(1-Mathf.SmoothStep(0,1,(disappear-stagger*.35f)/.22f));
+                float stagger=i*staggerDuration/Mathf.Max(1,count);
+                float alpha=Mathf.SmoothStep(0,1,(age-stagger)/fadeDuration)*(1-Mathf.SmoothStep(0,1,(disappear-stagger*.35f)/.22f));
                 var colors=text.textInfo.meshInfo[character.materialReferenceIndex].colors32;
                 for(int j=0;j<4;j++)colors[character.vertexIndex+j].a=(byte)(255*alpha);
             }
             text.UpdateVertexData(TMP_VertexDataUpdateFlags.Colors32);
         }
+#if UNITY_EDITOR
+        const float EditorTypewriterStagger = 1.04f;
+        const float EditorTypewriterFade = .065f;
+        float? editorTypewriterAge;
+
+        public void ConfigureEditorHeadline(float fontSize, float verticalPosition)
+        {
+            copy.fontSize = fontSize;
+            copy.textWrappingMode = TextWrappingModes.NoWrap;
+            copy.rectTransform.anchoredPosition = new Vector2(0, verticalPosition);
+            textBackdrop.rectTransform.anchoredPosition = copy.rectTransform.anchoredPosition;
+        }
+
+        public void ApplyEditorTypewriter(float age)
+        {
+            editorTypewriterAge = age;
+            copy.color = Color.white;
+            RevealCharacters(copy, age, -1, EditorTypewriterStagger, EditorTypewriterFade);
+        }
+#endif
         void OnEnable(){UiLocalization.Changed+=RefreshLanguage;}
         void RefreshLanguage(){if(AuthoredLineId==null||!requested)return;readingLaneChosen=false;copy.text=AuthoredNarrationCatalogue.Current.Get(AuthoredLineId).Text;Retired?.Invoke(this);NarrationRevision++;primaryAnnounced=false;revealStarted=false;revealAge=0;}
         void OnDisable(){UiLocalization.Changed-=RefreshLanguage;Retired?.Invoke(this);}
@@ -146,7 +166,17 @@ namespace RerunXR.Presentation
             var position=Vector3.SmoothDamp(motion.targetPosition,target,ref velocity,.8f);
             var rotation=Quaternion.Slerp(motion.targetRotation,Quaternion.LookRotation(direction),1-Mathf.Exp(-dt/.8f));motion.SetFullPose(position,rotation,.001f);
             group.alpha=requested?1:1-Mathf.SmoothStep(0,1,hideAge/.34f);
-            var c=theme.tutorialAccent;c.a=revealStarted?1:0;copy.color=c;RevealCharacters(copy,revealStarted?revealAge:-1,requested?-1:hideAge);
+            var c=theme.tutorialAccent;c.a=revealStarted?1:0;copy.color=c;
+#if UNITY_EDITOR
+            if (editorTypewriterAge.HasValue)
+            {
+                copy.color = Color.white;
+                RevealCharacters(copy, editorTypewriterAge.Value, requested ? -1 : hideAge,
+                    EditorTypewriterStagger, EditorTypewriterFade);
+            }
+            else
+#endif
+                RevealCharacters(copy,revealStarted?revealAge:-1,requested?-1:hideAge);
             var bodyColor=theme.text;bodyColor.a=revealStarted?Mathf.SmoothStep(0,1,revealAge/.35f):0;bodyCopy.color=bodyColor;
             c.a=1-Mathf.SmoothStep(0,1,copyAge/.28f);outgoing.color=c;bodyColor.a=c.a;outgoingBody.color=bodyColor;
             canvas.enabled=Visible;NarrativeBackdropFeature.SetLayer(transform);MenuOverlay.Apply(transform);

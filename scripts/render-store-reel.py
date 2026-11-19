@@ -9,9 +9,9 @@ import subprocess
 from PIL import Image
 
 FPS = 30
-WIDTH, HEIGHT = 2560, 1440
+WIDTH, HEIGHT = 2160, 1440
 RATE = 48000
-CUT_FRAMES = (0, 112, 191, 221, 286, 355, 391, 504, 547, 630)
+CUT_FRAMES = (0, 112, 191, 221, 286, 367, 480, 555, 630)
 DURATION = CUT_FRAMES[-1] / FPS
 MUSIC_SHA256 = '73f5628439c4ebb2a3242f1cf40a194ce3c552caad155646c32dce8b02337d09'
 MUSIC_CREDIT = (
@@ -39,7 +39,7 @@ def render(capture, output, music):
             raise ValueError('Music file differs from the credited CC0 source. See docs/PICO_STORE_REEL.md.')
 
     frames = [end - start for start, end in zip(CUT_FRAMES, CUT_FRAMES[1:])]
-    shots = [capture / f'shot-{index:02}.mp4' for index in range(1, len(frames) + 1)]
+    shots = [capture / f'shot-{index:02}.mp4' for index in (1, 2, 3, 4, 5, 7, 8, 9)]
     for shot, expected in zip(shots, frames):
         stream = probe(shot)['streams'][0]
         actual = (stream['width'], stream['height'], stream['avg_frame_rate'], int(stream['nb_frames']))
@@ -52,7 +52,7 @@ def render(capture, output, music):
     inputs = [arg for shot in shots for arg in ('-threads', '2', '-i', shot)]
     last = len(shots) - 1
     graph = ''.join(f'[{i}:v]setpts=PTS-STARTPTS,setsar=1[v{i}];' for i in range(last))
-    graph += f'[{last}:v]trim=start_frame=6,setpts=PTS-STARTPTS,setsar=1,tpad=stop=6:stop_mode=clone[v{last}];'
+    graph += f'[{last}:v]setpts=PTS-STARTPTS,setsar=1[v{last}];'
     graph += ''.join(f'[v{i}]' for i in range(len(shots))) + f'concat=n={len(shots)}:v=1:a=0[out]'
     ffmpeg(*inputs, '-i', music,
            '-filter_complex_threads', 2, '-filter_complex', graph, '-map', '[out]', '-map', f'{len(shots)}:a',
@@ -62,7 +62,7 @@ def render(capture, output, music):
            '-c:v', 'libx264', '-threads', '6', '-crf', 16, '-maxrate', '22M', '-bufsize', '36M', '-preset', 'fast',
            '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
            '-movflags', '+faststart', '-t', DURATION, video)
-    ffmpeg('-ss', '4.6', '-i', video, '-frames:v', 1, '-q:v', 2, cover)
+    ffmpeg('-ss', '4.6', '-i', video, '-vf', 'pad=2560:1440:200:0:color=0x404040', '-frames:v', 1, '-q:v', 2, cover)
 
 
     metadata = probe(video)
@@ -71,7 +71,7 @@ def render(capture, output, music):
     if float(metadata['format']['duration']) != DURATION or video.stat().st_size > 100_000_000:
         raise ValueError('Output must be exactly 21 seconds and no larger than 100 MB')
     with Image.open(cover) as image:
-        if image.size != (WIDTH, HEIGHT) or cover.stat().st_size > 5_000_000:
+        if image.size != (2560, HEIGHT) or cover.stat().st_size > 5_000_000:
             raise ValueError('Cover must be 2560×1440 and no larger than 5 MB')
     subprocess.run(['ffmpeg', '-v', 'error', '-xerror', '-i', video, '-f', 'null', '-'], check=True)
     print(json.dumps({'video': str(video), 'duration': DURATION, 'bytes': video.stat().st_size,

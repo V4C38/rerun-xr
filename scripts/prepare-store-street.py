@@ -25,6 +25,8 @@ import rerun as rr
 SOURCE = ("https://huggingface.co/datasets/georghess/pandaset/resolve/"
           "53f4a13073719592d42a4fbf991e673be2f7cf1e/pandaset.zip")
 LIDAR = "pandaset/001/lidar/"
+CUBOIDS = "pandaset/001/annotations/cuboids/"
+CROSSING_CAR = "8de8c466-c0b7-48c1-8218-693636888bf6"
 ALLOWED_PICKLE_GLOBALS = {
     ("builtins", "slice"),
     ("numpy", "ndarray"),
@@ -99,7 +101,12 @@ def extract(info, raw):
         raise ValueError(f"Unexpected PandaSet ZIP header for {info.filename}")
     payload_start = 30 + name_length + extra_length
     compressed = data[payload_start:payload_start + info.compress_size]
-    value = zlib.decompress(compressed, -15)
+    if info.compress_type == zipfile.ZIP_STORED:
+        value = compressed
+    elif info.compress_type == zipfile.ZIP_DEFLATED:
+        value = zlib.decompress(compressed, -15)
+    else:
+        raise ValueError(f"Unsupported PandaSet ZIP compression for {info.filename}")
     if len(value) != info.file_size or zlib.crc32(value) != info.CRC:
         raise ValueError(f"Corrupt PandaSet archive entry {info.filename}")
     target.write_bytes(value)
@@ -133,12 +140,42 @@ def recurring_returns(scans):
     return ((voxel - 255.5) * cell).astype(np.float32)
 
 
+def write_vehicle_track(destination, raw, archive, poses, timestamps):
+    """Export PandaSet's measured fused cuboid centers for the crossing car."""
+    cuboid_cache = raw / "cuboids"
+    cuboid_cache.mkdir(exist_ok=True)
+    frames = range(27, 73)
+    entries = [archive.getinfo(f"{CUBOIDS}{frame:02}.pkl.gz") for frame in frames]
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        files = list(pool.map(lambda entry: extract(entry, cuboid_cache), entries))
+    anchor = np.array([poses[40]["position"][axis] for axis in "xyz"])
+    cursor = []
+    roof = []
+    for frame, path in zip(frames, files):
+        with gzip.open(path, "rb") as stream:
+            cuboids = ScanUnpickler(stream).load()
+        match = cuboids[(cuboids["uuid"] == CROSSING_CAR) & (cuboids["label"] == "Car")
+                        & (cuboids["cuboids.sensor_id"] == -1)]
+        if len(match) != 1:
+            raise ValueError(f"PandaSet crossing car annotation missing or ambiguous at frame {frame}")
+        row = match.iloc[0]
+        point = np.array([row[f"position.{axis}"] for axis in "xyz"]) - anchor
+        point[2] += row["dimensions.z"] / 2
+        cursor.append(round((timestamps[frame] - timestamps[0]) * 1e9))
+        roof.append(dict(zip("xyz", point.tolist())))
+    result = {"source": SOURCE, "sequence": "001", "cuboid_id": CROSSING_CAR,
+              "cursor": cursor, "roof": roof}
+    (destination / "vehicle-track.json").write_text(json.dumps(result, indent=2) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--raw-cache", type=Path, help="Reuse cached PandaSet sequence 001 members")
     parser.add_argument("--reference-map", action="store_true",
                         help="Add repeatedly measured LiDAR returns as a dim reference map")
+    parser.add_argument("--vehicle-track-only", action="store_true",
+                        help="Write the source-grounded car track beside an existing replay package")
     options = parser.parse_args()
     raw = options.raw_cache or options.destination / "raw"
     options.destination.mkdir(parents=True, exist_ok=True)
@@ -150,8 +187,11 @@ def main():
         scans = [archive.getinfo(f"{LIDAR}{frame:02}.pkl.gz") for frame in range(80)]
         poses, timestamps = [extract(archive.getinfo(f"{LIDAR}{name}.json"), raw)
                              for name in ("poses", "timestamps")]
-    poses = json.loads(poses.read_text())
-    timestamps = json.loads(timestamps.read_text())
+        poses = json.loads(poses.read_text())
+        timestamps = json.loads(timestamps.read_text())
+        if options.vehicle_track_only:
+            write_vehicle_track(options.destination, raw, archive, poses, timestamps)
+            return
     anchor = np.array([poses[40]["position"][axis] for axis in "xyz"])
     rr.init("pandaset-001-store-reel")
     rr.save(options.destination / "street.rrd")

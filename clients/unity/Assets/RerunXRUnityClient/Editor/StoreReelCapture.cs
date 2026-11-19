@@ -19,10 +19,10 @@ namespace RerunXR.Spikes.Editor
     public static class StoreReelCapture
     {
         const string Key = "rerunxr.store.reel";
-        const int Width = 2560, Height = 1440, Fps = 30;
+        const int Width = 2160, Height = 1440, Fps = 30;
         static readonly string[] Sources =
             { "nuscenes", "go2-moving", "ur5-hanoi", "ur5-hanoi", "hocap", "hocap", "openneuro-mri", "openneuro-mri", "openneuro-mri" };
-        static readonly int[] Frames = { 112, 79, 30, 65, 69, 36, 113, 43, 83 };
+        static readonly int[] Frames = { 112, 79, 30, 65, 81, 0, 113, 75, 75 };
         static readonly float[] Angles = { -20, -9, -20, 28, -22, 14, 23, 0, 8 };
         static readonly double[] Fractions = { .37, .38, .42, .42, .50, .50, .50, .50, .50 };
 
@@ -96,6 +96,7 @@ namespace RerunXR.Spikes.Editor
                 owner.view.aspect = (float)Width / Height;
                 owner.GetComponent<TimelinePointerInput>().enabled = false;
                 WorkspacePassthrough.CaptureGradient = true;
+                Shader.SetGlobalFloat("_StoreReelSkyStrength", 1);
                 captureTheme = UnityEngine.Object.Instantiate(owner.theme);
                 captureTheme.backgroundBottom = new Color(.25f, .25f, .25f);
                 captureTheme.backgroundTop = new Color(.52f, .52f, .52f);
@@ -235,6 +236,7 @@ namespace RerunXR.Spikes.Editor
                     hands?.Dispose();
                     hands = null;
                     owner.Manipulator.enabled = true;
+                    if (shot == 4 && lastShot > 5) shot++;
                     if (shot++ == lastShot) Finish(null);
                     else { stage = frame = settled = 0; }
                     break;
@@ -245,7 +247,7 @@ namespace RerunXR.Spikes.Editor
         {
             var value = Environment.GetEnvironmentVariable(variable);
             if (string.IsNullOrEmpty(value)) return fallback;
-            if (int.TryParse(value, out int number) && number >= 1 && number <= Frames.Length)
+            if (int.TryParse(value, out int number) && number >= 1 && number <= Frames.Length && Frames[number - 1] > 0)
                 return number;
             throw new InvalidOperationException($"Invalid shot number in {variable}.");
         }
@@ -283,7 +285,6 @@ namespace RerunXR.Spikes.Editor
                 endArtwork.Initialize(root.transform, owner.theme);
             }
             if (shot is >= 4 and <= 7) interaction = new StoreReelInteraction(owner, shot);
-            if (shot == 5) frame = -Frames[4];
             if (shot != 1) return;
             owner.Manipulator.enabled = false;
             startingScale = smallestScale = owner.Manipulator.ContentScale;
@@ -298,19 +299,22 @@ namespace RerunXR.Spikes.Editor
             var camera = owner.view;
             var center = initialCenter;
             float radius = initialRadius;
+            if (shot == 2) armHero?.FramePortrait(frame);
             if (shot == 3 && armHero != null)
                 armHero.RevealReplay(frame);
             if (shot is not (0 or 2) && armHero == null)
             {
                 float move = Mathf.SmoothStep(0, 1, progress);
-                float azimuth = Angles[shot] + (shot is 4 or 5 ? Mathf.Lerp(-4, 5, move) : 0);
+                float direction = shot % 2 == 0 ? -1 : 1;
+                float azimuth = Angles[shot] + direction * Mathf.Lerp(-4, 4, move);
+                float elevation = (shot == 4 ? 2.1f : 1.35f) + .08f * Mathf.Sin(progress * Mathf.PI);
                 var offset = Quaternion.Euler(0, azimuth, 0) *
-                    new Vector3(0, radius * (shot is 4 or 5 ? 2.1f : 1.35f), -radius * (shot == 1 ? 2.65f : 3.4f));
+                    new Vector3(0, radius * elevation, -radius * (shot == 1 ? 2.52f : 3.4f));
                 camera.transform.position = center + offset;
                 camera.transform.LookAt(center + Vector3.up * radius * (shot == 6 ? .65f : .2f));
                 camera.fieldOfView = shot switch
                 {
-                    1 => Mathf.Lerp(45, 42, Mathf.InverseLerp(.55f, 1, progress)),
+                    1 => Mathf.Lerp(43, 41, Mathf.InverseLerp(.55f, 1, progress)),
                     2 or 3 => 33,
                     4 or 5 => 40,
                     _ => 45
@@ -318,7 +322,7 @@ namespace RerunXR.Spikes.Editor
             }
             if (shot == 1)
             {
-                float reach = Mathf.Clamp(radius * 1.5f, .52f, .95f);
+                float reach = Mathf.Clamp(radius * 1.65f, .64f, .98f);
                 var midpoint = camera.transform.position + camera.transform.forward * reach - camera.transform.up * .10f;
                 float halfSpan = Mathf.Lerp(.255f, .095f, Mathf.SmoothStep(0, 1,
                     Mathf.InverseLerp(0f, .49f, progress)));
@@ -346,9 +350,13 @@ namespace RerunXR.Spikes.Editor
             }
             opening?.Tick(frame);
             if (endArtwork != null)
-                endArtwork.Boot(Mathf.Lerp(.95f, 2.27f, progress));
+            {
+                endArtwork.transform.parent.localRotation = Quaternion.Euler(
+                    Mathf.Lerp(-1f, .75f, progress), Mathf.Lerp(-3f, 3f, progress), 0);
+                endArtwork.Boot(Mathf.Lerp(.22f, 2.27f, progress));
+            }
             interaction?.Frame(camera, progress);
-            interaction?.Step(shot == 5 ? frame + Frames[4] : frame);
+            interaction?.Step(frame);
             if (frame < 0)
             {
                 frame++;
@@ -367,14 +375,11 @@ namespace RerunXR.Spikes.Editor
                 ReplayEvidence.Append(frame.ToString(CultureInfo.InvariantCulture)).Append(',')
                     .AppendLine(cursor.ToString(CultureInfo.InvariantCulture));
             }
+            Shader.SetGlobalFloat("_StoreReelSkyTime", (Frames.Take(shot).Sum() + frame) / (float)Fps);
             var previous = camera.targetTexture;
             var active = RenderTexture.active;
-            var panels = shot == 3
-                ? owner.GetComponentsInChildren<Canvas>().Where(canvas => canvas.enabled).ToArray()
-                : Array.Empty<Canvas>();
             try
             {
-                foreach (var panel in panels) panel.enabled = false;
                 Canvas.ForceUpdateCanvases();
                 camera.targetTexture = target;
                 owner.RenderForReview();
@@ -390,7 +395,6 @@ namespace RerunXR.Spikes.Editor
             }
             finally
             {
-                foreach (var panel in panels) panel.enabled = true;
                 camera.targetTexture = previous;
                 RenderTexture.active = active;
             }
@@ -403,6 +407,7 @@ namespace RerunXR.Spikes.Editor
             ReviewCaptureClock.Uninstall();
             PresentationTime.Capturing = false;
             WorkspacePassthrough.CaptureGradient = false;
+            Shader.SetGlobalFloat("_StoreReelSkyStrength", 0);
             if (encoder != null)
             {
                 if (!encoder.HasExited) encoder.Kill();

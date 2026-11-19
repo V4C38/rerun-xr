@@ -32,16 +32,18 @@ namespace RerunXR.Spikes.Editor
         readonly long initialLayer;
         readonly int mriDimension;
         readonly SceneEntity volume;
-        Vector3 mriCameraPosition, mriPanelPosition;
-        float mriPanelScale;
+        Vector3 mriCameraPosition;
+        float mriPanelDepth;
         Quaternion mriCameraRotation;
         bool mriFramed;
         readonly Canvas[] hiddenMriCanvases;
-        readonly PanelWindowController hiddenWindow;
-        readonly Transform panelBrowser;
-        readonly Rect panelButton;
-        bool wasPinching, capturedSlice, carouselPressed;
-        readonly int firstCarouselIndex;
+        readonly TensorPanelRenderer[] mriSidePanels;
+        readonly Transform[] mriHiddenRailGraphics;
+        readonly Vector3[] mriRailGraphicScales;
+        readonly Vector3 tabletopCenter;
+        readonly float tabletopScale;
+        float tabletopPeak;
+        bool wasPinching, capturedSlice;
         static readonly FieldInfo CarouselIndex = typeof(RerunXR.Presentation.Connectivity.ConnectWizard)
             .GetField("carouselIndex", Private);
 
@@ -55,19 +57,9 @@ namespace RerunXR.Spikes.Editor
 
             if (shot is 4 or 5)
             {
-                var cameraViews = owner.Session.Scene.Representations
-                    .Where(entity => entity.kind is "image" or "image_overlay_panel" or "video")
-                    .Select(entity => entity.view_id).Distinct().OrderBy(id => id);
-                hiddenWindow = cameraViews.Select(PanelMotion.ViewTransform)
-                    .Select(view => view?.GetComponent<PanelWindowController>())
-                    .Where(window => window != null && !window.Closed && !window.Minimized && window.CanMinimize)
-                    .OrderByDescending(window => Vector3.Dot(window.Target.position - owner.MapBase.Center,
-                        owner.view.transform.right)).FirstOrDefault();
-                Require(hiddenWindow != null, "could not stage a recorded camera panel");
-                hiddenWindow.ToggleMinimized();
-                Require(hiddenWindow.Minimized, "recorded camera panel did not minimize");
-                panelBrowser = hiddenWindow.ControlFrame;
-                panelButton = hiddenWindow.RestoreRect;
+                tabletopCenter = owner.MapBase.Center;
+                tabletopScale = tabletopPeak = owner.Manipulator.ContentScale;
+                owner.Manipulator.enabled = false;
             }
             if (shot == 6)
             {
@@ -85,10 +77,21 @@ namespace RerunXR.Spikes.Editor
                 Require(slice != null, "MRI has no axial slice control");
                 mriPanelMotion = slice.GetComponent<MotionSystem>();
                 Require(mriPanelMotion != null, "MRI slice is missing panel motion");
+                mriSidePanels = owner.TensorPanels.Where(panel => panel != slice &&
+                    panel.Entity?.entity_idx == volume.entity_idx && panel.GetComponent<MotionSystem>() != null)
+                    .OrderBy(panel => panel.ViewId).Take(2).ToArray();
+                Require(mriSidePanels.Length == 2, "MRI has no orthogonal side panels");
                 hiddenMriCanvases = PanelWindowController.Windows.Where(window => !window.Standalone &&
-                    window.Target != null && window.Target != slice.transform)
+                    window.Target != null && window.Target != slice.transform &&
+                    !mriSidePanels.Any(panel => window.Target == panel.transform))
                     .Select(window => window.Target.GetComponent<Canvas>())
                     .Where(canvas => canvas != null && canvas.enabled).ToArray();
+                mriHiddenRailGraphics = slice.GetComponentsInChildren<UnityEngine.UI.Graphic>(true)
+                    .Select(graphic => graphic.transform).Distinct()
+                    .Where(graphic => graphic != slice.transform &&
+                        graphic.name is not ("Slice slider" or "Slice progress" or "Slice thumb"))
+                    .ToArray();
+                mriRailGraphicScales = mriHiddenRailGraphics.Select(graphic => graphic.localScale).ToArray();
                 const float start = .86f;
                 initialLayer = (long)Math.Round(start * (slice.LayerCount - 1));
                 slice.SelectLayer(start);
@@ -96,22 +99,19 @@ namespace RerunXR.Spikes.Editor
             if (shot == 7)
             {
                 owner.ShowMainMenu();
-                firstCarouselIndex = (int)CarouselIndex.GetValue(owner.ConnectionWizard);
             }
             hand = new ReviewTrackedHandPose(owner);
         }
 
-        internal void Frame(Camera camera)
+        internal void Frame(Camera camera, float progress = 0)
         {
             if (shot is 4 or 5)
             {
-                var map = owner.MapBase.Center;
-                var control = panelBrowser.TransformPoint(panelButton.center);
-                var center = Vector3.Lerp(map, control, .48f);
+                var center = tabletopCenter + Vector3.up * (owner.MapBase.WorldRadius * 1.06f);
                 var pose = camera.transform;
-                pose.position -= pose.forward * .34f;
+                pose.position -= pose.forward * .40f;
                 pose.LookAt(center);
-                camera.fieldOfView = 59;
+                camera.fieldOfView = 61;
                 return;
             }
             if (shot == 6)
@@ -127,22 +127,25 @@ namespace RerunXR.Spikes.Editor
                     float height = Mathf.Abs(matrix.m10) + Mathf.Abs(matrix.m11) + Mathf.Abs(matrix.m12);
                     var azimuth = Vector3.ProjectOnPlane(pose.position - center, Vector3.up).normalized;
                     var viewpoint = (azimuth + Vector3.up * .33f).normalized;
-                    float distance = height * 2.02f;
+                    float distance = height * 1.68f;
                     pose.position = center + viewpoint * distance;
-                    pose.LookAt(center - pose.right * (height * .095f));
+                    pose.LookAt(center - Vector3.up * (height * .1f));
                     mriCameraPosition = pose.position;
                     mriCameraRotation = pose.rotation;
 
-                    float panelDepth = distance * .92f;
-                    float frameWidth = 2 * panelDepth * Mathf.Tan(camera.fieldOfView * .5f * Mathf.Deg2Rad) * camera.aspect;
-                    mriPanelPosition = pose.position + pose.forward * panelDepth +
-                        pose.right * (frameWidth * .335f) - pose.up * (frameWidth * .045f);
-                    float rectWidth = slice.GetComponent<RectTransform>().rect.width;
-                    mriPanelScale = frameWidth * .25f / (rectWidth * slice.transform.parent.lossyScale.x);
+                    mriPanelDepth = distance * .92f;
                     mriFramed = true;
                 }
                 pose.SetPositionAndRotation(mriCameraPosition, mriCameraRotation);
-                mriPanelMotion.SnapPose(mriPanelPosition, mriCameraRotation, mriPanelScale, true);
+                camera.fieldOfView = Mathf.Lerp(43, 41, Mathf.SmoothStep(0, 1, progress));
+                foreach (var graphic in mriHiddenRailGraphics)
+                    if (graphic != null) graphic.localScale = Vector3.zero;
+                PlaceMriPanel(camera, mriPanelMotion, new Vector2(.5f, .145f), .36f,
+                    TensorPanelRenderer.SliceRect);
+                PlaceMriPanel(camera, mriSidePanels[0].GetComponent<MotionSystem>(),
+                    new Vector2(.16f, .54f), .245f, TensorPanelRenderer.PanelRect);
+                PlaceMriPanel(camera, mriSidePanels[1].GetComponent<MotionSystem>(),
+                    new Vector2(.84f, .54f), .245f, TensorPanelRenderer.PanelRect);
                 return;
             }
             if (shot != 7) return;
@@ -150,10 +153,21 @@ namespace RerunXR.Spikes.Editor
             var menuRect = menu.GetComponent<RectTransform>();
             float menuWidth = menuRect.rect.width * menu.lossyScale.x;
             if (menuWidth < .02f) return;
-            camera.fieldOfView = 39;
+            camera.fieldOfView = 35;
             float menuDistance = Mathf.Max(.62f, menuWidth / .75f);
-            camera.transform.SetPositionAndRotation(menu.position - menu.forward * menuDistance,
+            camera.transform.SetPositionAndRotation(menu.position - menu.forward * (menuDistance * .82f) - menu.up * .095f,
                 Quaternion.LookRotation(menu.forward, menu.up));
+        }
+
+        void PlaceMriPanel(Camera camera, MotionSystem motion, Vector2 viewport, float width, Rect localBounds)
+        {
+            var transform = camera.transform;
+            float frameWidth = 2 * mriPanelDepth *
+                Mathf.Tan(camera.fieldOfView * .5f * Mathf.Deg2Rad) * camera.aspect;
+            float worldScale = frameWidth * width / localBounds.width;
+            var position = camera.ViewportToWorldPoint(new Vector3(viewport.x, viewport.y, mriPanelDepth)) -
+                (transform.right * localBounds.center.x + transform.up * localBounds.center.y) * worldScale;
+            motion.SnapPose(position, mriCameraRotation, worldScale / motion.transform.parent.lossyScale.x, true);
         }
 
         Matrix4x4 VolumeMatrix() => owner.points.SceneMatrixFor(volume.view_id) *
@@ -163,22 +177,16 @@ namespace RerunXR.Spikes.Editor
         {
             switch (shot)
             {
-                case 5:
-                    // The second camera angle joins after the first angle's pinch.
-                    if (frame == 82 && hiddenWindow.Minimized) hiddenWindow.Open();
-                    break;
                 case 4:
-                    if (hiddenWindow.Minimized || frame <= 85)
-                        Aim(panelBrowser, panelButton.center, frame, 39, 73, 82);
-                    else
-                        hand.Hide();
+                case 5:
+                    ScaleTabletop(frame);
                     break;
                 case 6:
                     var fraction = (float)initialLayer / (slice.LayerCount - 1);
-                    float current = Mathf.Lerp(fraction, .41f, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(33, 94, frame)));
+                    float current = Mathf.Lerp(fraction, .41f, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(22, 78, frame)));
                     var bounds = TensorPanelRenderer.SliceRect;
                     float x = bounds.x + 10 + (bounds.width - 20) * current;
-                    Aim(slice.transform, new Vector2(x, bounds.center.y), frame, 4, 29, 100);
+                    Aim(slice.transform, new Vector2(x, bounds.center.y), frame, 1, 17, 86);
                     capturedSlice |= slice.Captured;
                     if (frame is 33 or 59 or 93 or 128)
                         Debug.Log($"Store MRI action frame {frame}: axis={mriDimension} held={input.LastHeld} " +
@@ -190,22 +198,36 @@ namespace RerunXR.Spikes.Editor
             }
         }
 
+        void ScaleTabletop(int frame)
+        {
+            if (frame < 4 || frame >= 63)
+            {
+                hand.Hide();
+                return;
+            }
+            var view = owner.view.transform;
+            var midpoint = view.position + view.forward * .61f - view.up * .13f;
+            float spread = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(22, 43, frame));
+            float width = Mathf.Lerp(.112f, .239f, spread);
+            float approach = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(4, 18, frame));
+            float withdraw = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(50, 63, frame));
+            midpoint -= view.up * ((1 - approach) * .16f + withdraw * .18f);
+            float pinch = Mathf.InverseLerp(14, 20, frame) * (1 - Mathf.InverseLerp(47, 54, frame));
+            float otherPinch = Mathf.InverseLerp(17, 23, frame) * (1 - Mathf.InverseLerp(49, 57, frame));
+            var left = midpoint - view.right * width;
+            var right = midpoint + view.right * width + view.up * (.016f * spread);
+            hand.UpdatePair(left, right, view.forward, pinch, otherPinch);
+            owner.Manipulator.ApplyTrackedHands(left, frame is >= 20 and < 47,
+                right, frame is >= 23 and < 49, false, tabletopCenter);
+            tabletopPeak = Mathf.Max(tabletopPeak, owner.Manipulator.ContentScale);
+        }
+
         void ScrollExamples(int frame)
         {
-            // The final menu shot records the real carousel animation with its pointer offscreen.
-            if (frame < 44 || !owner.ConnectionWizard.Interactive ||
-                !owner.ConnectionWizard.TryControlRect("carousel-right", out var button))
-                return;
-            var surface = owner.ConnectionWizard.transform;
-            var ray = new Ray(surface.TransformPoint(button.center) - surface.forward * .14f, surface.forward);
-            if (!carouselPressed && owner.ConnectionWizard.TryDistance(ray, out var distance) &&
-                !ButtonActivationGuard.Blocks(ray, distance))
-            {
-                input.SubmitRay(ray, false);
-                input.SubmitRay(ray, true);
-                carouselPressed = true;
-            }
-            else if (carouselPressed) input.SubmitRay(ray, false);
+            if (frame is not (0 or 9 or 18 or 27 or 36)) return;
+            var wizard = owner.ConnectionWizard;
+            CarouselIndex.SetValue(wizard, frame / 9);
+            wizard.GetType().GetMethod("UpdateCarousel", Private).Invoke(wizard, new object[] { true });
         }
 
         void Aim(Transform surface, Vector2 local, int frame, int enter, int press, int release)
@@ -239,12 +261,17 @@ namespace RerunXR.Spikes.Editor
                 (object)simulateGaze, gaze, started + frame / 30.0 });
         }
 
-        internal void Draw() => hand.Draw();
+        internal void Draw()
+        {
+            if (shot is 4 or 5 && owner.GetComponent<WristTimeline>()?.Panel != null)
+                owner.GetComponent<WristTimeline>().HideImmediately();
+            hand.Draw();
+        }
 
         internal void Verify()
         {
             if (shot is 4 or 5)
-                Require(!hiddenWindow.Minimized, "tracked pinch did not open the recorded camera panel");
+                Require(tabletopPeak > tabletopScale * 1.25f, "tracked pinch did not enlarge the tabletop");
             if (shot == 6)
             {
                 Require(capturedSlice && !slice.Captured && initialLayer - slice.LayerIndex >= 12,
@@ -254,8 +281,8 @@ namespace RerunXR.Spikes.Editor
             }
             if (shot == 7)
                 Require(owner.ConnectionWizard.Page == "home" && owner.ConnectionWizard.Interactive &&
-                    (int)CarouselIndex.GetValue(owner.ConnectionWizard) == firstCarouselIndex + 1,
-                    "the main menu carousel did not advance exactly once");
+                    (int)CarouselIndex.GetValue(owner.ConnectionWizard) == 4,
+                    "the examples carousel did not show the last page");
         }
 
         static void Require(bool condition, string message)
@@ -267,7 +294,11 @@ namespace RerunXR.Spikes.Editor
         {
             input.CancelCapturedInput();
             hand.Dispose();
-            if (hiddenWindow != null && hiddenWindow.Minimized) hiddenWindow.Open();
+            if (shot is 4 or 5) owner.Manipulator.enabled = true;
+            if (mriHiddenRailGraphics != null)
+                for (int i = 0; i < mriHiddenRailGraphics.Length; i++)
+                    if (mriHiddenRailGraphics[i] != null)
+                        mriHiddenRailGraphics[i].localScale = mriRailGraphicScales[i];
             if (hiddenMriCanvases != null)
                 foreach (var canvas in hiddenMriCanvases)
                     if (canvas != null) canvas.enabled = true;

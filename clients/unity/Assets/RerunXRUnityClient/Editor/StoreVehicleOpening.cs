@@ -41,13 +41,18 @@ namespace RerunXR.Spikes.Editor
 
         public void Tick(int frame)
         {
-            if (frame != 10) return;
+            if (frame > 34)
+            {
+                var view = owner.view;
+                view.fieldOfView = Mathf.Lerp(34, 30, Mathf.SmoothStep(0, 1, (frame - 34) / 77f));
+            }
+            if (frame != 21) return;
             hero.Hide();
             var manipulator = owner.Manipulator;
-            float reducedScale = manipulator.ContentScale * .68f;
+            float reducedScale = manipulator.ContentScale * .98f;
             manipulator.SettleScaleTo(reducedScale);
             if (!Mathf.Approximately(manipulator.ContentScale, reducedScale))
-                throw new InvalidOperationException("The street did not accept the 68% capture scale.");
+                throw new InvalidOperationException("The street did not accept the 98% capture scale.");
             owner.motion.OpeningHeld = false;
             owner.motion.PrepareContentReveal();
         }

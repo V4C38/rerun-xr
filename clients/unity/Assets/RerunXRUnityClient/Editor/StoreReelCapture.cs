@@ -22,7 +22,7 @@ namespace RerunXR.Spikes.Editor
         const int Width = 2560, Height = 1440, Fps = 30;
         static readonly string[] Sources =
             { "nuscenes", "go2-moving", "ur5-hanoi", "ur5-hanoi", "hocap", "hocap", "openneuro-mri", "openneuro-mri", "openneuro-mri" };
-        static readonly int[] Frames = { 99, 96, 42, 72, 87, 42, 129, 90, 93 };
+        static readonly int[] Frames = { 112, 79, 30, 65, 69, 36, 113, 43, 83 };
         static readonly float[] Angles = { -20, -9, -20, 28, -22, 14, 23, 0, 8 };
         static readonly double[] Fractions = { .37, .38, .42, .42, .50, .50, .50, .50, .50 };
 
@@ -283,7 +283,7 @@ namespace RerunXR.Spikes.Editor
                 endArtwork.Initialize(root.transform, owner.theme);
             }
             if (shot is >= 4 and <= 7) interaction = new StoreReelInteraction(owner, shot);
-            if (shot == 5) frame = -87;
+            if (shot == 5) frame = -Frames[4];
             if (shot != 1) return;
             owner.Manipulator.enabled = false;
             startingScale = smallestScale = owner.Manipulator.ContentScale;
@@ -302,13 +302,15 @@ namespace RerunXR.Spikes.Editor
                 armHero.RevealReplay(frame);
             if (shot is not (0 or 2) && armHero == null)
             {
-                var offset = Quaternion.Euler(0, Angles[shot], 0) *
+                float move = Mathf.SmoothStep(0, 1, progress);
+                float azimuth = Angles[shot] + (shot is 4 or 5 ? Mathf.Lerp(-4, 5, move) : 0);
+                var offset = Quaternion.Euler(0, azimuth, 0) *
                     new Vector3(0, radius * (shot is 4 or 5 ? 2.1f : 1.35f), -radius * (shot == 1 ? 2.65f : 3.4f));
                 camera.transform.position = center + offset;
                 camera.transform.LookAt(center + Vector3.up * radius * (shot == 6 ? .65f : .2f));
                 camera.fieldOfView = shot switch
                 {
-                    1 => 45,
+                    1 => Mathf.Lerp(45, 42, Mathf.InverseLerp(.55f, 1, progress)),
                     2 or 3 => 33,
                     4 or 5 => 40,
                     _ => 45
@@ -319,7 +321,7 @@ namespace RerunXR.Spikes.Editor
                 float reach = Mathf.Clamp(radius * 1.5f, .52f, .95f);
                 var midpoint = camera.transform.position + camera.transform.forward * reach - camera.transform.up * .10f;
                 float halfSpan = Mathf.Lerp(.255f, .095f, Mathf.SmoothStep(0, 1,
-                    Mathf.InverseLerp(0f, .76f, progress)));
+                    Mathf.InverseLerp(0f, .49f, progress)));
                 if (frame == 0)
                 {
                     var preRollSpan = camera.transform.right * .285f;
@@ -329,10 +331,10 @@ namespace RerunXR.Spikes.Editor
                 var left = midpoint - camera.transform.right * halfSpan;
                 var right = midpoint + camera.transform.right * (halfSpan + .012f * Mathf.Sin(progress * Mathf.PI))
                     + camera.transform.up * (.018f * Mathf.Sin(progress * Mathf.PI));
-                bool held = progress < .84f;
-                float pinch = 1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.82f, .95f, progress));
+                bool held = progress < .58f;
+                float pinch = 1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.55f, .74f, progress));
                 hands.UpdatePair(left, right, camera.transform.forward + camera.transform.up * .14f, pinch,
-                    1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.88f, 1f, progress)));
+                    1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.62f, .81f, progress)));
                 owner.Manipulator.ApplyTrackedHands(left, held, right, held, false, center);
                 smallestScale = Mathf.Min(smallestScale, owner.Manipulator.ContentScale);
                 if (frame == Frames[shot] - 1)
@@ -345,8 +347,8 @@ namespace RerunXR.Spikes.Editor
             opening?.Tick(frame);
             if (endArtwork != null)
                 endArtwork.Boot(Mathf.Lerp(.95f, 2.27f, progress));
-            interaction?.Frame(camera);
-            interaction?.Step(shot == 5 ? frame + 87 : frame);
+            interaction?.Frame(camera, progress);
+            interaction?.Step(shot == 5 ? frame + Frames[4] : frame);
             if (frame < 0)
             {
                 frame++;

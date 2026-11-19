@@ -11,6 +11,7 @@ namespace RerunXR.Spikes.Editor
         readonly WorkspacePresenter owner;
         readonly ExampleHero hero;
         readonly TextMeshPro title;
+        readonly Vector3 portraitPosition;
 
         public bool Ready => hero.EditorCaptureReady;
 
@@ -24,6 +25,7 @@ namespace RerunXR.Spikes.Editor
             camera.fieldOfView = 34;
             camera.transform.position = center + new Vector3(.10f, .30f, -1.17f);
             camera.transform.rotation = Quaternion.LookRotation(center - camera.transform.position, Vector3.up);
+            portraitPosition = camera.transform.position;
 
             hero = new GameObject("Store reel UR5e model").AddComponent<ExampleHero>();
             hero.Initialize(owner.Onboarding.Narration, owner.theme);
@@ -53,6 +55,15 @@ namespace RerunXR.Spikes.Editor
 
         public void RevealReplay(int frame)
         {
+            if (frame > 15)
+            {
+                var view = owner.view;
+                var pivot = owner.MapBase.Center;
+                float move = Mathf.SmoothStep(0, 1, (frame - 15) / 49f);
+                view.transform.position = pivot + Quaternion.Euler(0, -11f * move, 0) * (portraitPosition - pivot);
+                view.transform.LookAt(pivot);
+                view.fieldOfView = Mathf.Lerp(34, 31, move);
+            }
             if (frame != 0) return;
             hero.Hide();
             title.gameObject.SetActive(false);

@@ -11,7 +11,7 @@ from PIL import Image
 FPS = 30
 WIDTH, HEIGHT = 2560, 1440
 RATE = 48000
-CUT_FRAMES = (0, 99, 195, 237, 309, 396, 438, 567, 657, 750)
+CUT_FRAMES = (0, 112, 191, 221, 286, 355, 391, 504, 547, 630)
 DURATION = CUT_FRAMES[-1] / FPS
 MUSIC_SHA256 = '73f5628439c4ebb2a3242f1cf40a194ce3c552caad155646c32dce8b02337d09'
 MUSIC_CREDIT = (
@@ -56,20 +56,20 @@ def render(capture, output, music):
     graph += ''.join(f'[v{i}]' for i in range(len(shots))) + f'concat=n={len(shots)}:v=1:a=0[out]'
     ffmpeg(*inputs, '-i', music,
            '-filter_complex_threads', 2, '-filter_complex', graph, '-map', '[out]', '-map', f'{len(shots)}:a',
-           '-af', 'atrim=duration=25,loudnorm=I=-17:TP=-1.5:LRA=5,'
-                  'afade=t=in:d=0.09,afade=t=out:st=23.65:d=1.35',
+           '-af', f'atrim=duration={DURATION},loudnorm=I=-17:TP=-1.5:LRA=5,'
+                  f'afade=t=in:d=0.09,afade=t=out:st={DURATION - 1.35}:d=1.35',
            '-ar', RATE, '-c:a', 'aac', '-b:a', '192k', '-metadata', f'comment={MUSIC_CREDIT}',
            '-c:v', 'libx264', '-threads', '6', '-crf', 16, '-maxrate', '22M', '-bufsize', '36M', '-preset', 'fast',
            '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
            '-movflags', '+faststart', '-t', DURATION, video)
-    ffmpeg('-ss', '5.1', '-i', video, '-frames:v', 1, '-q:v', 2, cover)
+    ffmpeg('-ss', '4.6', '-i', video, '-frames:v', 1, '-q:v', 2, cover)
 
 
     metadata = probe(video)
     if int(metadata['streams'][0]['nb_frames']) != CUT_FRAMES[-1]:
-        raise ValueError('Output frame count does not match the 25-second edit')
+        raise ValueError('Output frame count does not match the 21-second edit')
     if float(metadata['format']['duration']) != DURATION or video.stat().st_size > 100_000_000:
-        raise ValueError('Output must be exactly 25 seconds and no larger than 100 MB')
+        raise ValueError('Output must be exactly 21 seconds and no larger than 100 MB')
     with Image.open(cover) as image:
         if image.size != (WIDTH, HEIGHT) or cover.stat().st_size > 5_000_000:
             raise ValueError('Cover must be 2560×1440 and no larger than 5 MB')

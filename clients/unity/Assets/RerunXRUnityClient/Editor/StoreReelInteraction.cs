@@ -107,11 +107,11 @@ namespace RerunXR.Spikes.Editor
             {
                 var map = owner.MapBase.Center;
                 var control = panelBrowser.TransformPoint(panelButton.center);
-                var center = Vector3.Lerp(map, control, .42f);
+                var center = Vector3.Lerp(map, control, .48f);
                 var pose = camera.transform;
-                pose.position -= pose.forward * .18f;
+                pose.position -= pose.forward * .34f;
                 pose.LookAt(center);
-                camera.fieldOfView = 46;
+                camera.fieldOfView = 59;
                 return;
             }
             if (shot == 6)
@@ -129,7 +129,7 @@ namespace RerunXR.Spikes.Editor
                     var viewpoint = (azimuth + Vector3.up * .33f).normalized;
                     float distance = height * 2.02f;
                     pose.position = center + viewpoint * distance;
-                    pose.LookAt(center);
+                    pose.LookAt(center - pose.right * (height * .095f));
                     mriCameraPosition = pose.position;
                     mriCameraRotation = pose.rotation;
 
@@ -163,8 +163,11 @@ namespace RerunXR.Spikes.Editor
         {
             switch (shot)
             {
-                case 4:
                 case 5:
+                    // The second camera angle joins after the first angle's pinch.
+                    if (frame == 82 && hiddenWindow.Minimized) hiddenWindow.Open();
+                    break;
+                case 4:
                     if (hiddenWindow.Minimized || frame <= 85)
                         Aim(panelBrowser, panelButton.center, frame, 39, 73, 82);
                     else
@@ -172,15 +175,10 @@ namespace RerunXR.Spikes.Editor
                     break;
                 case 6:
                     var fraction = (float)initialLayer / (slice.LayerCount - 1);
-                    const float intermediate = .64f;
-                    bool second = frame >= 63;
-                    float current = second
-                        ? Mathf.Lerp(intermediate, .41f, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(82, 94, frame)))
-                        : Mathf.Lerp(fraction, intermediate, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(36, 48, frame)));
+                    float current = Mathf.Lerp(fraction, .41f, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(33, 94, frame)));
                     var bounds = TensorPanelRenderer.SliceRect;
                     float x = bounds.x + 10 + (bounds.width - 20) * current;
-                    Aim(slice.transform, new Vector2(x, bounds.center.y), frame,
-                        second ? 63 : 4, second ? 78 : 29, second ? 104 : 51);
+                    Aim(slice.transform, new Vector2(x, bounds.center.y), frame, 4, 29, 100);
                     capturedSlice |= slice.Captured;
                     if (frame is 33 or 59 or 93 or 128)
                         Debug.Log($"Store MRI action frame {frame}: axis={mriDimension} held={input.LastHeld} " +

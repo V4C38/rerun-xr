@@ -44,10 +44,10 @@ namespace RerunXR.Spikes.Editor
             if (frame != 10) return;
             hero.Hide();
             var manipulator = owner.Manipulator;
-            float reducedScale = manipulator.ContentScale * .5f;
+            float reducedScale = manipulator.ContentScale * .68f;
             manipulator.SettleScaleTo(reducedScale);
             if (!Mathf.Approximately(manipulator.ContentScale, reducedScale))
-                throw new InvalidOperationException("The street did not accept the 50% capture scale.");
+                throw new InvalidOperationException("The street did not accept the 68% capture scale.");
             owner.motion.OpeningHeld = false;
             owner.motion.PrepareContentReveal();
         }

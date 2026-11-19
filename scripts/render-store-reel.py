@@ -5,18 +5,14 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
-import tempfile
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 FPS = 30
 WIDTH, HEIGHT = 2560, 1440
 RATE = 48000
 CUT_FRAMES = (0, 99, 195, 237, 309, 396, 438, 567, 657, 750)
 DURATION = CUT_FRAMES[-1] / FPS
-FONT = Path(__file__).resolve().parents[1] / (
-    'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Fonts/JetBrainsMono-Regular.ttf'
-)
 MUSIC_SHA256 = '73f5628439c4ebb2a3242f1cf40a194ce3c552caad155646c32dce8b02337d09'
 MUSIC_CREDIT = (
     'Music: Singularity (calm) by Vitalezzz, CC0 1.0. '
@@ -32,16 +28,6 @@ def probe(path):
     return json.loads(subprocess.check_output([
         'ffprobe', '-v', 'error', '-show_format', '-show_streams', '-of', 'json', path
     ]))
-
-
-def write_title(path):
-    layer = Image.new('RGBA', (WIDTH, HEIGHT))
-    font = ImageFont.truetype(str(FONT), 54)
-    ImageDraw.Draw(layer).text(
-        (WIDTH // 2, 900), 'makes physical AI data come to life.',
-        fill='#f4f8fa', font=font, anchor='mm',
-    )
-    layer.save(path)
 
 
 def render(capture, output, music):
@@ -63,28 +49,21 @@ def render(capture, output, music):
     output.mkdir(parents=True, exist_ok=True)
     video = output / 'pico-store-sizzle.mp4'
     cover = output / 'pico-store-cover.jpg'
-    with tempfile.TemporaryDirectory(prefix='rerun-store-edit-') as directory:
-        staging = Path(directory)
-        title = staging / 'title.png'
-        write_title(title)
-        inputs = [arg for shot in shots for arg in ('-threads', '2', '-i', shot)]
-        last = len(shots) - 1
-        graph = ''.join(f'[{i}:v]setpts=PTS-STARTPTS,setsar=1[v{i}];' for i in range(last))
-        graph += (
-            f'[{last}:v]setpts=PTS-STARTPTS,setsar=1[plate];'
-            f'[{len(shots)}:v]format=rgba,fade=t=in:s=18:n=9:alpha=1[title];'
-            f'[plate][title]overlay=0:0:shortest=1[v{last}];'
-        )
-        graph += ''.join(f'[v{i}]' for i in range(len(shots))) + f'concat=n={len(shots)}:v=1:a=0[out]'
-        ffmpeg(*inputs, '-loop', '1', '-framerate', FPS, '-i', title, '-i', music,
-               '-filter_complex_threads', 2, '-filter_complex', graph, '-map', '[out]', '-map', f'{len(shots) + 1}:a',
-               '-af', 'atrim=duration=25,loudnorm=I=-17:TP=-1.5:LRA=5,'
-                      'afade=t=in:d=0.09,afade=t=out:st=23.65:d=1.35',
-               '-ar', RATE, '-c:a', 'aac', '-b:a', '192k', '-metadata', f'comment={MUSIC_CREDIT}',
-               '-c:v', 'libx264', '-threads', '6', '-crf', 16, '-maxrate', '22M', '-bufsize', '36M', '-preset', 'fast',
-               '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
-               '-movflags', '+faststart', '-t', DURATION, video)
-        ffmpeg('-ss', '5.1', '-i', video, '-frames:v', 1, '-q:v', 2, cover)
+    inputs = [arg for shot in shots for arg in ('-threads', '2', '-i', shot)]
+    last = len(shots) - 1
+    graph = ''.join(f'[{i}:v]setpts=PTS-STARTPTS,setsar=1[v{i}];' for i in range(last))
+    graph += f'[{last}:v]trim=start_frame=6,setpts=PTS-STARTPTS,setsar=1,tpad=stop=6:stop_mode=clone[v{last}];'
+    graph += ''.join(f'[v{i}]' for i in range(len(shots))) + f'concat=n={len(shots)}:v=1:a=0[out]'
+    ffmpeg(*inputs, '-i', music,
+           '-filter_complex_threads', 2, '-filter_complex', graph, '-map', '[out]', '-map', f'{len(shots)}:a',
+           '-af', 'atrim=duration=25,loudnorm=I=-17:TP=-1.5:LRA=5,'
+                  'afade=t=in:d=0.09,afade=t=out:st=23.65:d=1.35',
+           '-ar', RATE, '-c:a', 'aac', '-b:a', '192k', '-metadata', f'comment={MUSIC_CREDIT}',
+           '-c:v', 'libx264', '-threads', '6', '-crf', 16, '-maxrate', '22M', '-bufsize', '36M', '-preset', 'fast',
+           '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
+           '-movflags', '+faststart', '-t', DURATION, video)
+    ffmpeg('-ss', '5.1', '-i', video, '-frames:v', 1, '-q:v', 2, cover)
+
 
     metadata = probe(video)
     if int(metadata['streams'][0]['nb_frames']) != CUT_FRAMES[-1]:

@@ -23,7 +23,7 @@ namespace RerunXR.Spikes.Editor
         static readonly string[] Sources =
             { "nuscenes", "go2-moving", "ur5-hanoi", "ur5-hanoi", "hocap", "hocap", "openneuro-mri", "openneuro-mri", "openneuro-mri" };
         static readonly int[] Frames = { 99, 96, 42, 72, 87, 42, 129, 90, 93 };
-        static readonly float[] Angles = { -20, 0, -20, 28, -15, 10, 23, 0, 8 };
+        static readonly float[] Angles = { -20, -9, -20, 28, -22, 14, 23, 0, 8 };
         static readonly double[] Fractions = { .37, .38, .42, .42, .50, .50, .50, .50, .50 };
 
         static PreferenceVerificationScope preferences;
@@ -97,8 +97,8 @@ namespace RerunXR.Spikes.Editor
                 owner.GetComponent<TimelinePointerInput>().enabled = false;
                 WorkspacePassthrough.CaptureGradient = true;
                 captureTheme = UnityEngine.Object.Instantiate(owner.theme);
-                captureTheme.backgroundBottom = new Color(.16f, .16f, .16f);
-                captureTheme.backgroundTop = new Color(.34f, .34f, .34f);
+                captureTheme.backgroundBottom = new Color(.25f, .25f, .25f);
+                captureTheme.backgroundTop = new Color(.52f, .52f, .52f);
                 owner.theme = captureTheme;
                 target = new RenderTexture(Width, Height, 24);
                 target.Create();
@@ -163,11 +163,23 @@ namespace RerunXR.Spikes.Editor
                     lastCapturedCursor = null;
                     replayAdvances = 0;
                     ReplayEvidence.Clear();
+                    if (shot == 1)
+                    {
+                        var map = owner.Session.Scene.Representations.FirstOrDefault(entity =>
+                            (string)entity.Parameters["entity_path"] == "/world/prior_map");
+                        if (map != null) owner.WorkspacePanels.SetSourceVisible(map.entity_idx, true);
+                    }
                     if (shot == 0) opening = new StoreVehicleOpening(owner);
                     if (shot == 2) armHero = new StoreArmPortrait(owner);
+                    if (shot == 8)
+                    {
+                        owner.motion.OpeningHeld = true;
+                        settled = 0;
+                    }
                     stage = 7;
                     break;
                 case 7:
+                    if (shot == 8 && ++settled < 30) return;
                     if (opening != null && !opening.Ready || armHero != null && !armHero.Ready) return;
                     if (IsReplayShot)
                         operation = owner.Session.SetPlayingAsync(true, CancellationToken.None);
@@ -209,6 +221,15 @@ namespace RerunXR.Spikes.Editor
                     interaction = null;
                     opening?.Dispose();
                     opening = null;
+                    if (shot == 2 && lastShot >= 3)
+                    {
+                        shot++;
+                        frame = replayAdvances = 0;
+                        ReplayEvidence.Clear();
+                        BeginShot();
+                        stage = 4;
+                        break;
+                    }
                     armHero?.Dispose();
                     armHero = null;
                     hands?.Dispose();
@@ -229,7 +250,7 @@ namespace RerunXR.Spikes.Editor
             throw new InvalidOperationException($"Invalid shot number in {variable}.");
         }
 
-        static bool IsReplayShot => shot is 0 or 1 or 3 or 4 or 5;
+        static bool IsReplayShot => shot is 0 or 1 or 2 or 3 or 4 or 5;
 
         static bool Settled() => owner.Ready && !owner.Loading && owner.motion.ContentReady &&
             owner.OpeningComplete && owner.motion.MenuVisibility >= .999f &&
@@ -277,7 +298,9 @@ namespace RerunXR.Spikes.Editor
             var camera = owner.view;
             var center = initialCenter;
             float radius = initialRadius;
-            if (shot is not (0 or 2))
+            if (shot == 3 && armHero != null)
+                armHero.RevealReplay(frame);
+            if (shot is not (0 or 2) && armHero == null)
             {
                 var offset = Quaternion.Euler(0, Angles[shot], 0) *
                     new Vector3(0, radius * (shot is 4 or 5 ? 2.1f : 1.35f), -radius * (shot == 1 ? 2.65f : 3.4f));
@@ -304,10 +327,12 @@ namespace RerunXR.Spikes.Editor
                         midpoint + preRollSpan, true, false, center);
                 }
                 var left = midpoint - camera.transform.right * halfSpan;
-                var right = midpoint + camera.transform.right * halfSpan;
+                var right = midpoint + camera.transform.right * (halfSpan + .012f * Mathf.Sin(progress * Mathf.PI))
+                    + camera.transform.up * (.018f * Mathf.Sin(progress * Mathf.PI));
                 bool held = progress < .84f;
                 float pinch = 1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.82f, .95f, progress));
-                hands.UpdatePair(left, right, camera.transform.forward + camera.transform.up * .14f, pinch);
+                hands.UpdatePair(left, right, camera.transform.forward + camera.transform.up * .14f, pinch,
+                    1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.88f, 1f, progress)));
                 owner.Manipulator.ApplyTrackedHands(left, held, right, held, false, center);
                 smallestScale = Mathf.Min(smallestScale, owner.Manipulator.ContentScale);
                 if (frame == Frames[shot] - 1)

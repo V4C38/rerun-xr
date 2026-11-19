@@ -51,6 +51,15 @@ namespace RerunXR.Spikes.Editor
             title.transform.localScale = Vector3.one * (frameWidth * .13f / Mathf.Max(title.textBounds.size.x, .001f));
         }
 
+        public void RevealReplay(int frame)
+        {
+            if (frame != 0) return;
+            hero.Hide();
+            title.gameObject.SetActive(false);
+            owner.motion.OpeningHeld = false;
+            owner.motion.PrepareContentReveal();
+        }
+
         public void Dispose()
         {
             hero.HideImmediately();

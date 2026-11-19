@@ -1,6 +1,8 @@
 #if UNITY_EDITOR
 using System;
 using System.Diagnostics;
+using System.Globalization;
+using System.Text;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -17,24 +19,35 @@ namespace RerunXR.Spikes.Editor
     public static class StoreReelCapture
     {
         const string Key = "rerunxr.store.reel";
-        const int Width = 1920, Height = 1080, Fps = 30;
+        const int Width = 2560, Height = 1440, Fps = 30;
         static readonly string[] Sources =
-            { "go2-moving", "go2-moving", "ur5-hanoi", "hocap", "openneuro-mri", "go2-moving", "go2-moving" };
-        static readonly int[] Frames = { 150, 120, 90, 90, 90, 120, 75 };
-        static readonly float[] Angles = { 0, -22, 16, -15, 23, 33, 0 };
-        static readonly double[] Fractions = { .38, .52, .42, .50, .50, .72, .72 };
+            { "nuscenes", "go2-moving", "ur5-hanoi", "ur5-hanoi", "hocap", "hocap", "openneuro-mri", "openneuro-mri", "openneuro-mri" };
+        static readonly int[] Frames = { 99, 96, 42, 72, 87, 42, 129, 90, 93 };
+        static readonly float[] Angles = { -20, 0, -20, 28, -15, 10, 23, 0, 8 };
+        static readonly double[] Fractions = { .37, .38, .42, .42, .50, .50, .50, .50, .50 };
 
         static PreferenceVerificationScope preferences;
         static RenderTexture target;
         static Texture2D pixels;
         static ReviewTrackedHandPose hands;
+        static StoreReelInteraction interaction;
+        static StoreVehicleOpening opening;
+        static StoreArmPortrait armHero;
         static Process encoder;
         static ReviewFrameEncoder queue;
         static Task operation;
-        static int shot, frame, stage, settled;
-        static float startingScale, largestScale;
+        static int shot, lastShot, frame, stage, settled;
+        static long? replayStartCursor;
+        static long? lastCapturedCursor;
+        static int replayAdvances;
+        static readonly StringBuilder ReplayEvidence = new StringBuilder();
+        static float startingScale, smallestScale, initialRadius;
+        static RerunTheme captureTheme;
+        static StartupArtwork endArtwork;
+        static Vector3 initialCenter;
         static DateTime deadline;
         static WorkspacePresenter owner;
+        static string StreetPackage => Environment.GetEnvironmentVariable("RERUN_XR_STORE_STREET_PACKAGE");
         static string Output => Environment.GetEnvironmentVariable("RERUN_XR_STORE_CAPTURE");
 
         static StoreReelCapture()
@@ -45,6 +58,8 @@ namespace RerunXR.Spikes.Editor
 
         public static void Run()
         {
+            if (string.IsNullOrEmpty(StreetPackage))
+                throw new InvalidOperationException("Set RERUN_XR_STORE_STREET_PACKAGE to the cleared street replay package.");
             Directory.CreateDirectory(Output ?? throw new InvalidOperationException("Set RERUN_XR_STORE_CAPTURE."));
             Environment.SetEnvironmentVariable("RERUN_XR_VERIFY_ONBOARDING", "1");
             Environment.SetEnvironmentVariable("RERUN_XR_TOKEN", null);
@@ -70,6 +85,9 @@ namespace RerunXR.Spikes.Editor
                 var presenter = UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();
                 if (presenter?.Onboarding == null || presenter.MapBase == null) return;
                 owner = presenter;
+                shot = ParseShot("RERUN_XR_STORE_FIRST_SHOT", 1) - 1;
+                lastShot = ParseShot("RERUN_XR_STORE_LAST_SHOT", Frames.Length) - 1;
+                if (lastShot < shot) throw new InvalidOperationException("Store shot range is reversed.");
                 deadline = DateTime.UtcNow.AddMinutes(12);
                 foreach (var driver in owner.view.GetComponents<Behaviour>().Where(b => b.GetType().Name.Contains("TrackedPoseDriver")))
                     driver.enabled = false;
@@ -78,10 +96,22 @@ namespace RerunXR.Spikes.Editor
                 owner.view.aspect = (float)Width / Height;
                 owner.GetComponent<TimelinePointerInput>().enabled = false;
                 WorkspacePassthrough.CaptureGradient = true;
+                captureTheme = UnityEngine.Object.Instantiate(owner.theme);
+                captureTheme.backgroundBottom = new Color(.16f, .16f, .16f);
+                captureTheme.backgroundTop = new Color(.34f, .34f, .34f);
+                owner.theme = captureTheme;
                 target = new RenderTexture(Width, Height, 24);
                 target.Create();
                 pixels = new Texture2D(Width, Height, TextureFormat.RGB24, false);
                 Time.captureDeltaTime = 1f / Fps;
+                PresentationTime.CaptureSeconds = 0;
+                PresentationTime.Capturing = true;
+                ReviewCaptureClock.Install(() =>
+                {
+                    if (stage == 4 && (queue == null || !queue.CanAcceptFrame)) return false;
+                    PresentationTime.CaptureSeconds += 1.0 / Fps;
+                    return true;
+                });
                 owner.Onboarding.SendMessage("PlaceAnchor");
                 owner.Onboarding.RestartForLaunch();
             }
@@ -98,7 +128,9 @@ namespace RerunXR.Spikes.Editor
                 case 0:
                     if (owner.Onboarding.Running) { owner.Onboarding.Skip(); return; }
                     if (owner.Onboarding.Closing) return;
-                    if (owner.ActiveExampleId != Sources[shot])
+                    if (shot == 0)
+                        operation = owner.OpenLocalPackageAsync(StreetPackage, CancellationToken.None, allowDiagnostics: true);
+                    else if (owner.ActiveExampleId != Sources[shot] || shot is 5 or 7 or 8)
                         operation = owner.OpenBundledRecordingAsync(owner.BundledRecordings.Single(entry => entry.Id == Sources[shot]), CancellationToken.None);
                     stage = 1;
                     break;
@@ -108,18 +140,18 @@ namespace RerunXR.Spikes.Editor
                     owner.DiscardMenuPlaybackResume();
                     owner.Onboarding.CancelSampleIntroduction();
                     owner.ConnectionWizard.CloseMenu();
-                    SixRecordingProof.RequireBound(owner, Sources[shot]);
+                    if (shot == 0)
+                    {
+                        if (string.IsNullOrEmpty(owner.LocalPackageIdentity))
+                            throw new InvalidOperationException("The street take has no bound replay package.");
+                        File.WriteAllText(Path.Combine(Output, "street-package-identity.txt"), owner.LocalPackageIdentity + "\n");
+                    }
+                    else SixRecordingProof.RequireBound(owner, Sources[shot]);
                     operation = owner.Session.SetPlayingAsync(false, CancellationToken.None);
                     stage = 2;
                     break;
                 case 2:
                     if (!Settled() || ++settled < 16) return;
-                    if (shot == 6)
-                    {
-                        BeginShot();
-                        stage = 4;
-                        break;
-                    }
                     var timeline = owner.Session.ActiveTimeline;
                     operation = owner.Session.SeekAsync(timeline.name, timeline.Bounds.AtFraction(Fractions[shot]), CancellationToken.None, false);
                     settled = 0;
@@ -127,20 +159,43 @@ namespace RerunXR.Spikes.Editor
                     break;
                 case 3:
                     if (!Settled() || ++settled < 20) return;
-                    if (shot == 5)
-                    {
-                        var prior = owner.Session.Scene.Representations.First(entity =>
-                            (string)entity.Parameters["entity_path"] == "/world/prior_map");
-                        owner.WorkspacePanels.SetSourceVisible(prior.entity_idx, true);
-                    }
-                    BeginShot();
-                    if (shot > 0 && shot < 5 && shot != 4)
+                    replayStartCursor = owner.TimelinePresentedCursor;
+                    lastCapturedCursor = null;
+                    replayAdvances = 0;
+                    ReplayEvidence.Clear();
+                    if (shot == 0) opening = new StoreVehicleOpening(owner);
+                    if (shot == 2) armHero = new StoreArmPortrait(owner);
+                    stage = 7;
+                    break;
+                case 7:
+                    if (opening != null && !opening.Ready || armHero != null && !armHero.Ready) return;
+                    if (IsReplayShot)
                         operation = owner.Session.SetPlayingAsync(true, CancellationToken.None);
+                    stage = 6;
+                    break;
+                case 6:
+                    if (IsReplayShot &&
+                        (!owner.TimelinePresentedCursor.HasValue ||
+                         owner.TimelinePresentedCursor == replayStartCursor))
+                        return;
+                    BeginShot();
                     stage = 4;
                     break;
                 case 4:
-                    if (frame < Frames[shot]) RecordFrame();
-                    else { queue.Complete(); stage = 5; }
+                    if (frame < Frames[shot])
+                    {
+                        RecordFrame();
+                    }
+                    else
+                    {
+                        if (IsReplayShot && replayAdvances < 2)
+                            throw new InvalidOperationException($"Shot {shot} lacks advancing presented replay samples.");
+                        if (IsReplayShot)
+                            File.WriteAllText(Path.Combine(Output, $"shot-{shot + 1:D2}-presented.csv"),
+                                "frame,cursor\n" + ReplayEvidence);
+                        queue.Complete();
+                        stage = 5;
+                    }
                     break;
                 case 5:
                     queue.ThrowIfFailed();
@@ -149,14 +204,32 @@ namespace RerunXR.Spikes.Editor
                     encoder.Dispose();
                     encoder = null;
                     queue = null;
+                    interaction?.Verify();
+                    interaction?.Dispose();
+                    interaction = null;
+                    opening?.Dispose();
+                    opening = null;
+                    armHero?.Dispose();
+                    armHero = null;
                     hands?.Dispose();
                     hands = null;
                     owner.Manipulator.enabled = true;
-                    if (++shot == Frames.Length) Finish(null);
+                    if (shot++ == lastShot) Finish(null);
                     else { stage = frame = settled = 0; }
                     break;
             }
         }
+
+        static int ParseShot(string variable, int fallback)
+        {
+            var value = Environment.GetEnvironmentVariable(variable);
+            if (string.IsNullOrEmpty(value)) return fallback;
+            if (int.TryParse(value, out int number) && number >= 1 && number <= Frames.Length)
+                return number;
+            throw new InvalidOperationException($"Invalid shot number in {variable}.");
+        }
+
+        static bool IsReplayShot => shot is 0 or 1 or 3 or 4 or 5;
 
         static bool Settled() => owner.Ready && !owner.Loading && owner.motion.ContentReady &&
             owner.OpeningComplete && owner.motion.MenuVisibility >= .999f &&
@@ -164,6 +237,7 @@ namespace RerunXR.Spikes.Editor
 
         static void BeginShot()
         {
+            Debug.Log($"Store reel shot {shot + 1}: capturing {Frames[shot]} frames.");
             string file = Path.Combine(Output, $"shot-{shot+1:D2}.mp4");
             encoder = new Process
             {
@@ -176,9 +250,22 @@ namespace RerunXR.Spikes.Editor
             if (!encoder.Start()) throw new IOException("Could not start the shot encoder.");
             queue = new ReviewFrameEncoder(encoder.StandardInput.BaseStream, Width * Height * 3,
                 closeInput: encoder.StandardInput.Close);
-            if (shot != 0) return;
+            initialRadius = owner.MapBase.WorldRadius;
+            initialCenter = owner.MapBase.Center;
+            if (shot == 8)
+            {
+                owner.motion.OpeningHeld = true;
+                var root = new GameObject("Store reel startup artwork anchor");
+                root.transform.SetParent(owner.view.transform, false);
+                root.transform.localPosition = new Vector3(0, .04f, .85f);
+                endArtwork = new GameObject("Store reel startup artwork").AddComponent<StartupArtwork>();
+                endArtwork.Initialize(root.transform, owner.theme);
+            }
+            if (shot is >= 4 and <= 7) interaction = new StoreReelInteraction(owner, shot);
+            if (shot == 5) frame = -87;
+            if (shot != 1) return;
             owner.Manipulator.enabled = false;
-            startingScale = largestScale = owner.Manipulator.ContentScale;
+            startingScale = smallestScale = owner.Manipulator.ContentScale;
             hands = new ReviewTrackedHandPose(owner);
         }
 
@@ -186,43 +273,78 @@ namespace RerunXR.Spikes.Editor
         {
             queue.ThrowIfFailed();
             if (!queue.CanAcceptFrame) return;
-            float progress = frame / (float)(Frames[shot] - 1);
+            float progress = Mathf.Clamp01(frame / (float)(Frames[shot] - 1));
             var camera = owner.view;
-            var center = owner.MapBase.Center;
-            float radius = owner.MapBase.WorldRadius;
-            float azimuth = Angles[shot] + Mathf.Lerp(-3, 3, progress);
-            var offset = Quaternion.Euler(0, azimuth, 0) * new Vector3(0, radius * 2.25f, -radius * 3.3f);
-            camera.transform.position = center + offset;
-            float elevation = shot == 1 ? 1.0f : shot == 4 ? .72f : .18f;
-            camera.transform.LookAt(center + Vector3.up * radius * elevation);
-            camera.fieldOfView = shot == 0 ? 48 : shot == 1 ? 55 : shot == 2 || shot == 3 ? 33 : 45;
-            camera.transform.position += camera.transform.right * (shot == 6 ? radius * .55f : 0);
-            if (shot == 0)
+            var center = initialCenter;
+            float radius = initialRadius;
+            if (shot is not (0 or 2))
+            {
+                var offset = Quaternion.Euler(0, Angles[shot], 0) *
+                    new Vector3(0, radius * (shot is 4 or 5 ? 2.1f : 1.35f), -radius * (shot == 1 ? 2.65f : 3.4f));
+                camera.transform.position = center + offset;
+                camera.transform.LookAt(center + Vector3.up * radius * (shot == 6 ? .65f : .2f));
+                camera.fieldOfView = shot switch
+                {
+                    1 => 45,
+                    2 or 3 => 33,
+                    4 or 5 => 40,
+                    _ => 45
+                };
+            }
+            if (shot == 1)
             {
                 float reach = Mathf.Clamp(radius * 1.5f, .52f, .95f);
                 var midpoint = camera.transform.position + camera.transform.forward * reach - camera.transform.up * .10f;
-                float halfSpan = Mathf.Lerp(.075f, .226f, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.23f, .78f, progress)));
+                float halfSpan = Mathf.Lerp(.255f, .095f, Mathf.SmoothStep(0, 1,
+                    Mathf.InverseLerp(0f, .76f, progress)));
+                if (frame == 0)
+                {
+                    var preRollSpan = camera.transform.right * .285f;
+                    owner.Manipulator.ApplyTrackedHands(midpoint - preRollSpan, true,
+                        midpoint + preRollSpan, true, false, center);
+                }
                 var left = midpoint - camera.transform.right * halfSpan;
                 var right = midpoint + camera.transform.right * halfSpan;
-                float pinch = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.06f, .20f, progress)) *
-                    (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.82f, .96f, progress)));
+                bool held = progress < .84f;
+                float pinch = 1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.82f, .95f, progress));
                 hands.UpdatePair(left, right, camera.transform.forward + camera.transform.up * .14f, pinch);
-                bool held = progress >= .21f && progress < .87f;
                 owner.Manipulator.ApplyTrackedHands(left, held, right, held, false, center);
-                largestScale = Mathf.Max(largestScale, owner.Manipulator.ContentScale);
+                smallestScale = Mathf.Min(smallestScale, owner.Manipulator.ContentScale);
                 if (frame == Frames[shot] - 1)
                 {
-                    if (largestScale < startingScale * 1.20f)
-                        throw new InvalidOperationException($"Two-hand shot did not scale data ({startingScale} → {largestScale}).");
-                    File.WriteAllText(Path.Combine(Output, "scale-proof.txt"), FormattableString.Invariant($"{startingScale:R} {largestScale:R}\n"));
+                    if (smallestScale > startingScale * .72f)
+                        throw new InvalidOperationException($"Two-hand shot did not shrink data ({startingScale} → {smallestScale}).");
+                    File.WriteAllText(Path.Combine(Output, "scale-proof.txt"), FormattableString.Invariant($"{startingScale:R} {smallestScale:R}\n"));
                 }
             }
-            if (shot == 4 && owner.TensorPanels.FirstOrDefault() is TensorPanelRenderer layer)
-                layer.SelectLayer(Mathf.Lerp(.87f, .42f, progress));
+            opening?.Tick(frame);
+            if (endArtwork != null)
+                endArtwork.Boot(Mathf.Lerp(.95f, 2.27f, progress));
+            interaction?.Frame(camera);
+            interaction?.Step(shot == 5 ? frame + 87 : frame);
+            if (frame < 0)
+            {
+                frame++;
+                return;
+            }
+            if (IsReplayShot)
+            {
+                if (!owner.TimelinePlayingIntent || !owner.TimelinePresentedCursor.HasValue)
+                    throw new InvalidOperationException($"Replay stopped during shot {shot}, frame {frame}.");
+                long cursor = owner.TimelinePresentedCursor.Value;
+                if (lastCapturedCursor.HasValue && cursor < lastCapturedCursor.Value)
+                    throw new InvalidOperationException($"Replay wrapped during shot {shot}, frame {frame}.");
+                if (lastCapturedCursor.HasValue && cursor > lastCapturedCursor.Value)
+                    replayAdvances++;
+                lastCapturedCursor = cursor;
+                ReplayEvidence.Append(frame.ToString(CultureInfo.InvariantCulture)).Append(',')
+                    .AppendLine(cursor.ToString(CultureInfo.InvariantCulture));
+            }
             var previous = camera.targetTexture;
             var active = RenderTexture.active;
-            var panels = shot == 1 ? Array.Empty<Canvas>() :
-                owner.GetComponentsInChildren<Canvas>().Where(canvas => canvas.enabled).ToArray();
+            var panels = shot == 3
+                ? owner.GetComponentsInChildren<Canvas>().Where(canvas => canvas.enabled).ToArray()
+                : Array.Empty<Canvas>();
             try
             {
                 foreach (var panel in panels) panel.enabled = false;
@@ -230,6 +352,7 @@ namespace RerunXR.Spikes.Editor
                 camera.targetTexture = target;
                 owner.RenderForReview();
                 hands?.Draw();
+                interaction?.Draw();
                 camera.Render();
                 RenderTexture.active = target;
                 pixels.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
@@ -250,6 +373,8 @@ namespace RerunXR.Spikes.Editor
         {
             SessionState.SetBool(Key, false);
             Time.captureDeltaTime = 0;
+            ReviewCaptureClock.Uninstall();
+            PresentationTime.Capturing = false;
             WorkspacePassthrough.CaptureGradient = false;
             if (encoder != null)
             {
@@ -257,6 +382,9 @@ namespace RerunXR.Spikes.Editor
                 encoder.Dispose();
             }
             hands?.Dispose();
+            interaction?.Dispose();
+            opening?.Dispose();
+            armHero?.Dispose();
             preferences?.Dispose();
             if (error == null) Debug.Log("RERUN_XR_STORE_REEL_CAPTURE_PASS");
             else Debug.LogException(error);

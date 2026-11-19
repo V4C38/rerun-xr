@@ -84,8 +84,12 @@ namespace RerunXR.Spikes.Editor
 
         internal void UpdatePair(Vector3 left, Vector3 right, Vector3 direction, float pinch)
         {
-            UpdateJoints(left, direction, pinch, true);
-            UpdateJoints(right, direction, pinch, false);
+            // A two-hand reach has inward-facing wrists and a higher knuckle
+            // line. Each fingertip stays at its authored interaction point.
+            var raised = (direction.normalized + camera.transform.up * .20f).normalized;
+            var inward = camera.transform.right * .22f;
+            UpdateJoints(left, raised + inward, pinch, true);
+            UpdateJoints(right, raised - inward, pinch, false);
         }
 
         void UpdateJoints(Vector3 fingertip, Vector3 direction, float pinch, bool isLeft)
@@ -94,7 +98,7 @@ namespace RerunXR.Spikes.Editor
             var dorsalUp = Vector3.ProjectOnPlane(camera.transform.up, forward);
             if (dorsalUp.sqrMagnitude < .01f)
                 dorsalUp = Vector3.ProjectOnPlane(camera.transform.forward, forward);
-            dorsalUp = Quaternion.AngleAxis(isLeft ? 21 : -21, forward) * dorsalUp.normalized;
+            dorsalUp = Quaternion.AngleAxis(isLeft ? 11 : -11, forward) * dorsalUp.normalized;
             var lateral = Vector3.Cross(dorsalUp, forward).normalized * (isLeft ? -1 : 1);
             var rotation = Quaternion.LookRotation(forward, -dorsalUp);
             var origin = camera.transform.parent;
@@ -113,13 +117,25 @@ namespace RerunXR.Spikes.Editor
                 }
             }
 
-            void BentFinger(XRHandJointID metacarpal, float x, float length)
+            void RelaxedFinger(XRHandJointID metacarpal, float x, float length, float curl)
             {
-                Joint(metacarpal, x * .73f, 0, -.132f, .008f);
-                Joint(metacarpal + 1, x, 0, -.064f, .009f);
-                Joint(metacarpal + 2, x + .002f, -.011f, -.064f + .023f * length, .008f);
-                Joint(metacarpal + 3, x + .003f, -.029f * length, -.064f + .021f * length, .007f);
-                Joint(metacarpal + 4, x + .004f, -.041f * length, -.064f + .010f * length, .006f);
+                float baseDepth = -.065f - x * .20f;
+                float baseHeight = -.001f - x * .09f;
+                Joint(metacarpal, x * .77f, 0, -.122f, .008f);
+                Joint(metacarpal + 1, x, baseHeight, baseDepth, .009f);
+
+                // Use consecutive phalanx vectors so the finger bends along
+                // an arc with realistic lengths, including in a loose pinch.
+                float y = baseHeight, z = baseDepth;
+                for (int segment = 0; segment < 3; segment++)
+                {
+                    float angle = (curl + segment * 23f) * Mathf.Deg2Rad;
+                    float bone = length * (segment == 0 ? .030f : segment == 1 ? .021f : .016f);
+                    y -= Mathf.Sin(angle) * bone;
+                    z += Mathf.Cos(angle) * bone;
+                    Joint(metacarpal + 2 + segment, x * (1f + .045f * (segment + 1)),
+                        y, z, .008f - segment * .001f);
+                }
             }
 
             void Thumb(XRHandJointID id, Vector3 resting, Vector3 closed, float radius)
@@ -128,24 +144,24 @@ namespace RerunXR.Spikes.Editor
                 Joint(id, point.x, point.y, point.z, radius);
             }
 
-            Joint(XRHandJointID.Wrist, .029f, 0, -.156f, .017f);
-            Joint(XRHandJointID.Palm, .026f, .001f, -.110f, .017f);
+            Joint(XRHandJointID.Wrist, .026f, .003f, -.143f, .017f);
+            Joint(XRHandJointID.Palm, .025f, .002f, -.107f, .017f);
             Joint(XRHandJointID.IndexMetacarpal, .009f, 0, -.130f, .008f);
-            Joint(XRHandJointID.IndexProximal, 0, 0, -.061f, .009f);
-            Joint(XRHandJointID.IndexIntermediate, 0, 0, -.033f, .008f);
-            Joint(XRHandJointID.IndexDistal, 0, 0, -.014f, .007f);
+            Joint(XRHandJointID.IndexProximal, .001f, -.005f, -.062f, .009f);
+            Joint(XRHandJointID.IndexIntermediate, 0, .005f, -.033f, .008f);
+            Joint(XRHandJointID.IndexDistal, 0, .005f, -.014f, .007f);
             Joint(XRHandJointID.IndexTip, 0, 0, 0, .006f);
-            BentFinger(XRHandJointID.MiddleMetacarpal, .019f, 1);
-            BentFinger(XRHandJointID.RingMetacarpal, .037f, .92f);
-            BentFinger(XRHandJointID.LittleMetacarpal, .054f, .77f);
+            RelaxedFinger(XRHandJointID.MiddleMetacarpal, .018f, 1.09f, 21f);
+            RelaxedFinger(XRHandJointID.RingMetacarpal, .035f, 1f, 29f);
+            RelaxedFinger(XRHandJointID.LittleMetacarpal, .051f, .80f, 36f);
 
             Joint(XRHandJointID.ThumbMetacarpal, -.008f, -.009f, -.127f, .010f);
             Thumb(XRHandJointID.ThumbProximal,
-                new Vector3(-.023f, -.013f, -.097f), new Vector3(-.018f, -.018f, -.087f), .009f);
+                new Vector3(-.024f, -.014f, -.093f), new Vector3(-.019f, -.015f, -.080f), .009f);
             Thumb(XRHandJointID.ThumbDistal,
-                new Vector3(-.040f, -.016f, -.063f), new Vector3(-.019f, -.014f, -.042f), .008f);
+                new Vector3(-.037f, -.021f, -.061f), new Vector3(-.018f, -.018f, -.040f), .008f);
             Thumb(XRHandJointID.ThumbTip,
-                new Vector3(-.054f, -.015f, -.036f), new Vector3(-.005f, -.003f, -.001f), .006f);
+                new Vector3(-.046f, -.023f, -.035f), new Vector3(-.002f, -.003f, -.001f), .006f);
 
             if (isLeft) { leftVisible = true; return; }
             Visible = true;

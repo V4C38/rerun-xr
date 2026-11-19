@@ -2,7 +2,7 @@ Shader "RerunXR/TrackedHand"
 {
     Properties
     {
-        _BaseColor("Hand color", Color) = (0.447, 0.867, 0.957, 1)
+        _BaseColor("Hand color", Color) = (0.39, 0.48, 0.59, 1)
     }
     SubShader
     {
@@ -51,7 +51,9 @@ Shader "RerunXR/TrackedHand"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 half facing = saturate(dot(normalize(input.normalWS), GetWorldSpaceNormalizeViewDir(input.positionWS)));
-                return half4(_BaseColor.rgb * lerp(0.65h, 1.0h, facing), 1);
+                half outline = 1.0h - smoothstep(0.19h, 0.38h, facing);
+                half3 fill = _BaseColor.rgb * lerp(0.76h, 1.0h, facing);
+                return half4(lerp(fill, half3(1, 1, 1), outline), 1);
             }
             ENDHLSL
         }

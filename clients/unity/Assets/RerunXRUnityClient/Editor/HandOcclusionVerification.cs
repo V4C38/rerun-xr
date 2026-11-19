@@ -119,9 +119,11 @@ namespace RerunXR.Spikes.Editor
                 var colored = Read(drawGradientHand: true);
                 var handPixel = colored[center];
                 if (background[center].a < 240 || background[center].g > 64 ||
-                    handPixel.a < 240 || handPixel.g < 145 || handPixel.g - handPixel.r < 35 ||
+                    handPixel.a < 240 || handPixel.g < 95 || handPixel.g <= handPixel.r ||
                     handPixel.b < handPixel.g || !colored[edge].Equals(background[edge]))
-                    throw new InvalidOperationException("Tracked hand is not clearly visible in cyan on the dark gradient");
+                    throw new InvalidOperationException("Tracked hand fill is not clearly visible on the dark gradient");
+                if (colored.Count(pixel => pixel.r > 220 && pixel.g > 220 && pixel.b > 220) < 4)
+                    throw new InvalidOperationException("Tracked hand lacks a visible white silhouette");
                 Save("hand-gradient-color");
 
                 foreground.SetActive(true);

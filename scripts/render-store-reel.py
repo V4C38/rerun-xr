@@ -1,19 +1,27 @@
 #!/usr/bin/env python3
 """Assemble the freshly rendered Unity store shots and produce PICO upload assets."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import subprocess
 import tempfile
-import wave
 
-import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
-DURATION = 24.5
+FPS = 30
+WIDTH, HEIGHT = 2560, 1440
 RATE = 48000
-CUTS = (5, 9, 12, 15, 18, 22)
-BRAND = Path(__file__).resolve().parents[1] / 'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand'
+CUT_FRAMES = (0, 99, 195, 237, 309, 396, 438, 567, 657, 750)
+DURATION = CUT_FRAMES[-1] / FPS
+FONT = Path(__file__).resolve().parents[1] / (
+    'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Fonts/JetBrainsMono-Regular.ttf'
+)
+MUSIC_SHA256 = '73f5628439c4ebb2a3242f1cf40a194ce3c552caad155646c32dce8b02337d09'
+MUSIC_CREDIT = (
+    'Music: Singularity (calm) by Vitalezzz, CC0 1.0. '
+    'https://opengameart.org/content/singularity-0. Excerpt with fades.'
+)
 
 
 def ffmpeg(*args):
@@ -26,85 +34,76 @@ def probe(path):
     ]))
 
 
-def write_score(path):
-    time = np.arange(round(DURATION * RATE)) / RATE
-    score = np.zeros((time.size, 2))
-    for section, (start, end, root) in enumerate(((0, 5, 98), (5, 12, 110), (12, 18, 87.31), (18, 24.5, 98))):
-        age = time - start
-        envelope = np.clip(age / .55, 0, 1) * np.clip((end - time + .6) / 1.4, 0, 1)
-        for channel in range(2):
-            phase = 2 * np.pi * (time * root + .12 * np.sin(time * .93 + channel * .8))
-            score[:, channel] += .055 * envelope * (np.sin(phase) + .42 * np.sin(1.5 * phase) + .18 * np.sin(4 * phase))
-        for beat in np.arange(start + .5, end, .5):
-            age = np.maximum(time - beat, 0)
-            pulse = (time >= beat) * np.exp(-age * 12) * np.minimum(age * 170, 1)
-            pitch = root * (2, 3, 4, 2.5)[round((beat - start) * 2 + section) % 4]
-            score += (.038 * np.sin(2 * np.pi * pitch * age) * pulse)[:, None] * np.array([1, .8])
-    for cut in (1.1, *CUTS):
-        age = np.maximum(time - cut, 0)
-        strike = np.exp(-age * 12) * np.minimum(age * 160, 1)
-        score += (.12 * strike * np.sin(2 * np.pi * (49 * age + 1.25 * (1 - np.exp(-age * 8)))))[:, None]
-    lift = np.clip((time - 1.1) / 1.9, 0, 1)
-    scale = np.sin(2 * np.pi * (180 * time + 52 * np.maximum(time - 1.1, 0) ** 2))
-    score += (.014 * scale * np.sin(np.pi * lift) ** 2)[:, None]
-    score *= (np.clip(time / .12, 0, 1) * np.clip((DURATION - time) / .85, 0, 1))[:, None]
-    with wave.open(str(path), 'wb') as output:
-        output.setparams((2, 2, RATE, 0, 'NONE', 'not compressed'))
-        output.writeframes((np.clip(score, -1, 1) * 32767).astype('<i2').tobytes())
+def write_title(path):
+    layer = Image.new('RGBA', (WIDTH, HEIGHT))
+    font = ImageFont.truetype(str(FONT), 54)
+    ImageDraw.Draw(layer).text(
+        (WIDTH // 2, 900), 'makes physical AI data come to life.',
+        fill='#f4f8fa', font=font, anchor='mm',
+    )
+    layer.save(path)
 
 
-def write_wordmark(path):
-    mark = Image.new('RGBA', (628, 110))
-    for name, width, x in [('Rerun', 421, 0), ('XR', 196, 432)]:
-        with Image.open(BRAND / f'{name}Wordmark.png') as source:
-            alpha = source.convert('RGBA').getchannel('A').resize((width, 102), Image.Resampling.LANCZOS)
-            logo = Image.new('RGBA', alpha.size, '#f4f8fa')
-            logo.putalpha(alpha)
-            mark.alpha_composite(logo, (x, 4))
-    mark.save(path)
+def render(capture, output, music):
+    initial, minimum = map(float, (capture / 'scale-proof.txt').read_text().split())
+    if not (0 < minimum <= initial * .72):
+        raise ValueError('Capture did not shrink recording data by at least 28%')
+    with music.open('rb') as source:
+        if hashlib.file_digest(source, 'sha256').hexdigest() != MUSIC_SHA256:
+            raise ValueError('Music file differs from the credited CC0 source. See docs/PICO_STORE_REEL.md.')
 
-
-def render(capture, output):
-    starting, peak = map(float, (capture / 'scale-proof.txt').read_text().split())
-    assert peak >= starting * 1.2, 'Capture did not scale recording data'
-    shots = [capture / f'shot-{index:02}.mp4' for index in range(1, 8)]
-    frames = [150, 120, 90, 90, 90, 120, 75]
+    frames = [end - start for start, end in zip(CUT_FRAMES, CUT_FRAMES[1:])]
+    shots = [capture / f'shot-{index:02}.mp4' for index in range(1, len(frames) + 1)]
     for shot, expected in zip(shots, frames):
-        video = probe(shot)['streams'][0]
-        assert (video['width'], video['height'], int(video['nb_frames'])) == (1920, 1080, expected), shot
+        stream = probe(shot)['streams'][0]
+        actual = (stream['width'], stream['height'], stream['avg_frame_rate'], int(stream['nb_frames']))
+        if actual != (WIDTH, HEIGHT, f'{FPS}/1', expected):
+            raise ValueError(f'{shot} must have {expected} frames at {WIDTH}×{HEIGHT}, {FPS} fps. Found {actual}.')
+
     output.mkdir(parents=True, exist_ok=True)
     video = output / 'pico-store-sizzle.mp4'
     cover = output / 'pico-store-cover.jpg'
-    with tempfile.TemporaryDirectory(prefix='rerun-store-edit-') as staging:
-        staging = Path(staging)
-        score, logo = staging / 'score.wav', staging / 'wordmark.png'
-        write_score(score)
-        write_wordmark(logo)
-        inputs = [arg for shot in shots for arg in ('-i', shot)]
-        graph = ''.join(f'[{i}:v]setpts=PTS-STARTPTS,setsar=1[v{i}];' for i in range(6))
-        graph += ('[6:v]setpts=PTS-STARTPTS,setsar=1,eq=brightness=-.05:saturation=.69,'
-                  'drawbox=t=fill:color=0x061019@0.59[plate];'
-                  '[7:v]format=rgba[mark];[plate][mark]overlay=(W-w)/2:(H-h)/2[v6];')
-        graph += ''.join(f'[v{i}]' for i in range(7)) + 'concat=n=7:v=1:a=0[out]'
-        ffmpeg(*inputs, '-i', logo, '-i', score, '-filter_complex', graph, '-map', '[out]', '-map', '8:a',
-               '-af', 'loudnorm=I=-17:TP=-1.5:LRA=5', '-ar', RATE, '-c:a', 'aac', '-b:a', '192k',
-               '-c:v', 'libx264', '-crf', 16, '-maxrate', '22M', '-bufsize', '36M', '-preset', 'fast',
+    with tempfile.TemporaryDirectory(prefix='rerun-store-edit-') as directory:
+        staging = Path(directory)
+        title = staging / 'title.png'
+        write_title(title)
+        inputs = [arg for shot in shots for arg in ('-threads', '2', '-i', shot)]
+        last = len(shots) - 1
+        graph = ''.join(f'[{i}:v]setpts=PTS-STARTPTS,setsar=1[v{i}];' for i in range(last))
+        graph += (
+            f'[{last}:v]setpts=PTS-STARTPTS,setsar=1[plate];'
+            f'[{len(shots)}:v]format=rgba,fade=t=in:s=18:n=9:alpha=1[title];'
+            f'[plate][title]overlay=0:0:shortest=1[v{last}];'
+        )
+        graph += ''.join(f'[v{i}]' for i in range(len(shots))) + f'concat=n={len(shots)}:v=1:a=0[out]'
+        ffmpeg(*inputs, '-loop', '1', '-framerate', FPS, '-i', title, '-i', music,
+               '-filter_complex_threads', 2, '-filter_complex', graph, '-map', '[out]', '-map', f'{len(shots) + 1}:a',
+               '-af', 'atrim=duration=25,loudnorm=I=-17:TP=-1.5:LRA=5,'
+                      'afade=t=in:d=0.09,afade=t=out:st=23.65:d=1.35',
+               '-ar', RATE, '-c:a', 'aac', '-b:a', '192k', '-metadata', f'comment={MUSIC_CREDIT}',
+               '-c:v', 'libx264', '-threads', '6', '-crf', 16, '-maxrate', '22M', '-bufsize', '36M', '-preset', 'fast',
                '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
                '-movflags', '+faststart', '-t', DURATION, video)
-        ffmpeg('-ss', '1.8', '-i', video, '-vf', 'scale=2560:1440:flags=lanczos', '-frames:v', 1, '-q:v', 2, cover)
+        ffmpeg('-ss', '5.1', '-i', video, '-frames:v', 1, '-q:v', 2, cover)
+
     metadata = probe(video)
-    assert sum(frames) == int(metadata['streams'][0]['nb_frames'])
-    assert float(metadata['format']['duration']) == DURATION and video.stat().st_size < 100_000_000
+    if int(metadata['streams'][0]['nb_frames']) != CUT_FRAMES[-1]:
+        raise ValueError('Output frame count does not match the 25-second edit')
+    if float(metadata['format']['duration']) != DURATION or video.stat().st_size > 100_000_000:
+        raise ValueError('Output must be exactly 25 seconds and no larger than 100 MB')
     with Image.open(cover) as image:
-        assert image.size == (2560, 1440) and cover.stat().st_size < 5_000_000
+        if image.size != (WIDTH, HEIGHT) or cover.stat().st_size > 5_000_000:
+            raise ValueError('Cover must be 2560×1440 and no larger than 5 MB')
     subprocess.run(['ffmpeg', '-v', 'error', '-xerror', '-i', video, '-f', 'null', '-'], check=True)
     print(json.dumps({'video': str(video), 'duration': DURATION, 'bytes': video.stat().st_size,
-                      'cover': str(cover), 'observed_scale': [starting, peak]}, indent=2))
+                      'cover': str(cover), 'observed_scale': [initial, minimum],
+                      'music_credit': MUSIC_CREDIT, 'music_sha256': MUSIC_SHA256}, indent=2))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('capture', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--music', type=Path, required=True, help='Downloaded Singularity (calm) MP3')
     options = parser.parse_args()
-    render(options.capture, options.output)
+    render(options.capture, options.output, options.music)

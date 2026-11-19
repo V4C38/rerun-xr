@@ -22,9 +22,9 @@ namespace RerunXR.Spikes.Editor
         const int Width = 2160, Height = 1440, Fps = 30;
         static readonly string[] Sources =
             { "nuscenes", "go2-moving", "ur5-hanoi", "ur5-hanoi", "hocap", "hocap", "openneuro-mri", "openneuro-mri", "openneuro-mri" };
-        static readonly int[] Frames = { 112, 79, 30, 65, 81, 0, 113, 75, 75 };
+        static readonly int[] Frames = { 104, 79, 30, 85, 105, 0, 113, 87, 75 };
         static readonly float[] Angles = { -20, -9, -20, 28, -22, 14, 23, 0, 8 };
-        static readonly double[] Fractions = { .37, .38, .42, .42, .50, .50, .50, .50, .50 };
+        static readonly double[] Fractions = { .37, .38, .457, .457, .50, .50, .50, .50, .50 };
 
         static PreferenceVerificationScope preferences;
         static RenderTexture target;
@@ -42,6 +42,7 @@ namespace RerunXR.Spikes.Editor
         static int replayAdvances;
         static readonly StringBuilder ReplayEvidence = new StringBuilder();
         static float startingScale, smallestScale, initialRadius;
+        static Vector3 startingContentOffset;
         static RerunTheme captureTheme;
         static StartupArtwork endArtwork;
         static Vector3 initialCenter;
@@ -172,7 +173,7 @@ namespace RerunXR.Spikes.Editor
                     }
                     if (shot == 0) opening = new StoreVehicleOpening(owner);
                     if (shot == 2) armHero = new StoreArmPortrait(owner);
-                    if (shot == 8)
+                    if (shot is 7 or 8)
                     {
                         owner.motion.OpeningHeld = true;
                         settled = 0;
@@ -180,7 +181,7 @@ namespace RerunXR.Spikes.Editor
                     stage = 7;
                     break;
                 case 7:
-                    if (shot == 8 && ++settled < 30) return;
+                    if (shot is 7 or 8 && ++settled < 34) return;
                     if (opening != null && !opening.Ready || armHero != null && !armHero.Ready) return;
                     if (IsReplayShot)
                         operation = owner.Session.SetPlayingAsync(true, CancellationToken.None);
@@ -288,6 +289,7 @@ namespace RerunXR.Spikes.Editor
             if (shot != 1) return;
             owner.Manipulator.enabled = false;
             startingScale = smallestScale = owner.Manipulator.ContentScale;
+            startingContentOffset = owner.motion.SpatialPresentation.ContentOffset;
             hands = new ReviewTrackedHandPose(owner);
         }
 
@@ -306,8 +308,8 @@ namespace RerunXR.Spikes.Editor
             {
                 float move = Mathf.SmoothStep(0, 1, progress);
                 float direction = shot % 2 == 0 ? -1 : 1;
-                float azimuth = Angles[shot] + direction * Mathf.Lerp(-4, 4, move);
-                float elevation = (shot == 4 ? 2.1f : 1.35f) + .08f * Mathf.Sin(progress * Mathf.PI);
+                float azimuth = Angles[shot] + direction * Mathf.Lerp(-6.5f, 6.5f, move);
+                float elevation = (shot == 4 ? 2.1f : 1.35f) + .12f * Mathf.Sin(progress * Mathf.PI);
                 var offset = Quaternion.Euler(0, azimuth, 0) *
                     new Vector3(0, radius * elevation, -radius * (shot == 1 ? 2.52f : 3.4f));
                 camera.transform.position = center + offset;
@@ -324,8 +326,10 @@ namespace RerunXR.Spikes.Editor
             {
                 float reach = Mathf.Clamp(radius * 1.65f, .64f, .98f);
                 var midpoint = camera.transform.position + camera.transform.forward * reach - camera.transform.up * .10f;
-                float halfSpan = Mathf.Lerp(.255f, .095f, Mathf.SmoothStep(0, 1,
-                    Mathf.InverseLerp(0f, .49f, progress)));
+                float gather = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0f, .49f, progress));
+                float halfSpan = Mathf.Lerp(.255f, .188f, gather);
+                float travel = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.10f, .53f, progress));
+                midpoint += camera.transform.right * (-.105f * travel) - camera.transform.forward * (.095f * travel);
                 if (frame == 0)
                 {
                     var preRollSpan = camera.transform.right * .285f;
@@ -343,8 +347,13 @@ namespace RerunXR.Spikes.Editor
                 smallestScale = Mathf.Min(smallestScale, owner.Manipulator.ContentScale);
                 if (frame == Frames[shot] - 1)
                 {
-                    if (smallestScale > startingScale * .72f)
-                        throw new InvalidOperationException($"Two-hand shot did not shrink data ({startingScale} → {smallestScale}).");
+                    if (smallestScale > startingScale * .86f || smallestScale < startingScale * .63f)
+                        throw new InvalidOperationException($"Two-hand shot did not moderately shrink data ({startingScale} → {smallestScale}).");
+                    var offset = owner.motion.SpatialPresentation.ContentOffset - startingContentOffset;
+                    if (offset.magnitude < .04f)
+                        throw new InvalidOperationException("Two-hand shot did not translate the Go2 data.");
+                    File.WriteAllText(Path.Combine(Output, "translation-proof.txt"), FormattableString.Invariant(
+                        $"{offset.x:R} {offset.y:R} {offset.z:R}\n"));
                     File.WriteAllText(Path.Combine(Output, "scale-proof.txt"), FormattableString.Invariant($"{startingScale:R} {smallestScale:R}\n"));
                 }
             }
@@ -378,6 +387,13 @@ namespace RerunXR.Spikes.Editor
             Shader.SetGlobalFloat("_StoreReelSkyTime", (Frames.Take(shot).Sum() + frame) / (float)Fps);
             var previous = camera.targetTexture;
             var active = RenderTexture.active;
+            var mapRoot = owner.MapBase.gameObject;
+            bool hideWorkspace = shot is 7 or 8;
+            var workspacePanels = hideWorkspace
+                ? PanelWindowController.Windows.Where(window => !window.Standalone && window.Target != null)
+                    .Select(window => window.Target.GetComponent<Canvas>())
+                    .Where(canvas => canvas != null && canvas.enabled).Distinct().ToArray()
+                : Array.Empty<Canvas>();
             try
             {
                 Canvas.ForceUpdateCanvases();
@@ -385,6 +401,12 @@ namespace RerunXR.Spikes.Editor
                 owner.RenderForReview();
                 hands?.Draw();
                 interaction?.Draw();
+                if (hideWorkspace)
+                {
+                    foreach (var panel in workspacePanels) panel.enabled = false;
+                    mapRoot.SetActive(false);
+                    Canvas.ForceUpdateCanvases();
+                }
                 camera.Render();
                 RenderTexture.active = target;
                 pixels.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
@@ -395,6 +417,11 @@ namespace RerunXR.Spikes.Editor
             }
             finally
             {
+                if (hideWorkspace)
+                {
+                    mapRoot.SetActive(true);
+                    foreach (var panel in workspacePanels) panel.enabled = true;
+                }
                 camera.targetTexture = previous;
                 RenderTexture.active = active;
             }

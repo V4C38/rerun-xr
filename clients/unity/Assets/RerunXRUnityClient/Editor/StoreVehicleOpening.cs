@@ -9,6 +9,10 @@ namespace RerunXR.Spikes.Editor
 {
     sealed class StoreVehicleOpening : IDisposable
     {
+        const int RevealFrame = 18;
+        const int LastFrame = 103;
+        const double FrameNanoseconds = 1e9 / 30;
+
         readonly WorkspacePresenter owner;
         readonly ExampleHero hero;
         readonly VehicleTrack track;
@@ -19,6 +23,8 @@ namespace RerunXR.Spikes.Editor
         FeatureAnnotation carLabel;
         Vector3 carRoof;
         bool haveCar;
+        double followCursor;
+        int priorFrame = -1;
 
         [Serializable]
         sealed class VehicleTrack
@@ -31,9 +37,16 @@ namespace RerunXR.Spikes.Editor
                 point = default;
                 if (time < cursor[0] || time > cursor[^1]) return false;
                 int index = Array.BinarySearch(cursor, time);
-                if (index < 0) index = ~index - 1;
-                // The presented LiDAR cloud is a discrete scan, so use the matching cuboid sample.
-                point = roof[index];
+                if (index >= 0)
+                {
+                    point = roof[index];
+                    return true;
+                }
+
+                int right = ~index;
+                int left = right - 1;
+                float fraction = (float)((double)(time - cursor[left]) / (cursor[right] - cursor[left]));
+                point = Vector3.Lerp(roof[left], roof[right], fraction);
                 return true;
             }
         }
@@ -77,7 +90,7 @@ namespace RerunXR.Spikes.Editor
 
         public void Tick(int frame)
         {
-            if (frame == 21)
+            if (frame == RevealFrame)
             {
                 hero.Hide();
                 var manipulator = owner.Manipulator;
@@ -92,27 +105,45 @@ namespace RerunXR.Spikes.Editor
                 carLabel = label.AddComponent<FeatureAnnotation>();
                 carLabel.NarrateOnPresentation = false;
                 carLabel.VisibilityConstraint = () => haveCar;
-                carLabel.Initialize(owner.view, owner.theme, "Car · PandaSet", null, () => carRoof,
+                carLabel.Initialize(owner.view, owner.theme, "Vehicle", null, () => carRoof,
                     .009f, () => owner.view.transform.right * .035f + owner.view.transform.up * .07f);
                 carLabel.Show();
             }
 
-            float turn = Mathf.SmoothStep(0, 1, frame / 111f);
-            float follow = Mathf.SmoothStep(0, 1, (frame - 21) / 22f);
+            float turn = Mathf.SmoothStep(0, 1, frame / (float)LastFrame);
+            float follow = Mathf.SmoothStep(0, 1, (frame - RevealFrame) / 22f);
             var aim = center - Vector3.up * radius * .10f;
-            if (frame >= 21 && owner.TimelinePresentedCursor is long cursor &&
-                track.TryPosition(cursor, out var source))
+            haveCar = false;
+            if (owner.TimelinePresentedCursor is long cursor)
             {
-                carRoof = owner.points.SceneMatrixFor(lidarView).MultiplyPoint3x4(source);
-                aim = Vector3.Lerp(aim, carRoof, .72f * follow);
-                haveCar = true;
+                // Advance the camera on the rendered frame clock. Nudge it back toward
+                // the scan clock slowly so repeated or skipped samples cannot jerk the view.
+                if (priorFrame < 0) followCursor = cursor;
+                else
+                {
+                    double elapsed = FrameNanoseconds * (frame - priorFrame);
+                    double predicted = followCursor + elapsed;
+                    double correction = (cursor + 40e6 - predicted) * .13;
+                    followCursor = predicted + Math.Clamp(correction, -elapsed * .30, elapsed * .30);
+                }
+                priorFrame = frame;
+
+                if (frame >= RevealFrame && track.TryPosition(cursor, out var sample))
+                {
+                    var matrix = owner.points.SceneMatrixFor(lidarView);
+                    carRoof = matrix.MultiplyPoint3x4(sample);
+                    if (track.TryPosition((long)Math.Round(followCursor), out var smoothSample))
+                        aim = Vector3.Lerp(aim, matrix.MultiplyPoint3x4(smoothSample), .72f * follow);
+                    else
+                        aim = Vector3.Lerp(aim, carRoof, .72f * follow);
+                    haveCar = true;
+                }
             }
-            else haveCar = false;
             var view = owner.view;
             var orbit = Quaternion.Euler(Mathf.Lerp(-.7f, .7f, turn), Mathf.Lerp(-2.4f, 3.2f, turn), 0);
             view.transform.position = aim + orbit * direction * distance;
             view.transform.LookAt(aim);
-            view.fieldOfView = Mathf.Lerp(34, 30, Mathf.SmoothStep(0, 1, (frame - 34) / 77f));
+            view.fieldOfView = Mathf.Lerp(34, 30, Mathf.SmoothStep(0, 1, (frame - 31) / (float)(LastFrame - 31)));
             if (carLabel != null && haveCar) carLabel.Advance(carLabel.IsPresented ? 0 : 1f);
         }
 

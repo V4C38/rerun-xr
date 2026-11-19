@@ -28,9 +28,13 @@ namespace RerunXR.Spikes.Editor
         Material mriLeftMaterial;
         Vector2 mriLeftImageSize;
         string mriRegionView;
+        GameObject mriRegionSurface;
+        Mesh mriRegionMesh;
+        Material mriRegionMaterial;
         FeatureAnnotation mriRegionPoint;
         bool offeredMriRegion;
         float mriPanelDepth;
+        (MotionSystem Motion, Vector3 Position, Quaternion Rotation, float Scale)[] mriPanelPoses;
         Quaternion mriCameraRotation;
         bool mriFramed;
         readonly Canvas[] hiddenMriCanvases;
@@ -136,6 +140,15 @@ namespace RerunXR.Spikes.Editor
                     mriCameraRotation = pose.rotation;
 
                     mriPanelDepth = distance * .92f;
+                    mriPanelPoses = new[]
+                    {
+                        MriPanelPose(camera, mriPanelMotion, new Vector2(.5f, .145f), .36f,
+                            TensorPanelRenderer.SliceRect, mriPanelDepth, 13, 4),
+                        MriPanelPose(camera, mriSidePanels[0].GetComponent<MotionSystem>(),
+                            new Vector2(.164f, .565f), .255f, TensorPanelRenderer.PanelRect, distance * .91f, 4, -22),
+                        MriPanelPose(camera, mriSidePanels[1].GetComponent<MotionSystem>(),
+                            new Vector2(.836f, .565f), .255f, TensorPanelRenderer.PanelRect, distance * 1.05f, -4, 22)
+                    };
                     mriFramed = true;
                 }
                 var cameraOffset = mriCameraPosition - mriCameraPivot;
@@ -146,13 +159,9 @@ namespace RerunXR.Spikes.Editor
                 camera.fieldOfView = Mathf.Lerp(43, 41, Mathf.SmoothStep(0, 1, progress));
                 foreach (var graphic in mriHiddenRailGraphics)
                     if (graphic != null) graphic.localScale = Vector3.zero;
-                PlaceMriPanel(camera, mriPanelMotion, new Vector2(.5f, .145f), .36f,
-                    TensorPanelRenderer.SliceRect);
                 mriSidePanels[0].Pixels.rectTransform.sizeDelta = slice.Pixels.rectTransform.sizeDelta;
-                PlaceMriPanel(camera, mriSidePanels[0].GetComponent<MotionSystem>(),
-                    new Vector2(.148f, .565f), .235f, TensorPanelRenderer.PanelRect);
-                PlaceMriPanel(camera, mriSidePanels[1].GetComponent<MotionSystem>(),
-                    new Vector2(.852f, .565f), .235f, TensorPanelRenderer.PanelRect);
+                foreach (var panel in mriPanelPoses)
+                    panel.Motion.SnapPose(panel.Position, panel.Rotation, panel.Scale, true);
                 return;
             }
             if (shot != 7) return;
@@ -160,24 +169,28 @@ namespace RerunXR.Spikes.Editor
             var menuRect = menu.GetComponent<RectTransform>();
             float menuWidth = menuRect.rect.width * menu.lossyScale.x;
             if (menuWidth < .02f) return;
-            camera.fieldOfView = 35;
-            float menuDistance = Mathf.Max(.62f, menuWidth / .75f);
-            var target = menu.position - menu.up * .095f;
-            var orbit = Quaternion.AngleAxis(Mathf.Lerp(-3, 3, progress), menu.up);
-            camera.transform.position = target - orbit * menu.forward * (menuDistance * .82f)
-                + menu.up * (.018f * Mathf.Sin(progress * Mathf.PI));
+            camera.fieldOfView = 39;
+            float menuHeight = menuRect.rect.height * menu.lossyScale.y;
+            float fit = Mathf.Max(menuWidth / camera.aspect, menuHeight);
+            float menuDistance = Mathf.Max(.62f, fit / (2 * .84f * Mathf.Tan(camera.fieldOfView * .5f * Mathf.Deg2Rad)));
+            var target = menu.TransformPoint(menuRect.rect.center);
+            var orbit = Quaternion.AngleAxis(Mathf.Lerp(-4, 4, progress), menu.up);
+            camera.transform.position = target - orbit * menu.forward * menuDistance
+                + menu.up * (.025f * Mathf.Sin(progress * Mathf.PI));
             camera.transform.LookAt(target, menu.up);
         }
 
-        void PlaceMriPanel(Camera camera, MotionSystem motion, Vector2 viewport, float width, Rect localBounds)
+        static (MotionSystem Motion, Vector3 Position, Quaternion Rotation, float Scale) MriPanelPose(
+            Camera camera, MotionSystem motion, Vector2 viewport, float width, Rect localBounds,
+            float depth, float pitch, float yaw)
         {
-            var transform = camera.transform;
-            float frameWidth = 2 * mriPanelDepth *
-                Mathf.Tan(camera.fieldOfView * .5f * Mathf.Deg2Rad) * camera.aspect;
+            float frameWidth = 2 * depth * Mathf.Tan(camera.fieldOfView * .5f * Mathf.Deg2Rad) * camera.aspect;
             float worldScale = frameWidth * width / localBounds.width;
-            var position = camera.ViewportToWorldPoint(new Vector3(viewport.x, viewport.y, mriPanelDepth)) -
-                (transform.right * localBounds.center.x + transform.up * localBounds.center.y) * worldScale;
-            motion.SnapPose(position, transform.rotation, worldScale / motion.transform.parent.lossyScale.x, true);
+            var rotation = camera.transform.rotation * Quaternion.Euler(pitch, yaw, 0);
+            var panelCenter = camera.ViewportToWorldPoint(new Vector3(viewport.x, viewport.y, depth));
+            var localCenter = new Vector3(localBounds.center.x, localBounds.center.y, 0);
+            var position = panelCenter - rotation * localCenter * worldScale;
+            return (motion, position, rotation, worldScale / motion.transform.parent.lossyScale.x);
         }
 
         Matrix4x4 VolumeMatrix() => owner.points.SceneMatrixFor(volume.view_id) *
@@ -247,9 +260,38 @@ namespace RerunXR.Spikes.Editor
             var points = ((JArray)geometry["vertices"]).Select(v =>
                 new Vector3((float)v[0], (float)v[1], (float)v[2])).ToArray();
             var indices = ((JArray)geometry["triangles"]).SelectMany(t => t.Values<int>()).ToArray();
-            Require(owner.ShowAssistantRegion("store-mri-hippocampus", volume.entity_idx, points,
+            const string regionReference = "store-mri-anatomy";
+            Require(owner.ShowAssistantRegion(regionReference, volume.entity_idx, points,
                 indices, new Color32(255, 184, 82, 255), out mriRegionView, name),
-                "MRI hippocampus overlay could not be shown");
+                "MRI anatomy surface could not be shown");
+            var region = owner.GetComponentsInChildren<AssistantRegionRenderer>()
+                .FirstOrDefault(renderer => renderer.RegionRef == regionReference);
+            if (region?.Annotation != null)
+            {
+                region.enabled = false;
+                region.Annotation.VisualScale = .72f;
+                region.Annotation.NarrateOnPresentation = false;
+            }
+            var matrix = owner.points.SceneMatrixFor(volume.view_id);
+            mriRegionMesh = new Mesh
+            {
+                name = "Traced cerebral region",
+                vertices = points.Select(matrix.MultiplyPoint3x4).ToArray(),
+                triangles = indices
+            };
+            mriRegionMesh.RecalculateNormals();
+            var light = new Vector3(-.4f, .8f, -.45f).normalized;
+            mriRegionMesh.colors = mriRegionMesh.normals.Select(normal =>
+            {
+                float shade = .66f + .34f * Mathf.Abs(Vector3.Dot(normal, light));
+                return new Color(shade, shade, shade, 1);
+            }).ToArray();
+            mriRegionMesh.RecalculateBounds();
+            mriRegionMaterial = new Material(Resources.Load<Shader>("TutorialLine")) { renderQueue = 4020 };
+            mriRegionMaterial.SetColor("_Color", new Color(1f, .55f, .18f, .32f));
+            mriRegionSurface = new GameObject("Store reel persistent cerebral surface", typeof(MeshFilter), typeof(MeshRenderer));
+            mriRegionSurface.GetComponent<MeshFilter>().sharedMesh = mriRegionMesh;
+            mriRegionSurface.GetComponent<MeshRenderer>().sharedMaterial = mriRegionMaterial;
         }
 
         void ScaleTabletop(int frame)
@@ -281,14 +323,14 @@ namespace RerunXR.Spikes.Editor
         void ScrollExamples(int frame)
         {
             var wizard = owner.ConnectionWizard;
-            if (frame == 49)
+            if (frame == 64)
             {
                 owner.motion.OpeningHeld = true;
                 wizard.CloseMenu();
                 return;
             }
-            if (frame is not (0 or 11 or 22 or 33 or 44)) return;
-            CarouselIndex.SetValue(wizard, frame / 11);
+            if (frame is not (0 or 14 or 28 or 42 or 56)) return;
+            CarouselIndex.SetValue(wizard, frame / 14);
             wizard.GetType().GetMethod("UpdateCarousel", Private).Invoke(wizard, new object[] { true });
         }
 
@@ -358,6 +400,9 @@ namespace RerunXR.Spikes.Editor
                 mriSidePanels[0].Pixels.rectTransform.sizeDelta = mriLeftImageSize;
             }
             if (mriRegionView != null) owner.RemoveAssistantRegion(mriRegionView);
+            if (mriRegionSurface != null) UnityEngine.Object.Destroy(mriRegionSurface);
+            if (mriRegionMesh != null) UnityEngine.Object.Destroy(mriRegionMesh);
+            if (mriRegionMaterial != null) UnityEngine.Object.Destroy(mriRegionMaterial);
             if (mriRegionPoint != null) UnityEngine.Object.Destroy(mriRegionPoint.gameObject);
             if (shot is 4 or 5) owner.Manipulator.enabled = true;
             if (mriHiddenRailGraphics != null)

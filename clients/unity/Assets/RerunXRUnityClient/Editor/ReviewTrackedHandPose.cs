@@ -228,12 +228,27 @@ namespace RerunXR.Spikes.Editor
             Vector4.Lerp(neutral[id.ToIndex() - XRHandJointID.Wrist.ToIndex()],
                 PinchPose[id.ToIndex() - XRHandJointID.Wrist.ToIndex()], pinch);
 
-        static Quaternion FingerFlex(float seconds, float phase, float rate, float amplitude)
+        static float FlexNoise(float seed, float time) =>
+            Mathf.Clamp01(Mathf.PerlinNoise(seed, time)) * 2f - 1f;
+
+        static Vector3 MoveFreeFinger(Vector3 offset, Vector4[] neutral, Vector4 tip,
+            XRHandJointID joint, XRHandJointID knuckle, float amount, float seconds, float seed, float amplitude)
         {
-            var angle = seconds * rate * (2 * Mathf.PI) + phase;
-            float curl = amplitude * (.78f * Mathf.Sin(angle) + .22f * Mathf.Sin(angle * .57f + .8f));
-            float drift = .5f * Mathf.Sin(angle * .68f - .5f);
-            return Quaternion.Euler(curl, drift, 0);
+            // Blend slow changes in tension with smaller, faster adjustments. Each finger
+            // and hand uses a separate noise field so the motion never falls into a cadence.
+            float curl = amplitude * (.85f * FlexNoise(seed, seconds * .94f) +
+                .15f * FlexNoise(seed + 8.3f, seconds * 2.3f));
+            float drift = 1.8f * FlexNoise(seed + 17.1f, seconds * .76f);
+
+            if (joint > knuckle + 1)
+            {
+                var hinge = (Vector3)(Sample(neutral, knuckle + 1, amount) - tip);
+                float bend = curl * .38f + 1.6f * FlexNoise(seed + 29.7f, seconds * 1.24f);
+                offset = hinge + Quaternion.Euler(bend, 0, 0) * (offset - hinge);
+            }
+
+            var root = (Vector3)(Sample(neutral, knuckle, amount) - tip);
+            return root + Quaternion.Euler(curl, drift, 0) * (offset - root);
         }
 
         void UpdateJoints(Vector3 fingertip, Vector3 direction, float pinch, bool isLeft)
@@ -252,26 +267,22 @@ namespace RerunXR.Spikes.Editor
             var neutral = leftVisible || isLeft ? RelaxedPose : PointPose;
             var tip = Sample(neutral, XRHandJointID.IndexTip, amount);
             var points = isLeft ? leftJoints : joints;
-            // Sample low-frequency flex around each knuckle. Keep the index and thumb
-            // unchanged so the authored target and pinch contact stay exact.
+            // Keep the index and thumb on the exact target during the pinch.
             float seconds = PresentationTime.Now;
-            float phase = isLeft ? .4f : 1.9f;
-            var middleFlex = FingerFlex(seconds, phase + .5f, .59f, 2.1f);
-            var ringFlex = FingerFlex(seconds, phase + 1.7f, .73f, 2.6f);
-            var littleFlex = FingerFlex(seconds, phase + 2.9f, .87f, 3f);
-            var middleKnuckle = (Vector3)(Sample(neutral, XRHandJointID.MiddleProximal, amount) - tip);
-            var ringKnuckle = (Vector3)(Sample(neutral, XRHandJointID.RingProximal, amount) - tip);
-            var littleKnuckle = (Vector3)(Sample(neutral, XRHandJointID.LittleProximal, amount) - tip);
+            float seed = isLeft ? 2.73f : 58.24f;
             foreach (var id in PoseJoints)
             {
                 var sample = Sample(neutral, id, amount);
                 Vector3 offset = (Vector3)(sample - tip);
                 if (id >= XRHandJointID.MiddleIntermediate && id <= XRHandJointID.MiddleTip)
-                    offset = middleKnuckle + middleFlex * (offset - middleKnuckle);
+                    offset = MoveFreeFinger(offset, neutral, tip, id, XRHandJointID.MiddleProximal,
+                        amount, seconds, seed, 7f);
                 else if (id >= XRHandJointID.RingIntermediate && id <= XRHandJointID.RingTip)
-                    offset = ringKnuckle + ringFlex * (offset - ringKnuckle);
+                    offset = MoveFreeFinger(offset, neutral, tip, id, XRHandJointID.RingProximal,
+                        amount, seconds, seed + 11.42f, 8f);
                 else if (id >= XRHandJointID.LittleIntermediate && id <= XRHandJointID.LittleTip)
-                    offset = littleKnuckle + littleFlex * (offset - littleKnuckle);
+                    offset = MoveFreeFinger(offset, neutral, tip, id, XRHandJointID.LittleProximal,
+                        amount, seconds, seed + 24.91f, 9f);
                 // IWER stores left-hand WebXR offsets with -Z forward. Mirror X for
                 // the right hand and keep the authored index tip on the interaction rail.
                 var world = fingertip + cameraRight * (isLeft ? offset.x : -offset.x)

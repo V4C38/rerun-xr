@@ -11,7 +11,7 @@ from PIL import Image
 FPS = 30
 WIDTH, HEIGHT = 2160, 1440
 RATE = 48000
-CUT_FRAMES = (0, 112, 191, 221, 286, 367, 480, 555, 630)
+CUT_FRAMES = (0, 104, 183, 213, 298, 403, 516, 603, 678)
 DURATION = CUT_FRAMES[-1] / FPS
 MUSIC_SHA256 = '73f5628439c4ebb2a3242f1cf40a194ce3c552caad155646c32dce8b02337d09'
 MUSIC_CREDIT = (
@@ -32,8 +32,8 @@ def probe(path):
 
 def render(capture, output, music):
     initial, minimum = map(float, (capture / 'scale-proof.txt').read_text().split())
-    if not (0 < minimum <= initial * .72):
-        raise ValueError('Capture did not shrink recording data by at least 28%')
+    if not (initial * .63 <= minimum <= initial * .86):
+        raise ValueError('Capture did not shrink recording data by 14–37%')
     with music.open('rb') as source:
         if hashlib.file_digest(source, 'sha256').hexdigest() != MUSIC_SHA256:
             raise ValueError('Music file differs from the credited CC0 source. See docs/PICO_STORE_REEL.md.')
@@ -50,9 +50,25 @@ def render(capture, output, music):
     video = output / 'pico-store-sizzle.mp4'
     cover = output / 'pico-store-cover.jpg'
     inputs = [arg for shot in shots for arg in ('-threads', '2', '-i', shot)]
-    last = len(shots) - 1
-    graph = ''.join(f'[{i}:v]setpts=PTS-STARTPTS,setsar=1[v{i}];' for i in range(last))
-    graph += f'[{last}:v]setpts=PTS-STARTPTS,setsar=1[v{last}];'
+    callouts = {
+        0: ('Tracked vehicle', 1.48, 3.15, '84', '125'),
+        1: ('Move and scale in 3D', .80, 2.36, '84', 'h-th-95'),
+        3: ('Synchronized camera views', .86, 2.62, 'w-tw-95', 'h-th-108'),
+        4: ('Expand the workspace', 1.22, 3.18, 'w-tw-95', 'h-th-108'),
+    }
+    font = Path(__file__).resolve().parents[1] / (
+        'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Fonts/JetBrainsMono-Regular.ttf'
+    )
+    filters = []
+    for index in range(len(shots)):
+        chain = f'[{index}:v]setpts=PTS-STARTPTS,setsar=1'
+        if index in callouts:
+            label, start, end, x, y = callouts[index]
+            chain += (f",drawtext=fontfile='{font}':text='{label}':fontsize=46:"
+                      f"x={x}:y={y}:fontcolor=0xeaf3fc:box=1:boxcolor=0x18222e@0.76:"
+                      f"boxborderw=16:enable='between(t,{start},{end})'")
+        filters.append(chain + f'[v{index}]')
+    graph = ';'.join(filters) + ';'
     graph += ''.join(f'[v{i}]' for i in range(len(shots))) + f'concat=n={len(shots)}:v=1:a=0[out]'
     ffmpeg(*inputs, '-i', music,
            '-filter_complex_threads', 2, '-filter_complex', graph, '-map', '[out]', '-map', f'{len(shots)}:a',
@@ -67,9 +83,9 @@ def render(capture, output, music):
 
     metadata = probe(video)
     if int(metadata['streams'][0]['nb_frames']) != CUT_FRAMES[-1]:
-        raise ValueError('Output frame count does not match the 21-second edit')
+        raise ValueError('Output frame count does not match the assembled edit')
     if float(metadata['format']['duration']) != DURATION or video.stat().st_size > 100_000_000:
-        raise ValueError('Output must be exactly 21 seconds and no larger than 100 MB')
+        raise ValueError(f'Output must be exactly {DURATION} seconds and no larger than 100 MB')
     with Image.open(cover) as image:
         if image.size != (2560, HEIGHT) or cover.stat().st_size > 5_000_000:
             raise ValueError('Cover must be 2560×1440 and no larger than 5 MB')

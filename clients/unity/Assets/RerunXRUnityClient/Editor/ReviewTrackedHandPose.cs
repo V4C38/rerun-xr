@@ -22,10 +22,12 @@ namespace RerunXR.Spikes.Editor
 
         readonly Camera camera;
         readonly XRHandJoint[] joints = new XRHandJoint[XRHandJointID.EndMarker.ToIndex()];
+        readonly XRHandJoint[] leftJoints = new XRHandJoint[XRHandJointID.EndMarker.ToIndex()];
         readonly XRHandSubsystem subsystem;
         readonly TrackedHandPresentation existingRenderer, captureRenderer;
         readonly bool existingRendererWasEnabled;
-        Pose rootPose;
+        Pose rootPose, leftRootPose;
+        bool leftVisible;
 
         internal XRHand Hand => subsystem.rightHand;
         internal bool Visible { get; private set; }
@@ -77,14 +79,23 @@ namespace RerunXR.Spikes.Editor
         internal void Update(Vector3 fingertip, Vector3 direction, bool pinching) =>
             Update(fingertip, direction, pinching ? 1f : 0f);
 
-        internal void Update(Vector3 fingertip, Vector3 direction, float pinch)
+        internal void Update(Vector3 fingertip, Vector3 direction, float pinch) =>
+            UpdateJoints(fingertip, direction, pinch, false);
+
+        internal void UpdatePair(Vector3 left, Vector3 right, Vector3 direction, float pinch)
+        {
+            UpdateJoints(left, direction, pinch, true);
+            UpdateJoints(right, direction, pinch, false);
+        }
+
+        void UpdateJoints(Vector3 fingertip, Vector3 direction, float pinch, bool isLeft)
         {
             var forward = direction.normalized;
             var dorsalUp = Vector3.ProjectOnPlane(camera.transform.up, forward);
             if (dorsalUp.sqrMagnitude < .01f)
                 dorsalUp = Vector3.ProjectOnPlane(camera.transform.forward, forward);
-            dorsalUp = Quaternion.AngleAxis(-21, forward) * dorsalUp.normalized;
-            var lateral = Vector3.Cross(dorsalUp, forward).normalized;
+            dorsalUp = Quaternion.AngleAxis(isLeft ? 21 : -21, forward) * dorsalUp.normalized;
+            var lateral = Vector3.Cross(dorsalUp, forward).normalized * (isLeft ? -1 : 1);
             var rotation = Quaternion.LookRotation(forward, -dorsalUp);
             var origin = camera.transform.parent;
             var localRotation = origin != null ? Quaternion.Inverse(origin.rotation) * rotation : rotation;
@@ -93,9 +104,13 @@ namespace RerunXR.Spikes.Editor
             {
                 var world = fingertip + lateral * x + dorsalUp * y + forward * z;
                 var pose = new Pose(origin != null ? origin.InverseTransformPoint(world) : world, localRotation);
-                joints[id.ToIndex()] = XRHandProviderUtility.CreateJoint(Handedness.Right,
+                (isLeft ? leftJoints : joints)[id.ToIndex()] = XRHandProviderUtility.CreateJoint(isLeft ? Handedness.Left : Handedness.Right,
                     XRHandJointTrackingState.Pose | XRHandJointTrackingState.Radius, id, pose, radius);
-                if (id == XRHandJointID.Wrist) rootPose = pose;
+                if (id == XRHandJointID.Wrist)
+                {
+                    if (isLeft) leftRootPose = pose;
+                    else rootPose = pose;
+                }
             }
 
             void BentFinger(XRHandJointID metacarpal, float x, float length)
@@ -132,14 +147,16 @@ namespace RerunXR.Spikes.Editor
             Thumb(XRHandJointID.ThumbTip,
                 new Vector3(-.054f, -.015f, -.036f), new Vector3(-.005f, -.003f, -.001f), .006f);
 
+            if (isLeft) { leftVisible = true; return; }
             Visible = true;
             subsystem.TryUpdateHands(XRHandSubsystem.UpdateType.Dynamic);
-            if (!subsystem.rightHand.isTracked)
+            if (!subsystem.rightHand.isTracked || leftVisible && !subsystem.leftHand.isTracked)
                 throw new InvalidOperationException("The review joint stream failed to report a tracked hand.");
         }
 
         internal void Hide()
         {
+            leftVisible = false;
             Visible = false;
             subsystem.TryUpdateHands(XRHandSubsystem.UpdateType.Dynamic);
         }
@@ -181,7 +198,12 @@ namespace RerunXR.Spikes.Editor
                 rightHandRootPose = active.rootPose;
                 for (int i = 0; i < active.joints.Length; i++)
                     rightHandJoints[i] = active.joints[i];
-                return XRHandSubsystem.UpdateSuccessFlags.RightHandRootPose | XRHandSubsystem.UpdateSuccessFlags.RightHandJoints;
+                var flags = XRHandSubsystem.UpdateSuccessFlags.RightHandRootPose | XRHandSubsystem.UpdateSuccessFlags.RightHandJoints;
+                if (!active.leftVisible) return flags;
+                leftHandRootPose = active.leftRootPose;
+                for (int i = 0; i < active.leftJoints.Length; i++)
+                    leftHandJoints[i] = active.leftJoints[i];
+                return flags | XRHandSubsystem.UpdateSuccessFlags.LeftHandRootPose | XRHandSubsystem.UpdateSuccessFlags.LeftHandJoints;
             }
         }
     }

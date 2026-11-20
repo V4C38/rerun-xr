@@ -232,7 +232,11 @@ namespace RerunXR.Spikes.Editor
                     float x = bounds.x + 10 + (bounds.width - 20) * current;
                     Aim(slice.transform, new Vector2(x, bounds.center.y), frame, 1, 17, 86);
                     capturedSlice |= slice.Captured;
-                    if (frame >= 5 && !offeredMriRegion) AddMriRegion();
+                    if (capturedSlice && initialLayer - slice.LayerIndex >= 12 && !offeredMriRegion)
+                    {
+                        Debug.Log($"Store MRI region first shown at frame {frame}, after slice {initialLayer} → {slice.LayerIndex}.");
+                        AddMriRegion();
+                    }
                     if (frame is 33 or 59 or 93 or 128)
                         Debug.Log($"Store MRI action frame {frame}: axis={mriDimension} held={wasPinching} " +
                             $"captured={slice.Captured} layer={slice.LayerIndex} initial={initialLayer}");

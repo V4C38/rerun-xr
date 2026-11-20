@@ -94,6 +94,7 @@ namespace RerunXR.Spikes.Editor
                     driver.enabled = false;
                 owner.view.transform.SetPositionAndRotation(new Vector3(0, 1.3f, -2), Quaternion.identity);
                 owner.view.stereoTargetEye = StereoTargetEyeMask.None;
+                owner.view.cullingMask &= ~(1 << NarrativeBackdropFeature.OrbLayer);
                 owner.view.aspect = (float)Width / Height;
                 owner.GetComponent<TimelinePointerInput>().enabled = false;
                 WorkspacePassthrough.CaptureGradient = true;

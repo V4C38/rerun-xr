@@ -10,9 +10,9 @@ Lead with motion and compose for phone-size viewing with the sound off. ShapesXR
 |---|---:|---|
 | 01 | 0–103 | Open close to the recording vehicle’s measured LiDAR pose and pull the camera back. Reveal the source-bound Autonomous vehicle label and introduce eight measured object bounds one by one. Interpolate the tracked sensor origin at 30 fps during the pullback, preserving the measured LiDAR scan cadence. |
 | 02 | 104–203 | Enter the later Go2 replay in a wider composition from farther back. The hands pull the data left and toward the viewer while enlarging it slightly. Hold the playing replay briefly after release. |
-| 03 | 204–253 | Pan across the authored UR5e intro as its larger white heading types in with soft edges, under “Bringing Physical AI to life,” with the lowered model, native labels and Continue button. Leave the AI sphere out of both UR5e shots. |
-| 04 | 254–338 | Transition into the descending recorded arm. Hide the README and frame the higher, larger data circle with the native workbench and wrist panels visible as the circle and workcell grow together. |
-| 07 | 339–451 | Scrub the MRI through a wider 54° lens, with one upright live axial panel on the right facing the circle center. The traced cerebral surface persists throughout. |
+| 03 | 204–253 | Pan across the authored UR5e intro as its larger white heading types in with soft edges, under “Bringing Physical AI to life,” with the lowered model, and its native labels. Hide the AI sphere throughout capture. |
+| 04 | 254–338 | Transition into the descending recorded arm. Hide the README and use the tighter replay lens to frame the higher, larger data circle with the native workbench and wrist panels visible as the circle and workcell grow together. |
+| 07 | 339–451 | Scrub the MRI through a wider 54° lens, with one upright live axial panel on the right facing the circle center. Reveal the traced cerebral surface after the scrub has moved through its first slices, then keep it visible. |
 | 05 | 452–553 | Enlarge the HO-Cap circle and data by the same factor, then hold briefly before the cut. Cut from the gesture to the main menu. |
 | 08 | 554–626 | Show the full main menu and advance its carousel once to the right. Then show the native collapse with a soft opacity fade. |
 | 09 | 627–701 | Fade in the native particle wordmark after the menu disappears. |

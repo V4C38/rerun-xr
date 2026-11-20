@@ -24,7 +24,6 @@ namespace RerunXR.Spikes.Editor
         readonly MotionSystem[] panelDrivers;
         readonly Dictionary<Canvas, bool> readmeCanvases = new Dictionary<Canvas, bool>();
         readonly Quaternion portraitFacing;
-        readonly int cameraMask;
         const float PortraitDrop = .34f;
         const int PortraitFrames = 50;
         const int ReplayFrames = 85;
@@ -79,7 +78,7 @@ namespace RerunXR.Spikes.Editor
             narration.Initialize(camera, owner.theme);
             narrationMotion = narration.GetComponent<MotionSystem>();
             PositionNarration();
-            narration.Show("Bringing Physical AI to life", UiLocalization.Text("Continue"), BeginReplayReveal, withHero: true);
+            narration.Show("Bringing Physical AI to life", null, null, withHero: true);
             narration.ConfigureEditorHeadline(58f, 250f);
             narration.BeginNarrationReveal(narration.NarrationRevision);
 
@@ -95,8 +94,6 @@ namespace RerunXR.Spikes.Editor
             };
             hero.Show(profile);
             narration.ApplyEditorTypewriter(0);
-            cameraMask = camera.cullingMask;
-            camera.cullingMask &= ~(1 << NarrativeBackdropFeature.OrbLayer);
         }
 
         public void FramePortrait(int frame)
@@ -149,7 +146,7 @@ namespace RerunXR.Spikes.Editor
             var widePosition = fitAim + distance * direction;
             camera.transform.position = Vector3.Lerp(workcellCenter + offset, widePosition, reveal);
             camera.transform.LookAt(Vector3.Lerp(portraitAim, fitAim, reveal), Vector3.up);
-            camera.fieldOfView = Mathf.Lerp(39, 45.5f, reveal);
+            camera.fieldOfView = Mathf.Lerp(39, 41.5f, reveal);
         }
 
         public void RevealReplay(int frame)
@@ -205,7 +202,6 @@ namespace RerunXR.Spikes.Editor
 
         public void Dispose()
         {
-            owner.view.cullingMask = cameraMask;
             foreach (var entry in readmeCanvases)
                 if (entry.Key != null) entry.Key.enabled = entry.Value;
             hero.HideImmediately();

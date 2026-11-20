@@ -794,6 +794,15 @@ namespace RerunXR.Presentation
         public void RenderSpatialPresentation(){if(points==null||motion==null)return;if(points.SpatialViews==null){var spatial=gameObject.AddComponent<SpatialViewPresentation>();spatial.Initialize(this);points.SpatialViews=spatial;}points.SpatialViews.SubmitHero();}
 #if UNITY_EDITOR
         public void RenderForReview()=>RenderSpatialPresentation();
+        public void RenderCircleTimelineForReview()
+        {
+            SetTimelineTarget(MapBase.Center);
+            panelMotion.SnapPose(panelMotion.targetPosition, panelMotion.targetRotation,
+                panelMotion.targetScale, preserveClock: true);
+            panel.alpha = 1;
+            panelCanvas.enabled = true;
+            Timeline.Refresh();
+        }
 #endif
         void UpdatePresentation()
         {

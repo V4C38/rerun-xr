@@ -92,6 +92,7 @@ namespace RerunXR.Spikes.Editor
                 return camera.ViewportToWorldPoint(
                     new Vector3(index == 0 ? .18f : .68f, index == 0 ? .50f : .34f, depth)) - target;
             };
+            hero.EditorCaptureLabel = index => index == 0 ? "Universal Robots UR5e" : "Robotiq 2F-85 gripper";
             hero.Show(profile);
             narration.ApplyEditorTypewriter(0);
         }
@@ -156,6 +157,13 @@ namespace RerunXR.Spikes.Editor
                 Vector3.Lerp(armAnchor - Vector3.up * PortraitDrop, armAnchor, Mathf.SmoothStep(0, 1, frame / 20f)),
                 portraitFacing);
             if (frame == 0) BeginReplayReveal();
+            if (frame < 37)
+            {
+                PositionNarration();
+                narration.SetEditorBackdropOpacity(1 - Mathf.SmoothStep(0, 1, (frame - 15) / 10f));
+                narration.ApplyEditorTypewriter(2, 1 - Mathf.SmoothStep(0, 1, (frame - 25) / 12f));
+            }
+            else if (frame == 37) narration.HideImmediately();
             HideReadme();
 
             float growth = Mathf.SmoothStep(1, 1.24f, (frame - 17) / 48f);
@@ -195,7 +203,6 @@ namespace RerunXR.Spikes.Editor
             if (replayRevealed) return;
             replayRevealed = true;
             hero.Hide();
-            narration.HideImmediately();
             owner.motion.OpeningHeld = false;
             owner.motion.PrepareContentReveal();
         }

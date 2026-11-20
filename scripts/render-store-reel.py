@@ -11,9 +11,9 @@ from PIL import Image
 FPS = 30
 WIDTH, HEIGHT = 2160, 1440
 RATE = 48000
-CUT_FRAMES = (0, 104, 204, 254, 339, 452, 554, 627, 702)
+CUT_FRAMES = (0, 98, 207, 255, 305, 390, 503, 607, 675, 735)
 DURATION = CUT_FRAMES[-1] / FPS
-TAIL_TRIMS = {5: 3, 6: 5}
+TAIL_TRIMS = {0: 6, 6: 18, 7: 10, 8: 5}
 MUSIC_SHA256 = '73f5628439c4ebb2a3242f1cf40a194ce3c552caad155646c32dce8b02337d09'
 MUSIC_CREDIT = (
     'Music: Singularity (calm) by Vitalezzz, CC0 1.0. '
@@ -33,14 +33,14 @@ def probe(path):
 
 def render(capture, output, music):
     initial, peak = map(float, (capture / 'scale-proof.txt').read_text().split())
-    if not (initial * 1.08 <= peak <= initial * 1.50):
-        raise ValueError('Capture did not grow recording data by 8–50%')
+    if not (initial * 1.08 <= peak <= initial * 1.70):
+        raise ValueError('Capture did not grow recording data by 8–70%')
     with music.open('rb') as source:
         if hashlib.file_digest(source, 'sha256').hexdigest() != MUSIC_SHA256:
             raise ValueError('Music file differs from the credited CC0 source. See docs/PICO_STORE_REEL.md.')
 
     frames = [end - start for start, end in zip(CUT_FRAMES, CUT_FRAMES[1:])]
-    shots = [capture / f'shot-{index:02}.mp4' for index in (1, 2, 3, 4, 7, 5, 8, 9)]
+    shots = [capture / f'shot-{index:02}.mp4' for index in (1, 2, 6, 3, 4, 7, 5, 8, 9)]
     for index, (shot, expected) in enumerate(zip(shots, frames)):
         expected += TAIL_TRIMS.get(index, 0)
         stream = probe(shot)['streams'][0]
@@ -52,24 +52,10 @@ def render(capture, output, music):
     video = output / 'pico-store-sizzle.mp4'
     cover = output / 'pico-store-cover.jpg'
     inputs = [arg for shot in shots for arg in ('-threads', '2', '-i', shot)]
-    callouts = {
-        0: ('Tracked vehicle', 1.48, 3.15, '84', '125'),
-        1: ('Move and scale in 3D', .82, 2.75, '84', 'h-th-95'),
-        3: ('Synchronized camera views', .86, 2.62, 'w-tw-95', 'h-th-108'),
-        5: ('Expand the workspace', 1.22, 3.03, 'w-tw-95', 'h-th-108'),
-    }
-    font = Path(__file__).resolve().parents[1] / (
-        'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Fonts/JetBrainsMono-Regular.ttf'
-    )
     filters = []
     for index in range(len(shots)):
         trim = f'trim=end_frame={frames[index]},' if index in TAIL_TRIMS else ''
         chain = f'[{index}:v]{trim}setpts=PTS-STARTPTS,setsar=1'
-        if index in callouts:
-            label, start, end, x, y = callouts[index]
-            chain += (f",drawtext=fontfile='{font}':text='{label}':fontsize=46:"
-                      f"x={x}:y={y}:fontcolor=0xeaf3fc:box=1:boxcolor=0x18222e@0.76:"
-                      f"boxborderw=16:enable='between(t,{start},{end})'")
         filters.append(chain + f'[v{index}]')
     graph = ';'.join(filters) + ';'
     graph += ''.join(f'[v{i}]' for i in range(len(shots))) + f'concat=n={len(shots)}:v=1:a=0[out]'

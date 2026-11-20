@@ -174,7 +174,7 @@ def write_vehicle_track(destination, raw, archive, poses, timestamps):
     def distance_to_lidar(track):
         point = track["center"][track["cursor"].index(cursor[reference])]
         return sum((point[axis] - lidar_origin[reference][axis]) ** 2 for axis in "xy")
-    boxes = sorted(candidates, key=distance_to_lidar)[:8]
+    boxes = sorted(candidates, key=distance_to_lidar)[:14]
     if len(boxes) < 8:
         raise ValueError("Insufficient nearby PandaSet cuboids for the annotated pullback")
     result = {"source": SOURCE, "sequence": "001", "trajectory": "lidar/poses.json",

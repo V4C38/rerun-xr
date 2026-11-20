@@ -15,6 +15,7 @@ namespace RerunXR.Presentation
 #if UNITY_EDITOR
         public Pose? EditorCapturePose { get; set; }
         public float EditorCaptureScale { get; set; } = 1;
+        public Func<int, string> EditorCaptureLabel { get; set; }
         public Func<int, Vector3, Vector3> EditorCaptureLabelOffset { get; set; }
         public bool EditorCaptureReady => opacity >= .999f && annotations.TrueForAll(label => label.IsPresented);
 #endif
@@ -34,10 +35,12 @@ namespace RerunXR.Presentation
                 var annotation=node.AddComponent<FeatureAnnotation>();
                 annotation.NarrateOnPresentation=false;
                 string description=feature.Description;
+                string title=feature.Title;
 #if UNITY_EDITOR
                 if(EditorCaptureLabelOffset!=null)description=null;
+                if(EditorCaptureLabel!=null)title=EditorCaptureLabel(index);
 #endif
-                annotation.Initialize(screen.View,theme,feature.Title,description,
+                annotation.Initialize(screen.View,theme,title,description,
                     ()=>model.TransformPoint(feature.Position),feature.Radius,()=>LabelOffset(index,model.TransformPoint(feature.Position)));
                 annotations.Add(annotation);
             }

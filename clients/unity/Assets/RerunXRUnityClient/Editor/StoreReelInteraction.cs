@@ -1,8 +1,6 @@
 #if UNITY_EDITOR
 using System;
-using System.IO;
 using System.Linq;
-using Newtonsoft.Json.Linq;
 using System.Reflection;
 using RerunXR.Client;
 using RerunXR.Presentation;
@@ -27,12 +25,6 @@ namespace RerunXR.Spikes.Editor
         Vector3 mriCameraPivot;
         Material mriAxialDisplayMaterial;
         Vector2 mriAxialDisplayImageSize;
-        string mriRegionView;
-        GameObject mriRegionSurface;
-        Mesh mriRegionMesh;
-        Material mriRegionMaterial;
-        FeatureAnnotation mriRegionPoint;
-        bool offeredMriRegion;
         float mriPanelDepth;
         (MotionSystem Motion, Vector3 Position, Quaternion Rotation, float Scale)[] mriPanelPoses;
         Quaternion mriCameraRotation;
@@ -58,7 +50,7 @@ namespace RerunXR.Spikes.Editor
             input = owner.GetComponent<TimelinePointerInput>();
             input.CancelCapturedInput();
 
-            if (shot is 4 or 5)
+            if (shot == 4)
             {
                 tabletopCenter = owner.MapBase.Center;
                 tabletopScale = owner.Manipulator.ContentScale;
@@ -113,7 +105,7 @@ namespace RerunXR.Spikes.Editor
 
         internal void Frame(Camera camera, float progress = 0)
         {
-            if (shot is 4 or 5)
+            if (shot == 4)
             {
                 var center = tabletopCenter + Vector3.up * (owner.MapBase.WorldRadius * 1.06f);
                 var pose = camera.transform;
@@ -222,8 +214,7 @@ namespace RerunXR.Spikes.Editor
             switch (shot)
             {
                 case 4:
-                case 5:
-                    ScaleTabletop(frame - 31);
+                    ScaleTabletop(frame + 19);
                     break;
                 case 6:
                     var fraction = (float)initialLayer / (slice.LayerCount - 1);
@@ -232,11 +223,6 @@ namespace RerunXR.Spikes.Editor
                     float x = bounds.x + 10 + (bounds.width - 20) * current;
                     Aim(slice.transform, new Vector2(x, bounds.center.y), frame, 1, 17, 86);
                     capturedSlice |= slice.Captured;
-                    if (capturedSlice && initialLayer - slice.LayerIndex >= 12 && !offeredMriRegion)
-                    {
-                        Debug.Log($"Store MRI region first shown at frame {frame}, after slice {initialLayer} → {slice.LayerIndex}.");
-                        AddMriRegion();
-                    }
                     if (frame is 33 or 59 or 93 or 128)
                         Debug.Log($"Store MRI action frame {frame}: axis={mriDimension} held={wasPinching} " +
                             $"captured={slice.Captured} layer={slice.LayerIndex} initial={initialLayer}");
@@ -245,83 +231,6 @@ namespace RerunXR.Spikes.Editor
                     ScrollExamples(frame);
                     break;
             }
-        }
-
-        void AddMriRegion()
-        {
-            offeredMriRegion = true;
-            var path = Environment.GetEnvironmentVariable("RERUN_XR_STORE_MRI_REGION");
-            if (string.IsNullOrWhiteSpace(path)) return;
-            var geometry = JObject.Parse(File.ReadAllText(path));
-            Require((string)geometry["package"] == owner.LocalPackageIdentity,
-                "MRI annotation was prepared for a different recording package");
-            string name = (string)geometry["name"];
-            if (geometry["point"] is JArray location)
-            {
-                var sourcePoint = new Vector3((float)location[0], (float)location[1], (float)location[2]);
-                Vector3 WorldPoint() => owner.points.SceneMatrixFor(volume.view_id).MultiplyPoint3x4(sourcePoint);
-                var node = new GameObject("MRI region label");
-                node.transform.SetParent(owner.transform, false);
-                mriRegionPoint = node.AddComponent<FeatureAnnotation>();
-                mriRegionPoint.NarrateOnPresentation = false;
-                mriRegionPoint.VisualScale = .66f;
-                if (geometry["selected_voxel_canonical_ras"] is JArray voxel)
-                {
-                    int axialIndex = (int)voxel[2 - mriDimension];
-                    mriRegionPoint.VisibilityConstraint = () => slice.LayerIndex >= axialIndex;
-                }
-                mriRegionPoint.Initialize(owner.view, owner.theme, name, "", WorldPoint,
-                    mriPanelDepth * .023f, () =>
-                    {
-                        var camera = owner.view;
-                        var point = WorldPoint();
-                        float depth = camera.WorldToViewportPoint(point).z;
-                        return camera.ViewportToWorldPoint(new Vector3(.60f, .82f, depth)) - point;
-                    });
-                mriRegionPoint.SetAccent(new Color32(255, 184, 82, 255));
-                mriRegionPoint.Show();
-                return;
-            }
-            var points = ((JArray)geometry["vertices"]).Select(v =>
-                new Vector3((float)v[0], (float)v[1], (float)v[2])).ToArray();
-            var indices = ((JArray)geometry["triangles"]).SelectMany(t => t.Values<int>()).ToArray();
-            const string regionReference = "store-mri-anatomy";
-            Require(owner.ShowAssistantRegion(regionReference, volume.entity_idx, points,
-                indices, new Color32(255, 184, 82, 255), out mriRegionView, name),
-                "MRI anatomy surface could not be shown");
-            var region = owner.GetComponentsInChildren<AssistantRegionRenderer>()
-                .FirstOrDefault(renderer => renderer.RegionRef == regionReference);
-            if (region?.Annotation != null)
-            {
-                region.enabled = false;
-                region.Annotation.VisualScale = .72f;
-                region.Annotation.NarrateOnPresentation = false;
-            }
-            var matrix = owner.points.SceneMatrixFor(volume.view_id);
-            mriRegionMesh = new Mesh
-            {
-                name = "Traced cerebral region",
-                vertices = points.Select(matrix.MultiplyPoint3x4).ToArray(),
-                triangles = indices
-            };
-            mriRegionMesh.RecalculateNormals();
-            var light = new Vector3(-.4f, .8f, -.45f).normalized;
-            var t1Signal = geometry["t1_surface_signal"] as JArray;
-            Require(t1Signal == null || t1Signal.Count == points.Length,
-                "MRI surface intensity does not match its geometry");
-            mriRegionMesh.colors = mriRegionMesh.normals.Select((normal, index) =>
-            {
-                float lit = .44f + .56f * Mathf.Abs(Vector3.Dot(normal, light));
-                float intensity = t1Signal == null ? .65f : Mathf.Clamp01((float)t1Signal[index]);
-                float shade = lit * Mathf.Lerp(.55f, 1f, intensity);
-                return new Color(shade, shade * Mathf.Lerp(.86f, 1f, intensity), shade, Mathf.Lerp(.75f, 1f, intensity));
-            }).ToArray();
-            mriRegionMesh.RecalculateBounds();
-            mriRegionMaterial = new Material(Resources.Load<Shader>("TutorialLine")) { renderQueue = 4020 };
-            mriRegionMaterial.SetColor("_Color", new Color(1f, .55f, .18f, .32f));
-            mriRegionSurface = new GameObject("Store reel persistent cerebral surface", typeof(MeshFilter), typeof(MeshRenderer));
-            mriRegionSurface.GetComponent<MeshFilter>().sharedMesh = mriRegionMesh;
-            mriRegionSurface.GetComponent<MeshRenderer>().sharedMaterial = mriRegionMaterial;
         }
 
         void ScaleTabletop(int frame)
@@ -397,13 +306,13 @@ namespace RerunXR.Spikes.Editor
 
         internal void Draw()
         {
-            if (shot is 4 or 5 or 6) owner.GetComponent<WristTimeline>()?.HideImmediately();
+            if (shot is 4 or 6) owner.GetComponent<WristTimeline>()?.HideImmediately();
             hand.Draw();
         }
 
         internal void Verify()
         {
-            if (shot is 4 or 5)
+            if (shot == 4)
             {
                 float radiusRatio = tabletopPeak / tabletopRadius;
                 float dataRatio = owner.motion.SpatialPresentation.PresentedContentScale / tabletopScale;
@@ -439,12 +348,7 @@ namespace RerunXR.Spikes.Editor
                 mriAxialDisplay.Pixels.material = mriAxialDisplayMaterial;
                 mriAxialDisplay.Pixels.rectTransform.sizeDelta = mriAxialDisplayImageSize;
             }
-            if (mriRegionView != null) owner.RemoveAssistantRegion(mriRegionView);
-            if (mriRegionSurface != null) UnityEngine.Object.Destroy(mriRegionSurface);
-            if (mriRegionMesh != null) UnityEngine.Object.Destroy(mriRegionMesh);
-            if (mriRegionMaterial != null) UnityEngine.Object.Destroy(mriRegionMaterial);
-            if (mriRegionPoint != null) UnityEngine.Object.Destroy(mriRegionPoint.gameObject);
-            if (shot is 4 or 5) owner.Manipulator.enabled = true;
+            if (shot == 4) owner.Manipulator.enabled = true;
             if (mriHiddenRailGraphics != null)
                 for (int i = 0; i < mriHiddenRailGraphics.Length; i++)
                     if (mriHiddenRailGraphics[i] != null)

@@ -9,7 +9,6 @@ namespace RerunXR.Spikes.Editor
 {
     sealed class StoreVehicleOpening : IDisposable
     {
-        const int RevealFrame = 15;
         const int LastFrame = 103;
 
         readonly WorkspacePresenter owner;
@@ -20,15 +19,12 @@ namespace RerunXR.Spikes.Editor
         readonly Material boxMaterial;
         readonly GameObject boxRoot;
         readonly LineRenderer[][] edges;
-        FeatureAnnotation carLabel;
         static readonly (int, int)[] Edges =
         {
             (0, 1), (1, 3), (3, 2), (2, 0),
             (4, 5), (5, 7), (7, 6), (6, 4),
             (0, 4), (1, 5), (2, 6), (3, 7)
         };
-        Vector3 lidarOrigin;
-        bool haveCar;
         long? firstPresentedCursor;
 
         [Serializable]
@@ -94,7 +90,8 @@ namespace RerunXR.Spikes.Editor
         {
             this.owner = owner;
             var package = Environment.GetEnvironmentVariable("RERUN_XR_STORE_STREET_PACKAGE");
-            var path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(package)), "vehicle-track.json");
+            var path = Environment.GetEnvironmentVariable("RERUN_XR_STORE_STREET_TRACK")
+                ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(package)), "vehicle-track.json");
             track = JsonUtility.FromJson<VehicleTrack>(File.ReadAllText(path));
             if (track?.cursor == null || track.lidarOrigin == null || track.cursor.Length < 2 ||
                 track.cursor.Length != track.lidarOrigin.Length || track.boxes == null || track.boxes.Length < 3 ||
@@ -106,6 +103,9 @@ namespace RerunXR.Spikes.Editor
                 ((string)entity.Parameters["entity_path"])?.EndsWith("/lidar", StringComparison.Ordinal) == true).view_id;
             var camera = owner.view;
             radius = Mathf.Max(owner.MapBase.WorldRadius, .24f);
+            var spatial = owner.motion.SpatialPresentation;
+            spatial.SetRadiusMultiplier(spatial.RadiusMultiplier * 1.18f);
+            spatial.ApplyRequested(owner.motion);
             camera.fieldOfView = 34;
             distance = radius / (.58f * camera.aspect *
                 Mathf.Tan(camera.fieldOfView * .5f * Mathf.Deg2Rad));
@@ -121,7 +121,7 @@ namespace RerunXR.Spikes.Editor
                 line.sharedMaterial = boxMaterial;
                 line.useWorldSpace = true;
                 line.positionCount = 2;
-                line.startWidth = line.endWidth = .0028f;
+                line.startWidth = line.endWidth = .0016f;
                 line.enabled = false;
                 return line;
             }).ToArray()).ToArray();
@@ -129,9 +129,9 @@ namespace RerunXR.Spikes.Editor
 
         void UpdateBoxes(int frame, long cursor, Matrix4x4 matrix)
         {
+            float entrance = Mathf.SmoothStep(0, 1, (frame - 33) / 8f);
             for (int index = 0; index < edges.Length; index++)
             {
-                float entrance = Mathf.SmoothStep(0, 1, (frame - 46 - 6 * index) / 9f);
                 bool visible = track.boxes[index].TryBox(cursor, out var position, out var size, out var orientation)
                     && entrance > .001f;
                 var color = new Color(.39f, .89f, 1f, .85f * entrance);
@@ -155,21 +155,9 @@ namespace RerunXR.Spikes.Editor
 
         public void Tick(int frame)
         {
-            if (frame == RevealFrame)
-            {
-                var label = new GameObject("PandaSet LiDAR source label");
-                carLabel = label.AddComponent<FeatureAnnotation>();
-                carLabel.NarrateOnPresentation = false;
-                carLabel.VisibilityConstraint = () => haveCar;
-                carLabel.Initialize(owner.view, owner.theme, "Autonomous vehicle", null, () => lidarOrigin,
-                    .009f, () => owner.view.transform.right * .035f + owner.view.transform.up * .07f);
-                carLabel.Show();
-            }
-
             float turn = Mathf.SmoothStep(0, 1, frame / (float)LastFrame);
             float pullback = Mathf.SmoothStep(0, 1, frame / 53f);
             var aim = owner.MapBase.Center;
-            haveCar = false;
             if (owner.TimelinePresentedCursor is long cursor)
             {
                 firstPresentedCursor ??= cursor;
@@ -181,22 +169,19 @@ namespace RerunXR.Spikes.Editor
                     track.TryPosition(cursor, out cameraSample))
                 {
                     aim = matrix.MultiplyPoint3x4(cameraSample);
-                    lidarOrigin = aim;
-                    haveCar = true;
                 }
                 UpdateBoxes(frame, cursor, matrix);
             }
             var view = owner.view;
-            var orbit = Quaternion.Euler(Mathf.Lerp(-.7f, .7f, turn), Mathf.Lerp(-2.4f, 3.2f, turn), 0);
+            var orbit = Quaternion.Euler(Mathf.Lerp(-.7f, .7f, turn), Mathf.Lerp(-2.4f, 10f, turn), 0);
             view.transform.position = aim + orbit * direction * (distance * Mathf.Lerp(.25f, 1f, pullback));
-            view.transform.LookAt(aim);
+            float lift = Vector3.Distance(view.transform.position, aim) * Mathf.Lerp(.015f, .048f, pullback);
+            view.transform.LookAt(aim - Vector3.up * lift);
             view.fieldOfView = Mathf.Lerp(34, 30, Mathf.SmoothStep(0, 1, (frame - 31) / (float)(LastFrame - 31)));
-            if (carLabel != null && haveCar) carLabel.Advance(0);
         }
 
         public void Dispose()
         {
-            if (carLabel != null) UnityEngine.Object.Destroy(carLabel.gameObject);
             UnityEngine.Object.Destroy(boxRoot);
             UnityEngine.Object.Destroy(boxMaterial);
         }

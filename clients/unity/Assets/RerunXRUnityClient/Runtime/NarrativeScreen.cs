@@ -133,8 +133,8 @@ namespace RerunXR.Presentation
         }
 #if UNITY_EDITOR
         const float EditorTypewriterStagger = 1.04f;
-        const float EditorTypewriterFade = .065f;
         float? editorTypewriterAge;
+        float editorHeadlineOpacity = 1;
 
         public void ConfigureEditorHeadline(float fontSize, float verticalPosition)
         {
@@ -144,11 +144,25 @@ namespace RerunXR.Presentation
             textBackdrop.rectTransform.anchoredPosition = copy.rectTransform.anchoredPosition;
         }
 
-        public void ApplyEditorTypewriter(float age)
+        public void SetEditorBackdropOpacity(float opacity)
+        {
+            if (!textBackdrop.TryGetComponent<CanvasGroup>(out var backdropGroup))
+                backdropGroup = textBackdrop.gameObject.AddComponent<CanvasGroup>();
+            backdropGroup.alpha = opacity;
+        }
+
+        void SetEditorVisibleCharacters(float age)
+        {
+            copy.maxVisibleCharacters = Mathf.FloorToInt(Mathf.Clamp01(age / EditorTypewriterStagger) * copy.text.Length);
+        }
+
+        public void ApplyEditorTypewriter(float age, float opacity = 1)
         {
             editorTypewriterAge = age;
+            editorHeadlineOpacity = opacity;
+            group.alpha = opacity;
             copy.color = Color.white;
-            RevealCharacters(copy, age, -1, EditorTypewriterStagger, EditorTypewriterFade);
+            SetEditorVisibleCharacters(age);
         }
 #endif
         void OnEnable(){UiLocalization.Changed+=RefreshLanguage;}
@@ -170,9 +184,9 @@ namespace RerunXR.Presentation
 #if UNITY_EDITOR
             if (editorTypewriterAge.HasValue)
             {
+                if (requested) group.alpha = editorHeadlineOpacity;
                 copy.color = Color.white;
-                RevealCharacters(copy, editorTypewriterAge.Value, requested ? -1 : hideAge,
-                    EditorTypewriterStagger, EditorTypewriterFade);
+                SetEditorVisibleCharacters(editorTypewriterAge.Value);
             }
             else
 #endif

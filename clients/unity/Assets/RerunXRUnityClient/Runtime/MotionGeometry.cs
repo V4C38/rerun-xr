@@ -30,6 +30,13 @@ namespace RerunXR.Presentation
         public long RetainedBytes=>(motion?.RetainedBytes??0)+cache.Values.Sum(g=>(long)(g.Positions?.Length??0)*36)+ (dummy!=null?12:0);
         bool Active=>owner!=null&&owner.Ready&&session==owner.Session&&session?.IsLocal==true&&query==session.QueryGeneration&&session.Timeline.Current.mode=="playing"&&!session.LocalBuffering&&!session.LocalSuspended&&motion?.Timeline==session.Timeline.Current.timeline;
         decimal Tick=>presentationCursor;
+        public static bool CompanionMatchesSource(string exampleId,string sourceManifest,string catalogueManifest,string resource){
+            // A historical package may have the same example ID but different content.
+            // Its optional companion is unavailable; never apply the current one to it.
+            if(sourceManifest!=catalogueManifest)return false;
+            if(resource!="RerunXR/Examples/"+exampleId+"-motion")throw new InvalidDataException("Motion catalogue binding differs");
+            return true;
+        }
         public void Update(WorkspacePresenter presenter){
             owner=presenter;
             if(session!=presenter.Session||generation!=(presenter.Session?.SourceGeneration??-1)){Clear();session=presenter.Session;generation=session?.SourceGeneration??-1;attempted=false;motion=null;}
@@ -39,7 +46,7 @@ namespace RerunXR.Presentation
                 var catalogue=JObject.Parse(Resources.Load<TextAsset>("RerunXR/Examples/index").text);
                 var row=(catalogue["recordings"]as JArray)?.OfType<JObject>().SingleOrDefault(r=>(string)r["id"]==owner.ActiveExampleId);
                 string resource=(string)row?["motion_resource"];if(resource==null)return;
-                if(resource!="RerunXR/Examples/"+owner.ActiveExampleId+"-motion"||(string)row["manifest_sha256"]!=owner.LocalPackageIdentity)throw new InvalidDataException("Motion catalogue binding differs");
+                if(!CompanionMatchesSource(owner.ActiveExampleId,owner.LocalPackageIdentity,(string)row["manifest_sha256"],resource))return;
                 var asset=Resources.Load<TextAsset>(resource);if(asset==null||asset.bytes.Length>8*1024*1024)throw new InvalidDataException("Missing or oversized motion companion");var bytes=asset.bytes;
                 using(var sha=SHA256.Create())if(string.Concat(sha.ComputeHash(bytes).Select(b=>b.ToString("x2")))!=(string)row["motion_sha256"])throw new InvalidDataException("Motion companion hash differs");
                 using(var input=new GZipStream(new MemoryStream(bytes,false),CompressionMode.Decompress))using(var output=new MemoryStream()){

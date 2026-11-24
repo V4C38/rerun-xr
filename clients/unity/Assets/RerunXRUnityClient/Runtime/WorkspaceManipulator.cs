@@ -25,6 +25,8 @@ namespace RerunXR.Presentation
         readonly OneEuroVector3 leftFilter=new OneEuroVector3(),rightFilter=new OneEuroVector3();
         bool wasToggle,one,two,activeLeft,activeRight,leftPinched,rightPinched;
         bool sourceInitialized,handSourceL,handSourceR,blockedL,blockedR;
+        bool modeInitialized;
+        InteractionMode previousMode;
         Vector3 anchor,rootStart,pairStart,grabRelative,grabWorld,lastGrabWorld,platformGrabRelative;
         bool previousHeldLeft,previousHeldRight,freshLeft,freshRight,scaleSoundPlayed;
         bool gazeTarget,gazeRim;Vector3 gazePoint;
@@ -83,6 +85,16 @@ namespace RerunXR.Presentation
                 if(Hand(subsystem.rightHand,ref rightPinched,out p,out handRay)){r=p;trackedR=true;gripR=rightPinched;rayR=handRay;fromHandR=true;}
                 else if(!trackedR)rightPinched=false;
             }
+            var mode = InteractionModeSettings.Mode;
+            bool eyeOnly = mode == InteractionMode.EyePinchOnly;
+            if (modeInitialized && previousMode != mode)
+            {
+                blockedL |= trackedL && gripL;
+                blockedR |= trackedR && gripR;
+                InvalidateSourceCapture();
+            }
+            modeInitialized = true;
+            previousMode = mode;
             if(sourceInitialized)
             {
                 var lostL=handSourceL!=fromHandL || !trackedL;var lostR=handSourceR!=fromHandR || !trackedR;
@@ -107,7 +119,7 @@ namespace RerunXR.Presentation
                 if(Captured || !motion.requested || !(panelLeft?trackedL&&gripL:trackedR&&gripR)){grabbedPanel.EndGrab();grabbedPanel=null;motion.manipulating=false;}
                 else {grabbedPanel.UpdateGrab(panelLeft?rayL:rayR);mapBase?.SetInteraction(false,false);return;}
             }
-            if(!one && motion.ContentReady && motion.requested && !Captured)
+            if(!eyeOnly && !one && motion.ContentReady && motion.requested && !Captured)
             {
                 PanelGrabAnchor panel=null;float distance=0;bool useLeft=false;
                 if(trackedL && !fromHandL && gripL && PanelMotion.TryTitleHit(rayL,out panel,out distance))useLeft=true;
@@ -115,15 +127,15 @@ namespace RerunXR.Presentation
                 if(panel!=null){if(presenter.Onboarding?.Running!=true)presenter.AssistantNarrator?.UserInteraction();Release();grabbedPanel=panel;panelLeft=useLeft;panel.BeginGrab(useLeft?rayL:rayR,distance);mapBase?.SetInteraction(false,false);return;}
             }
             var router=presenter.GetComponent<TimelinePointerInput>();
-            bool blockedUiL=router?.WorkspaceHandInputBlocked(rayL,fromHandL)==true||UiBlocks(rayL);
-            bool blockedUiR=router?.WorkspaceHandInputBlocked(rayR,fromHandR)==true||UiBlocks(rayR);
-            var hitL=trackedL&&!blockedUiL&&(fromHandL?HandGrabCandidate(l):Near(l)||RayHit(rayL));
-            var hitR=trackedR&&!blockedUiR&&(fromHandR?HandGrabCandidate(r):Near(r)||RayHit(rayR));
-            Hovered=motion.requested&&!Captured&&(hitL||hitR);mapBase?.HoverHands(l,trackedL,r,trackedR);
+            bool blockedUiL=!eyeOnly&&(router?.WorkspaceHandInputBlocked(rayL,fromHandL)==true||UiBlocks(rayL));
+            bool blockedUiR=!eyeOnly&&(router?.WorkspaceHandInputBlocked(rayR,fromHandR)==true||UiBlocks(rayR));
+            var hitL=trackedL&&!blockedUiL&&(eyeOnly?gazeTarget:fromHandL?HandGrabCandidate(l):Near(l)||RayHit(rayL));
+            var hitR=trackedR&&!blockedUiR&&(eyeOnly?gazeTarget:fromHandR?HandGrabCandidate(r):Near(r)||RayHit(rayR));
+            Hovered=motion.requested&&!Captured&&(hitL||hitR);mapBase?.HoverHands(l,trackedL&&!eyeOnly,r,trackedR&&!eyeOnly);
             gripL&=trackedL&&(activeLeft||!blockedUiL&&(hitL||one&&freshLeft));
             gripR&=trackedR&&(activeRight||!blockedUiR&&(hitR||one&&freshRight));
             if(!presenter.Ready || !motion.ContentReady || !motion.requested || Captured || (!gripL && !gripR)) {Release();mapBase?.SetInteraction(Hovered,false);return;}
-            var near=gripL&&Near(l)||gripR&&Near(r);ApplyAcceptedHands(l,gripL,r,gripR,!near&&gazeTarget?(bool?)gazeRim:null,!near&&gazeTarget?(Vector3?)gazePoint:null);
+            var near=!eyeOnly&&(gripL&&Near(l)||gripR&&Near(r));ApplyAcceptedHands(l,gripL,r,gripR,!near&&gazeTarget?(bool?)gazeRim:null,!near&&gazeTarget?(Vector3?)gazePoint:null);
         }
         void ObserveGripRelease(bool trackedL,bool heldL,bool trackedR,bool heldR)
         {

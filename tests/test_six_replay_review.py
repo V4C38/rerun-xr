@@ -13,8 +13,17 @@ def tutorial_capture(steps=None):
     steps=steps or review.REQUIRED_TUTORIAL_STEPS
     frames=[dict(step=step,menu_stage=-1,example_id='go2-moving',manifest_sha256=review.GOLDEN_GO2_MANIFEST,
                  point_draws=int(step in {'Move','Scale','Camera','Play','RobotPlayback','Entities','AccumulatedMap','Wrist'}),content_ready=True,opening_held=False,workspace_requested=True,menu_visibility=1,
-                 prior_map_visible=step in {'Wrist','Finish','Explore','Assistant','Done'},circle_clip_normal=[0,1,0],nontext_swoosh_count=0) for step in steps]
-    return dict(result='passed',presentation_contract=2,tutorial_completed=True,normal_menu_completed=True,tutorial_steps=steps,frames=frames,
+                 simulated_hand_tracked=True,simulated_hand_visible=True,prior_map_visible=step in {'Wrist','Finish','Explore','Assistant','Done'},circle_clip_normal=[0,1,0],nontext_swoosh_count=0) for step in steps]
+    for step in review.REQUIRED_HAND_TARGETS:
+        if step not in steps:
+            continue
+        base=next(frame for frame in frames if frame['step']==step)
+        for phase,count in (('hover',15),('press',6),('release',3)):
+            for _ in range(count):
+                frames.append(dict(base,point_draws=0,interaction_target='tutorial:'+step,
+                                   interaction_phase=phase,hand_laser_visible=True,
+                                   router_source=3,router_held=phase=='press'))
+    return dict(result='passed',presentation_contract=2,simulated_hand_tracking=True,tutorial_completed=True,normal_menu_completed=True,tutorial_steps=steps,frames=frames,
                 chapters=[dict(title=title,seconds=i) for i,title in enumerate(('Startup / launch screen','Tutorial flow','Main menu outside tutorial'))])
 
 
@@ -24,6 +33,32 @@ class ReplacementReview(unittest.TestCase):
         index = {'recordings': [dict(id=ident, title=ident+' title', manifest_sha256=str(i)*64) for i,ident in enumerate(ids)]}
         frames = [dict(menu_stage=9+i*2, step='Robot', example_id=row['id'], example=row['title'], manifest_sha256=row['manifest_sha256']) for i,row in enumerate(index['recordings'])]
         return frames,index
+
+    def test_capture_requires_a_visible_simulated_hand(self):
+        capture = tutorial_capture()
+        capture['simulated_hand_tracking'] = False
+        with self.assertRaisesRegex(AssertionError, 'lacks simulated XR hand tracking'):
+            review.validate_tutorial_capture(capture, False)
+        capture = tutorial_capture()
+        for frame in capture['frames']:
+            frame['simulated_hand_visible'] = False
+        with self.assertRaisesRegex(AssertionError, 'never appeared'):
+            review.validate_tutorial_capture(capture, False)
+
+    def test_tutorial_requires_visible_laser_and_routed_press_for_each_target(self):
+        for target in review.REQUIRED_HAND_TARGETS:
+            for corruption,reason in (
+                (lambda frame: frame.update(hand_laser_visible=False), 'laser'),
+                (lambda frame: frame.update(router_source=4), 'routed simulated-hand press'),
+                (lambda frame: frame.update(router_held=True), 'routed simulated-hand release'),
+            ):
+                capture=tutorial_capture()
+                phase='hover' if 'laser' in reason else 'press' if 'press' in reason else 'release'
+                for frame in capture['frames']:
+                    if frame.get('interaction_target')=='tutorial:'+target and frame.get('interaction_phase')==phase:
+                        corruption(frame)
+                with self.subTest(target=target, phase=phase), self.assertRaisesRegex(AssertionError,reason):
+                    review.validate_tutorial_capture(capture,False)
 
     def test_golden_tutorial_rejects_old_go2_binding(self):
         capture=tutorial_capture()
@@ -51,7 +86,10 @@ class ReplacementReview(unittest.TestCase):
         self.assertIn('Control(p,"local-next")',route)
         self.assertIn('Control(p,"example-open-"+identity)&&p.ConnectionWizard.OpeningRecording',route)
         control=recorder.split('static bool Control(',1)[1].split('static bool OpenExampleThroughMenu(',1)[0]
-        self.assertIn('ButtonActivationGuard.Blocks(',control)
+        self.assertIn('return Click(p,p.ConnectionWizard.transform,bounds,key)',control)
+        scheduled=recorder.split('static void AdvanceClick(',1)[1].split('static bool Target(',1)[0]
+        self.assertIn('ButtonActivationGuard.Blocks(',scheduled)
+        self.assertIn('HandSample(p,ray,held,click.LastPoint)',scheduled)
 
     def test_missing_current_playback_lesson_still_fails(self):
         steps=[step for step in review.REQUIRED_TUTORIAL_STEPS if step!='RobotPlayback']

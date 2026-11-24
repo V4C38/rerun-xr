@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -225,9 +226,28 @@ namespace RerunXR.Presentation
             if(Narration.TryPrimary(out var primaryFrame,out var primaryBounds)&&Hit(primaryFrame,primaryBounds,new Ray(tip-primaryFrame.forward*.1f,primaryFrame.forward),out var primaryHit)&&Mathf.Abs(primaryHit-.1f)<.06f){distance=Mathf.Abs(primaryHit-.1f);ray=new Ray(tip-primaryFrame.forward*.1f,primaryFrame.forward);return true;}if(Restricted&&Step!=TutorialStep.Move&&Step!=TutorialStep.Scale&&TryTarget(out var frame,out var bounds,out _)&&Hit(frame,bounds,new Ray(tip-frame.forward*.1f,frame.forward),out hit)){float d=Mathf.Abs(hit-.1f);if(d<.06f&&d<nearest){best=frame;nearest=d;}}
             distance=nearest;if(best==null)return Step==TutorialStep.Robot&&robotIntroduction.TryNear(tip,owner.view.transform,out ray,out distance);ray=new Ray(tip-best.forward*.1f,best.forward);return true;
         }
+        public void UpdateHover(IReadOnlyList<ControlHover.Pointer> pointers)
+        {
+            Narration?.UpdateHover(pointers);
+            if (skip == null || skipFrame == null) return;
+            bool hovered = false;
+            if (Running && !Paused && Step != TutorialStep.Boot && !SampleIntroductionOnly)
+            {
+                foreach (var pointer in pointers)
+                {
+                    if (Hit(skipFrame, skipFrame.rect, pointer.Ray, out var distance) &&
+                        distance <= pointer.Nearest + .0001f)
+                    {
+                        hovered = true;
+                        break;
+                    }
+                }
+            }
+            skip.color = hovered ? theme.hover : theme.title;
+        }
         public bool AllowsActivation(Ray ray){if(owner.ConnectionWizard.Interactive&&PanelWindowController.TryHit(ray,out var menuWindow,out _)&&menuWindow.Standalone)return true;if(owner.ConnectionWizard.Interactive&&PanelMotion.TryTitleHit(ray,out var menuAnchor,out _)&&menuAnchor.transform.IsChildOf(owner.ConnectionWizard.transform))return true;if(!Restricted||SampleIntroductionOnly)return true;if(owner.Manipulator.PointerWorkspaceCaptured)return true;if(AllowsWorkspace&&owner.Manipulator.WorkspaceRaycast(ray,out var distance)&&router.NearestUiDistance(ray)>distance)return true;if(owner.NavigationMenu.RaycastDistance(ray,out _))return true;if(Hit(skipFrame,skipFrame.rect,ray,out _))return true;return !LeavingHighlight&&TryTarget(out var frame,out var bounds,out _)&&HighlightReady(frame)&&Hit(frame,bounds,ray,out _);}
         bool HitTutorialTarget(Ray ray)=>TryTarget(out var frame,out var bounds,out _)&&Hit(frame,bounds,ray,out _);
-        bool RouteWorkspace(Ray ray,bool held,bool pressed,int source){if(owner.Manipulator.PointerWorkspaceCaptured){if(held){owner.Manipulator.UpdatePointerWorkspaceGrab(ray);if(source==4&&UnityEngine.InputSystem.Mouse.current!=null)owner.Manipulator.ScalePointerWorkspace(UnityEngine.InputSystem.Mouse.current.scroll.ReadValue().y*.0015f);}else owner.Manipulator.EndPointerWorkspaceGrab();}else if(pressed&&(source==1||source==4))owner.Manipulator.BeginPointerWorkspaceGrab(ray,source);return true;}
+        bool RouteWorkspace(Ray ray,bool held,bool pressed,int source){if(owner.Manipulator.PointerWorkspaceCaptured){if(held){owner.Manipulator.UpdatePointerWorkspaceGrab(ray);if(source==4&&UnityEngine.InputSystem.Mouse.current!=null)owner.Manipulator.ScalePointerWorkspace(UnityEngine.InputSystem.Mouse.current.scroll.ReadValue().y*.0015f);}else owner.Manipulator.EndPointerWorkspaceGrab();}else if(pressed&&(source==1||source==3||source==4))owner.Manipulator.BeginPointerWorkspaceGrab(ray,source);return true;}
         public bool Route(Ray ray,bool held,int source){
             if(!Running)return false;bool pressed=held&&!heldBefore;heldBefore=held;if(SampleIntroductionOnly){if(Step==TutorialStep.Preparing||Step==TutorialStep.Loading)return false;if(Narration.Pointer(ray,pressed)){if(pressed)robotIntroduction.CancelInteraction();return true;}if(robotIntroduction.Captured)return robotIntroduction.Pointer(ray,held,owner.view.transform);return robotIntroduction.Pointer(ray,held,owner.view.transform);}
             if(Paused)return false;

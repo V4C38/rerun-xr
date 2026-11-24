@@ -95,6 +95,10 @@ namespace RerunXR.Spikes.Editor
                         p.EditorLocalSourceConfigured-=configuredHandler;
                         var replacement=p.BundledRecordings.Single(row=>row.Id=="go2-moving");await p.OpenLocalPackageAsync(Path.Combine(root,"go2-moving"),CancellationToken.None,true,replacement);
                         await Until(()=>p.Ready&&!p.Loading&&p.motion.ContentReady);p.CancelOpeningAutoplay();p.DiscardMenuPlaybackResume();p.Onboarding.CancelSampleIntroduction();
+                        // Opening and view subscriptions can still schedule local prepares after
+                        // the first frame is ready. Let those owners settle before our seek so
+                        // they cannot supersede the replacement's verification request.
+                        await Until(()=>p.Ready&&!p.Loading&&p.motion.ContentReady&&p.OpeningComplete&&p.SubscriptionStateSettled&&!p.TimelineSeekPending&&p.Session!=null&&p.Session.PresentedRevision==p.Session.SceneRevision);
                         await p.Session.SeekAsync(p.Session.ActiveTimeline.name,p.Session.ActiveTimeline.Bounds.AtFraction(.03),CancellationToken.None,false);await Until(()=>p.Ready&&!p.Loading&&p.Session.LocalPresentationCoversCursor);
                         var replacementSession=p.Session;SixRecordingProof.RequireBound(p,"go2-moving");
                         preparationGate.TrySetResult(true);completionGate.TrySetResult(true);

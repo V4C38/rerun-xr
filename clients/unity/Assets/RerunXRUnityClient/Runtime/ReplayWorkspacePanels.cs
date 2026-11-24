@@ -338,6 +338,79 @@ namespace RerunXR.Presentation
             ray=result;distance=nearest;return !float.IsPositiveInfinity(nearest);
         }
         public bool NearSurface(Vector3 point){if(tree!=null&&Mathf.Abs(Vector3.Dot(point-tree.position,tree.forward))<.012f&&TreeHit(new Ray(point-tree.forward*.02f,tree.forward),out _))return true;return tabs.Values.Any(tab=>Mathf.Abs(Vector3.Dot(point-tab.Root.transform.position,tab.Root.transform.forward))<.012f&&Hit(tab.Root.transform,tab.Bounds,tab.Canvas.enabled&&tab.Group.alpha>.8f,new Ray(point-tab.Root.transform.forward*.02f,tab.Root.transform.forward),out _));}
+        // Pointer actions retain a single capture owner. This pass combines the
+        // independent eye and hand/controller hover targets after action routing.
+        public void UpdateHover(IReadOnlyList<ControlHover.Pointer> pointers)
+        {
+            if (tree == null || chrome == null) return;
+            var points = new List<Vector2>();
+            var rows = new HashSet<int>();
+            var views = new HashSet<int>();
+            var tabHits = new Dictionary<uint, HashSet<int>>();
+            foreach (var pointer in pointers)
+            {
+                if (!RaycastDistance(pointer.Ray, out var nearest) ||
+                    nearest > pointer.Nearest + .0001f) continue;
+                foreach (var tab in tabs.Values)
+                {
+                    if (!Hit(tab.Root.transform, tab.Bounds, tab.Canvas.enabled && tab.Group.alpha > .8f,
+                            pointer.Ray, out var tabDistance) || Mathf.Abs(tabDistance - nearest) > .0001f)
+                        continue;
+                    var local = (Vector2)tab.Root.transform.InverseTransformPoint(pointer.Ray.GetPoint(tabDistance));
+                    int index = tab.Buttons.FindIndex(button => button.Rect.Contains(local));
+                    if (index < 0) continue;
+                    if (!tabHits.TryGetValue(tab.Id, out var indexes))
+                        tabHits[tab.Id] = indexes = new HashSet<int>();
+                    indexes.Add(index);
+                }
+                if (!TreeHit(pointer.Ray, out var treeDistance) || Mathf.Abs(treeDistance - nearest) > .0001f)
+                    continue;
+                var point = (Vector2)tree.InverseTransformPoint(pointer.Ray.GetPoint(treeDistance));
+                points.Add(point);
+                for (int index = 0; index < Math.Min(PageRows, labels.Count); index++)
+                    if (SourceRowRect(index).Contains(point)) rows.Add(index);
+                foreach (var button in viewButtons)
+                    if (button.Fill.gameObject.activeSelf && button.Rect.Contains(point))
+                        views.Add(knownViews.IndexOf(button.Id));
+            }
+
+            int previous = hoverRow;
+            hoverRow = rows.Count == 0 ? -1 : rows.Min();
+            hoverView = views.Count == 0 ? -1 : views.Min();
+            treeHovered = points.Count > 0;
+            hoverPoint = treeHovered ? points[0] : new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+            if (hoverRow != previous)
+                HoverChanged?.Invoke(hoverRow >= 0 && offset + hoverRow < filtered.Count
+                    ? filtered[offset + hoverRow].Key : (PresentationKey?)null);
+            Refresh();
+
+            for (int index = 0; index < rowFills.Count; index++)
+                if (rowFills[index].gameObject.activeSelf)
+                    rowFills[index].color = rows.Contains(index) ? theme.hover : theme.title;
+            foreach (var button in viewButtons)
+                if (button.Fill.gameObject.activeSelf)
+                    button.Fill.color = views.Contains(knownViews.IndexOf(button.Id)) ? theme.hover : theme.title;
+            void Paint(RoundedPanelGraphic graphic, Rect area, Color idle)
+            {
+                if (graphic != null && graphic.gameObject.activeSelf)
+                    graphic.color = points.Any(point => area.Contains(point)) ? theme.hover : idle;
+            }
+            Paint(previousViewFill, CurrentPreviousViews, theme.title);
+            Paint(nextViewFill, CurrentNextViews, theme.title);
+            Paint(previousPageFill, CurrentPreviousPage, theme.title);
+            Paint(nextPageFill, CurrentNextPage, theme.title);
+            Paint(capMinus, new Rect(browserDimensions.x/2-160,CapY,60,60), theme.panel);
+            Paint(capPlus, new Rect(browserDimensions.x/2-92,CapY,60,60), theme.panel);
+            Paint(splatDensityMinus, SplatDensityMinusBounds, theme.panel);
+            Paint(splatDensityPlus, SplatDensityPlusBounds, theme.panel);
+            Paint(splatDegreeMinus, SplatDegreeMinusBounds, theme.panel);
+            Paint(splatDegreePlus, SplatDegreePlusBounds, theme.panel);
+            foreach (var tab in tabs.Values)
+                for (int index = 0; index < tab.Buttons.Count; index++)
+                    tab.Buttons[index].Fill.color = index == ActiveTab(tab.Id) ? theme.selection :
+                        tabHits.TryGetValue(tab.Id, out var hits) && hits.Contains(index) ? theme.hover : theme.title;
+        }
+
         public void Pointer(Ray ray,bool pressed,bool held)
         {
             if(pendingSource.HasValue){if(held){if(new Plane(tree.forward,tree.position).Raycast(ray,out var dragDistance)){var point=(Vector2)tree.InverseTransformPoint(ray.GetPoint(dragDistance));sourceDragging|=Mathf.Abs(point.y-sourcePress.y)>10;if(sourceDragging){offset=Mathf.Clamp(sourcePressOffset+Mathf.RoundToInt((point.y-sourcePress.y)/RowPitch),0,Math.Max(0,filtered.Count-PageRows));Refresh();}}}else{var id=pendingSource.Value;pendingSource=null;Captured=false;if(!sourceDragging&&TreeHit(ray,out var releaseDistance)){var releasePoint=(Vector2)tree.InverseTransformPoint(ray.GetPoint(releaseDistance));int releaseRow=filtered.FindIndex(item=>item.Id==id)-offset;if(pendingSourceActionable&&releaseRow>=0&&releaseRow<PageRows&&filtered[offset+releaseRow].Actionable&&Nullable.Equals(filtered[offset+releaseRow].Key,pendingSourceKey)&&SourceRowRect(releaseRow).Contains(releasePoint))SetSourceVisible(id,!SourceVisible(id));}}return;}

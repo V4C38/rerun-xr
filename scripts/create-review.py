@@ -23,16 +23,43 @@ import sys
 GOLDEN_GO2_MANIFEST = 'debac1c8f7c21c319dcf7f158b56a04bd6b126fb57b75b19a14a05a8edc76247'
 
 REQUIRED_TUTORIAL_STEPS = ('Boot','Welcome','Introduction','Go2','Robot','Sees','Move','Scale','Camera','Play','RobotPlayback','Entities','AccumulatedMap','Wrist','Finish','Explore','Assistant','Done')
+REQUIRED_HAND_TARGETS = ('Welcome','Introduction','Go2','Robot','Play','AccumulatedMap','Wrist','Finish','Explore','Assistant')
 
 
 def validate_tutorial_capture(capture, short):
     """Require the complete demonstrated tour, including in compact previews."""
     assert capture['result']=='passed' and capture['tutorial_completed'] and capture['normal_menu_completed'], capture
+    assert capture.get('simulated_hand_tracking') is True, 'Walkthrough lacks simulated XR hand tracking'
+    assert any(frame.get('simulated_hand_tracked') and frame.get('simulated_hand_visible') for frame in capture['frames']), 'Simulated hand never appeared in the captured runtime'
     assert capture.get('short_preview',False)==short, 'Capture staging belongs to a different review mode'
     tutorial_frames=[frame for frame in capture['frames'] if frame.get('menu_stage',-1)<0]
     observed={frame['step'] for frame in tutorial_frames}
     missing=set(REQUIRED_TUTORIAL_STEPS)-observed
     assert not missing, f'Complete tutorial steps missing: {sorted(missing)}'
+    for step in REQUIRED_HAND_TARGETS:
+        target='tutorial:'+step
+        matching=[frame for frame in tutorial_frames if frame.get('interaction_target')==target]
+        hover_run=0
+        hovered=False
+        pressed=False
+        released=False
+        for frame in matching:
+            phase=frame.get('interaction_phase')
+            visible=(frame.get('simulated_hand_tracked') is True and
+                     frame.get('simulated_hand_visible') is True and
+                     frame.get('hand_laser_visible') is True)
+            if phase=='hover' and visible and not pressed:
+                hover_run+=1
+                hovered |= hover_run>=15
+            elif phase=='press' and hovered and visible and frame.get('router_source')==3 and frame.get('router_held') is True:
+                pressed=True
+            elif phase=='release' and pressed and frame.get('router_held') is False:
+                released=True
+            elif not pressed:
+                hover_run=0
+        assert hovered, f'{target} lacks sustained visible simulated-hand laser hover'
+        assert pressed, f'{target} lacks a routed simulated-hand press with visible laser'
+        assert released, f'{target} lacks a routed simulated-hand release'
     assert set(capture.get('tutorial_steps',()))>=set(REQUIRED_TUTORIAL_STEPS), 'Tutorial completion metadata is incomplete'
     assert capture.get('presentation_contract')==2, 'Walkthrough capture predates the current presentation contract'
     titles=['Startup / launch screen','Complete tutorial' if short else 'Tutorial flow','Main menu outside tutorial']
@@ -141,7 +168,7 @@ def walkthrough_recorder_identity(project):
     """Bind capture behavior separately from the runtime shipped in the APK."""
     project=Path(project)
     identity={}
-    for name in ('ReviewWalkthroughCapture','ReviewFrameEncoder','ReviewCaptureClock','ReviewNarrationAudit','PreferenceVerificationScope'):
+    for name in ('ReviewWalkthroughCapture','ReviewTrackedHandPose','ReviewFrameEncoder','ReviewCaptureClock','ReviewNarrationAudit','PreferenceVerificationScope'):
         for suffix in ('.cs','.cs.meta'):
             relative='Assets/RerunXRUnityClient/Editor/'+name+suffix
             path=project/relative
@@ -245,7 +272,7 @@ def write_review_index(output):
             if image['file'] in seen:continue
             seen.add(image['file']);path=html.escape(image['file'],quote=True)
             images.append(f'<figure><a href="{path}"><img src="{path}"></a><figcaption>{html.escape(image["caption"])}</figcaption></figure>')
-    (output/'index.html').write_text('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Rerun XR — Review Data</title><style>body{max-width:1200px;margin:30px auto;padding:0 24px;background:#171717;color:#eee;font:16px system-ui}video,img{width:100%;border-radius:8px}video{max-height:75vh;background:black}code{overflow-wrap:anywhere}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}figure{margin:0}a{color:#b58cff}</style><h1>Rerun XR — Review Data</h1><p>Real Unity application rendering with scripted interactions and captured application audio; not physical-headset footage. Each recording retains its own source and narration proof.</p>'+''.join(cards)+voice_auditions_html(output)+'<section>'+''.join(images)+'</section></html>')
+    (output/'index.html').write_text('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Rerun XR — Review Data</title><style>body{max-width:1200px;margin:30px auto;padding:0 24px;background:#171717;color:#eee;font:16px system-ui}video,img{width:100%;border-radius:8px}video{max-height:75vh;background:black}code{overflow-wrap:anywhere}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}figure{margin:0}a{color:#b58cff}</style><h1>Rerun XR — Review Data</h1><p>Unity application rendering with simulated hand tracking and captured application audio; not physical-headset footage. Each recording retains its own source and narration proof.</p>'+''.join(cards)+voice_auditions_html(output)+'<section>'+''.join(images)+'</section></html>')
 
 
 def screenshot_path(output, name):
@@ -506,7 +533,7 @@ def main():
     video.replace(output/names['video']);video=output/names['video']
     for name in ('narration.json','narration-stem.f32','narration-verification.json'):shutil.copy2(stage/name,review_meta_path(output,names[name],write=True))
     if args.video_only:
-        review=dict(language=args.language,video_only=True,short_preview=args.short,tutorial_completed=capture['tutorial_completed'],tutorial_steps=capture['tutorial_steps'],normal_menu_completed=capture['normal_menu_completed'],created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),apk=None,apk_sha256=None,capture='Unity production rendering; scripted interactions; not headset footage',duration_seconds=round(total,2),frame_count=len(frames),chapters=chapters,video_sha256=digest(video),runtime_sources_unchanged=True,runtime_code_matches_qualified_apk=False)
+        review=dict(language=args.language,video_only=True,short_preview=args.short,tutorial_completed=capture['tutorial_completed'],tutorial_steps=capture['tutorial_steps'],normal_menu_completed=capture['normal_menu_completed'],created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),apk=None,apk_sha256=None,capture='Unity production rendering; simulated XR hand tracking; not headset footage',duration_seconds=round(total,2),frame_count=len(frames),chapters=chapters,video_sha256=digest(video),runtime_sources_unchanged=True,runtime_code_matches_qualified_apk=False)
         review.update(review_layout(output))
         review['recorder_sources']=original_recorder
         review.update(video_file=names['video'],runtime_metadata=names['runtime'],capture_profile='paced-complete-tutorial/1' if args.short else 'long-only-review/1' if args.long_only else 'extended-review/1',long_only=args.long_only)

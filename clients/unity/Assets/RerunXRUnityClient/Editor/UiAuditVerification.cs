@@ -179,7 +179,7 @@ namespace RerunXR.Spikes.Editor {
     }finally{UnityEngine.Object.DestroyImmediate(presenterObject);}
     File.WriteAllText(Path.Combine(output,"renders.json"),report.ToString());
     foreach(var pair in TimelinePanel.ControlBounds)if(pair.Value.width>0&&pair.Value.x<1000&&!TimelinePanel.PanelRect.Contains(pair.Value.center))throw new Exception("Timeline control outside panel: "+pair.Key);
-    HandOcclusionVerification.Check();UiHandDragVerification.Check();ExamplePresentationVerification.Verify(camera,theme);MenuSpatialImageVerification.Check(Path.Combine(output,"menu-spatial"));
+    MultiPointerVerification.Check();HandOcclusionVerification.Check();UiHandDragVerification.Check();ExamplePresentationVerification.Verify(camera,theme);MenuSpatialImageVerification.Check(Path.Combine(output,"menu-spatial"));
     RerunXR.Presentation.Editor.RecordedPanelRenderingVerification.Verify(Path.Combine(output,"recorded-plot.png"));
     File.WriteAllText(Path.Combine(output,"verification.json"),"{\"result\":\"passed\"}");Debug.Log("RERUN_XR_UI_AUDIT_PASS");UiSynchronousVerificationBatch.Exit(0);
    }finally{UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(cameraObject);UnityEngine.Object.DestroyImmediate(theme);UnityEngine.Object.DestroyImmediate(pixels);target.Release();UnityEngine.Object.DestroyImmediate(target);}

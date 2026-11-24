@@ -90,6 +90,29 @@ namespace RerunXR.Presentation
         public bool TryNearSurface(Vector3 tip,out Ray ray,out float distance){distance=Mathf.Abs(Vector3.Dot(tip-transform.position,transform.forward));ray=new Ray(tip-transform.forward*.1f,transform.forward);return Interactive&&distance<=.012f&&PanelRect.Contains((Vector2)transform.InverseTransformPoint(tip));}
         public bool NearSurface(Vector3 tip)=>TryNearSurface(tip,out _,out _);
         public bool ScrollAt(Ray ray,int direction){if(!IsReadme||illustrated==null||!RaycastDistance(ray,out _))return false;illustrated.ScrollBy(direction*72);return true;}
+        public void UpdateHover(IReadOnlyList<ControlHover.Pointer> pointers)
+        {
+            if (IsReadme) return;
+            bool panelHovered = false, panelHeld = false;
+            var hoveredControls = new bool[controls.Count];
+            var pressedControls = new bool[controls.Count];
+            foreach (var pointer in pointers)
+            {
+                if (!RaycastDistance(pointer.Ray, out var distance) || distance > pointer.Nearest + .002f) continue;
+                panelHovered = true;
+                panelHeld |= pointer.Held;
+                var point = (Vector2)transform.InverseTransformPoint(pointer.Ray.GetPoint(distance));
+                for (int index = 0; index < controls.Count; index++)
+                {
+                    if (!FooterButtonRect(index).Contains(point)) continue;
+                    hoveredControls[index] = true;
+                    pressedControls[index] |= pointer.Held;
+                }
+            }
+            for (int index = 0; index < controls.Count; index++)
+                controls[index].color = pressedControls[index] ? theme.selection : hoveredControls[index] ? theme.hover : theme.title;
+            chrome.SetState(panelHovered, panelHeld);
+        }
         public void Pointer(Ray ray,bool pressed,bool held){
             if(IsReadme&&illustrated!=null){if(Captured||RaycastDistance(ray,out _)){illustrated.Pointer(ray,pressed,held);Captured=illustrated.Captured;}return;}
             bool hit=RaycastDistance(ray,out var distance);var hoverPoint=hit?(Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)):new Vector2(float.PositiveInfinity,float.PositiveInfinity);for(int i=0;i<controls.Count;i++)controls[i].color=FooterButtonRect(i).Contains(hoverPoint)?held?theme.selection:theme.hover:theme.title;chrome.SetState(hit,held);if(!held){Captured=false;return;}if(!pressed||!hit)return;Captured=true;

@@ -41,7 +41,7 @@ namespace RerunXR.Presentation
         public void Bind(Camera camera)
         {
             if (camera == null) return;
-            if (view == camera)
+            if (view == camera && leftRig?.Root != null && rightRig?.Root != null)
             {
                 owners[view] = this;
                 return;
@@ -56,10 +56,10 @@ namespace RerunXR.Presentation
 
         TrackedHandRig CreateRig(string side, out SkinnedMeshRenderer mesh)
         {
-            var model = Resources.Load<GameObject>("XRHands/Ultraleap/GenericHand");
+            var model = Resources.Load<TextAsset>("XRHands/AnatomicalHand");
             if (model == null || outline == null)
                 throw new System.InvalidOperationException("The tracked hand model and material are required.");
-            var rig = new TrackedHandRig(model, view.transform.parent, side == "Right");
+            var rig = new TrackedHandRig(model.bytes, view.transform.parent, side == "Left");
             mesh = rig.Mesh;
             mesh.sharedMaterial = outline;
             mesh.shadowCastingMode = ShadowCastingMode.Off;
@@ -99,8 +99,8 @@ namespace RerunXR.Presentation
         public void RefreshTrackingVisibility()
         {
             var running = focused && !paused && isActiveAndEnabled ? RunningSubsystem() : null;
-            SetVisible(leftMesh, running != null && leftRig != null && leftRig.Apply(running.leftHand));
-            SetVisible(rightMesh, running != null && rightRig != null && rightRig.Apply(running.rightHand));
+            SetVisible(leftMesh, running != null && leftRig?.Root != null && leftMesh != null && leftRig.Apply(running.leftHand));
+            SetVisible(rightMesh, running != null && rightRig?.Root != null && rightMesh != null && rightRig.Apply(running.rightHand));
         }
 
         XRHandSubsystem RunningSubsystem()
@@ -136,15 +136,22 @@ namespace RerunXR.Presentation
 
         void Release()
         {
-            if (view != null && owners.TryGetValue(view, out var owner) && owner == this)
+            if (!ReferenceEquals(view, null) && owners.TryGetValue(view, out var owner) && owner == this)
                 owners.Remove(view);
             view = null;
             foreach (var rig in new[] { leftRig, rightRig })
             {
-                if (rig == null) continue;
-                rig.Root.gameObject.SetActive(false);
-                if (Application.isPlaying) Destroy(rig.Root.gameObject);
-                else DestroyImmediate(rig.Root.gameObject);
+                if (rig?.Root == null) continue;
+                var root = rig.Root.gameObject;
+                var geometry = rig.Mesh != null ? rig.Mesh.sharedMesh : null;
+                root.SetActive(false);
+                if (geometry != null)
+                {
+                    if (Application.isPlaying) Destroy(geometry);
+                    else DestroyImmediate(geometry);
+                }
+                if (Application.isPlaying) Destroy(root);
+                else DestroyImmediate(root);
             }
             leftRig = rightRig = null;
             leftMesh = rightMesh = null;

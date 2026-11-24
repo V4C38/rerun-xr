@@ -16,15 +16,49 @@ namespace RerunXR.Presentation
         }
         void OnEnable(){if(!controls.Contains(this))controls.Add(this);}
         void OnDisable(){controls.Remove(this);if(graphic!=null)graphic.color=idle;}
-        public static void UpdateAll(Ray ray,bool held,float nearest)
+        public readonly struct Pointer
         {
-            foreach(var item in controls)
+            public readonly Ray Ray;
+            public readonly bool Held;
+            public readonly float Nearest;
+
+            public Pointer(Ray ray, bool held, float nearest)
             {
-                if(item==null||item.graphic==null||item.theme==null)continue;
-                var rect=item.graphic.rectTransform;var canvas=item.graphic.canvas;var group=item.GetComponentInParent<CanvasGroup>();
-                bool visible=canvas!=null&&canvas.enabled&&(group==null||group.alpha>.05f);
-                bool hit=visible&&new Plane(rect.forward,rect.position).Raycast(ray,out var distance)&&distance>=0&&distance<=nearest+.002f&&rect.rect.Contains((Vector2)rect.InverseTransformPoint(ray.GetPoint(distance)));
-                item.graphic.color=hit?(held?item.theme.selection:item.theme.hover):item.idle;
+                Ray = ray;
+                Held = held;
+                Nearest = nearest;
+            }
+        }
+
+        public static void UpdateAll(Ray ray, bool held, float nearest)
+        {
+            UpdateAll(new[] { new Pointer(ray, held, nearest) });
+        }
+
+        public static void UpdateAll(IReadOnlyList<Pointer> pointers)
+        {
+            foreach (var item in controls)
+            {
+                if (item == null || item.graphic == null || item.theme == null) continue;
+                var rect = item.graphic.rectTransform;
+                var canvas = item.graphic.canvas;
+                var group = item.GetComponentInParent<CanvasGroup>();
+                bool visible = canvas != null && canvas.enabled && (group == null || group.alpha > .05f);
+                bool hovered = false;
+                bool pressed = false;
+                if (visible)
+                {
+                    foreach (var pointer in pointers)
+                    {
+                        if (!new Plane(rect.forward, rect.position).Raycast(pointer.Ray, out var distance) ||
+                            distance < 0 || distance > pointer.Nearest + .002f ||
+                            !rect.rect.Contains((Vector2)rect.InverseTransformPoint(pointer.Ray.GetPoint(distance))))
+                            continue;
+                        hovered = true;
+                        pressed |= pointer.Held;
+                    }
+                }
+                item.graphic.color = pressed ? item.theme.selection : hovered ? item.theme.hover : item.idle;
             }
         }
     }

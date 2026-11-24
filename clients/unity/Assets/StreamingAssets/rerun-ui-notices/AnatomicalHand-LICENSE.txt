@@ -1,0 +1,7 @@
+Posable anatomical right hand
+Innerscene, based on the MakeHuman/MPFB CC0 base mesh and rig.
+CC0 1.0 Universal. https://creativecommons.org/publicdomain/zero/1.0/
+https://www.innerscene.com/tools/library/3d-parts/posable-anatomical-right-hand-f6098b4f
+
+The capture resource retains the source vertex positions, normals, triangle indices,
+skin weights and bind skeleton, with derived distal bone endpoint estimates.

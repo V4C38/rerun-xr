@@ -8,6 +8,7 @@ namespace RerunXR.Presentation
         bool pointerWorkspaceCaptured,pointerWorkspaceMoved,pointerWorkspaceScaled;
         WorkspaceGrabRegion pointerRegion;Vector3 pointerContentOffset,pointerGrabRelative,pointerPlatformRelative;float pointerContentYaw,pointerGrabReferenceScale,pointerPlatformYaw,pointerRadiusStart;
         int pointerWorkspaceSource;
+        bool pointerHandLeft, pointerSecondHandReady;
         Plane pointerPlane;
         Vector3 pointerPoint,pointerRoot,pointerDelta;
         public bool PointerWorkspaceCaptured=>pointerWorkspaceCaptured;
@@ -27,6 +28,14 @@ namespace RerunXR.Presentation
             pointerRoot=pointerRegion==WorkspaceGrabRegion.Edge?spatial.PresentedClip.Center:spatial.PlatformCenter;pointerPlatformYaw=spatial.PresentedPlatformYaw;pointerRadiusStart=spatial.PresentedClip.Radius;pointerPlatformRelative=Quaternion.Inverse(Quaternion.Euler(0,pointerPlatformYaw,0))*Vector3.ProjectOnPlane(pointerPoint-pointerRoot,Vector3.up);pointerContentOffset=spatial.ContentOffset;pointerContentYaw=spatial.PresentedContentYaw;pointerDelta=Vector3.zero;
             if(!spatial.TryCaptureContentGrab(pointerPoint,out pointerGrabRelative,out pointerGrabReferenceScale))return false;
             pointerWorkspaceMoved=pointerWorkspaceScaled=false;pointerWorkspaceSource=source;
+            // The normal hand poll pauses during pointer capture. Synchronize
+            // its mode at admission so handoff does not treat a prior mode as
+            // a new change and cancel the newly accepted gesture.
+            previousMode = InteractionModeSettings.Mode;
+            modeInitialized = true;
+            var input = presenter.GetComponent<TimelinePointerInput>();
+            pointerHandLeft = input != null && input.ActivePointerIsLeft;
+            pointerSecondHandReady = false;
             capturedSession=presenter.Session;capturedGeneration=presenter.Session?.SourceGeneration??-1;capturedRequest=presenter.SourcePresentationRequest;
             pointerPlane=new Plane(pointerRegion==WorkspaceGrabRegion.Center?Vector3.up:view.transform.forward,pointerPoint);
             spatial.AcceptInteraction();pointerWorkspaceCaptured=true;motion.manipulating=true;spatial.ApplyRequested(motion);mapBase?.SetInteraction(true,true);
@@ -100,14 +109,79 @@ namespace RerunXR.Presentation
             }
             if(!changed)return false;spatial.AcceptInteraction();spatial.ApplyRequested(motion);return true;
         }
+        // A second, newly pinched hand can join a laser-owned workspace grab.
+        // Transfer the existing material point into the normal two-hand gesture
+        // without emitting a release or a second grab event.
+        bool TryJoinPointerHandGrab()
+        {
+            if (pointerWorkspaceSource != 3) return false;
+            SubsystemManager.GetSubsystems(hands);
+            var subsystem = hands.Find(system => system.running);
+            if (subsystem == null) return false;
+            var ownerHand = pointerHandLeft ? subsystem.leftHand : subsystem.rightHand;
+            var otherHand = pointerHandLeft ? subsystem.rightHand : subsystem.leftHand;
+            if (!ownerHand.isTracked || !IsHandPinched(ownerHand)) return false;
+            if (!otherHand.isTracked || !otherHand.GetJoint(UnityEngine.XR.Hands.XRHandJointID.Wrist).TryGetPose(out var wrist))
+                return false;
+            bool otherPinched = IsHandPinched(otherHand);
+            if (!otherPinched)
+            {
+                pointerSecondHandReady = true;
+                return false;
+            }
+            if (!pointerSecondHandReady) return false;
+            pointerSecondHandReady = false;
+
+            var input = presenter.GetComponent<TimelinePointerInput>();
+            var direction = Direction(wrist.rotation * Vector3.forward);
+            var otherRay = new Ray(ToWorld(wrist.position), direction);
+            if (input != null)
+            {
+                float ui = input.NearestUiDistance(otherRay);
+                if (!float.IsPositiveInfinity(ui) &&
+                    (!WorkspaceRaycast(otherRay, out var workspace) || ui <= workspace + .0001f))
+                    return false;
+            }
+
+            pointerWorkspaceCaptured = false;
+            pointerWorkspaceMoved = pointerWorkspaceScaled = false;
+            one = true;
+            two = false;
+            primaryLeft = pointerHandLeft;
+            activeLeft = pointerHandLeft;
+            activeRight = !pointerHandLeft;
+            capturedRegion = pointerRegion;
+            leftRegion = rightRegion = pointerRegion;
+            lastGrabWorld = pointerPoint + pointerDelta;
+            previousHeldLeft = pointerHandLeft;
+            previousHeldRight = !pointerHandLeft;
+            // Pointer-owned capture suspends normal device polling. Both live
+            // tracked hands have just been admitted, so synchronize its source
+            // and release state before the regular two-hand poll resumes.
+            sourceInitialized = true;
+            handSourceL = handSourceR = true;
+            blockedL = blockedR = false;
+            rejectedHeldLeft = rejectedHeldRight = false;
+            return true;
+        }
+
+        bool IsHandPinched(UnityEngine.XR.Hands.XRHand hand)
+        {
+            var input = presenter.GetComponent<TimelinePointerInput>();
+            return input != null && input.IsPinching(hand, false);
+        }
+
         bool PollPointerGrab(bool actions)
         {
             if(!pointerWorkspaceCaptured)return false;
             if(!CaptureCurrent){InvalidateSourceCapture();return false;}
             if(!WorkspacePointerAvailable){EndPointerWorkspaceGrab();return false;}
+            if (TryJoinPointerHandGrab()) return false;
             if(actions&&pointerWorkspaceSource==1)
             {
-                var device=InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+                var router = presenter.GetComponent<TimelinePointerInput>();
+                var device = InputDevices.GetDeviceAtXRNode(router != null && router.ActivePointerIsLeft
+                    ? XRNode.LeftHand : XRNode.RightHand);
                 if(!device.TryGetFeatureValue(CommonUsages.isTracked,out var tracked)||!tracked){EndPointerWorkspaceGrab();return false;}
                 if(device.TryGetFeatureValue(CommonUsages.primary2DAxis,out var axis)&&Mathf.Abs(axis.y)>.15f)
                 {

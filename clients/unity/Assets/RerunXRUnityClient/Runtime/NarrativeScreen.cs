@@ -115,6 +115,25 @@ namespace RerunXR.Presentation
         public bool TrySecondary(out Transform frame,out Rect bounds){frame=transform;bounds=SecondaryRect;return requested&&secondaryAction!=null;}
         public bool Raycast(Ray ray,out float distance){distance=float.PositiveInfinity;if(!Interactive)return false;if(TryPrimary(out var frame,out var bounds)&&OnboardingController.Hit(frame,bounds,ray,out var d))distance=d;if(TrySecondary(out frame,out bounds)&&OnboardingController.Hit(frame,bounds,ray,out d))distance=Mathf.Min(distance,d);return !float.IsPositiveInfinity(distance);}
         public bool Pointer(Ray ray,bool pressed){if(!Interactive)return false;bool first=TryPrimary(out var f,out var b)&&OnboardingController.Hit(f,b,ray,out _),second=TrySecondary(out f,out b)&&OnboardingController.Hit(f,b,ray,out _);primary.color=first?theme.hover:theme.title;secondary.color=second?theme.hover:theme.title;if(pressed&&(first||second))UiSound.Play();if(pressed){if(first)RequestPrimary();else if(second)secondaryAction?.Invoke();}return first||second;}
+        public void UpdateHover(IReadOnlyList<ControlHover.Pointer> pointers)
+        {
+            if (!Interactive) return;
+            bool first = false;
+            bool second = false;
+            foreach (var pointer in pointers)
+            {
+                if (TryPrimary(out var frame, out var bounds) &&
+                    OnboardingController.Hit(frame, bounds, pointer.Ray, out var distance) &&
+                    distance <= pointer.Nearest + .0001f)
+                    first = true;
+                if (TrySecondary(out frame, out bounds) &&
+                    OnboardingController.Hit(frame, bounds, pointer.Ray, out distance) &&
+                    distance <= pointer.Nearest + .0001f)
+                    second = true;
+            }
+            primary.color = first ? theme.hover : theme.title;
+            secondary.color = second ? theme.hover : theme.title;
+        }
         void RequestPrimary(){if(!requested||primaryAction==null)return;NarratorCoordinator.Active?.InterruptScreen(this,NarrationRevision);primaryAction.Invoke();}
         /// <summary>The first actual PCM playback receipt starts the same visual reveal.</summary>
         public void BeginNarrationReveal(long revision){if(requested&&revision==NarrationRevision&&!revealStarted){revealStarted=true;revealAge=0;}}

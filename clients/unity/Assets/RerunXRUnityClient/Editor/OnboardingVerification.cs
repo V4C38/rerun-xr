@@ -10,6 +10,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.UI;
+using InteractionMode = RerunXR.Presentation.InteractionMode;
 namespace RerunXR.Spikes.Editor
 {
     [InitializeOnLoad]
@@ -31,6 +32,41 @@ namespace RerunXR.Spikes.Editor
         static void StopAudio(){if(offlineAudio){UnityEngine.AudioRenderer.Stop();offlineAudio=false;}Time.captureDeltaTime=0;}
         static JObject initialGo2Presentation;static int go2ParityOpenings;
         static float scaleStepReference;static bool skipPlaybackRearmed;static double skipInterruptDeadline;static long skipPlaybackRevision;
+        static bool simulatedHandGrab, savedInteractionModePresent;
+        static int savedInteractionMode;
+        static TimelinePointerInput.SimulatedPointer grabHand;
+        static void BeginHandLaserGrab(WorkspacePresenter owner, Ray ray)
+        {
+            savedInteractionModePresent=PlayerPrefs.HasKey("rerunxr.interactionMode");
+            savedInteractionMode=PlayerPrefs.GetInt("rerunxr.interactionMode",0);
+            InteractionModeSettings.Mode=InteractionMode.Both;
+            var input=owner.GetComponent<TimelinePointerInput>();
+            grabHand=new TimelinePointerInput.SimulatedPointer {
+                Tracked=true, HasTip=true, Ray=ray, Position=ray.origin, Tip=ray.origin
+            };
+            simulatedHandGrab=true;
+            input.SimulatePointerFrame(grabHand,default,true,ray);
+            grabHand.Held=true;
+            input.SimulatePointerFrame(grabHand,default,true,ray);
+        }
+        static void EndHandLaserGrab(WorkspacePresenter owner, Ray eye)
+        {
+            if(!simulatedHandGrab)return;
+            var input=owner.GetComponent<TimelinePointerInput>();
+            grabHand.Held=false;
+            input.SimulatePointerFrame(grabHand,default,true,eye);
+            input.EndSimulatedPointerFrames();
+            RestoreHandLaserPreference();
+        }
+        static void RestoreHandLaserPreference()
+        {
+            if(!simulatedHandGrab)return;
+            simulatedHandGrab=false;
+            if(savedInteractionModePresent)PlayerPrefs.SetInt("rerunxr.interactionMode",savedInteractionMode);
+            else PlayerPrefs.DeleteKey("rerunxr.interactionMode");
+            PlayerPrefs.Save();
+        }
+
         static bool AllSourcesScenario=>Environment.GetEnvironmentVariable("RERUN_XR_ONBOARDING_SCENARIO")=="repeat-all";
         public static void RunAllSources(){Environment.SetEnvironmentVariable("RERUN_XR_ONBOARDING_SCENARIO","repeat-all");Run();}
         static bool MriSwitchScenario=>Environment.GetEnvironmentVariable("RERUN_XR_ONBOARDING_SCENARIO")=="repeat-mri";
@@ -40,12 +76,14 @@ namespace RerunXR.Spikes.Editor
         public static void RunRepeatSource(){Environment.SetEnvironmentVariable("RERUN_XR_ONBOARDING_SCENARIO","repeat-source");Run();}
         static int ReopenCount=>RepeatSourceScenario||MriSwitchScenario?3:reopenSources.Length;
         static string ReopenSourceAt(int index)=>RepeatSourceScenario?"go2-moving":MriSwitchScenario?(index==1?"go2-moving":"openneuro-mri"):reopenSources[Math.Min(index,reopenSources.Length-1)];
+        static bool HandJoinScenario=>Environment.GetEnvironmentVariable("RERUN_XR_ONBOARDING_SCENARIO")=="hand-join";
+        public static void RunHandJoin(){Environment.SetEnvironmentVariable("RERUN_XR_ONBOARDING_SCENARIO","hand-join");Run();}
         static bool SmallScaleScenario=>Environment.GetEnvironmentVariable("RERUN_XR_ONBOARDING_SCENARIO")=="small-scale";
         public static void RunSmallScale(){Environment.SetEnvironmentVariable("RERUN_XR_ONBOARDING_SCENARIO","small-scale");Run();}
         static object retainedSession;static string retainedIdentity;static WristMenuPoseFixture wristPose;
         static bool SkipScenario=>Environment.GetEnvironmentVariable("RERUN_XR_ONBOARDING_SCENARIO")=="skip";
         public static void RunSkip(){Environment.SetEnvironmentVariable("RERUN_XR_ONBOARDING_SCENARIO","skip");Run();}static PreferenceVerificationScope preferences;
-        static string Output=>Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"ui-audit",MriSwitchScenario?"onboarding-mri-switch":AllSourcesScenario?"onboarding-all-sources":RepeatSourceScenario?"onboarding-repeat-source":SmallScaleScenario?"onboarding-small-scale":SkipScenario?"onboarding-skip":"onboarding");
+        static string Output=>Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"ui-audit",MriSwitchScenario?"onboarding-mri-switch":AllSourcesScenario?"onboarding-all-sources":RepeatSourceScenario?"onboarding-repeat-source":HandJoinScenario?"onboarding-hand-join":SmallScaleScenario?"onboarding-small-scale":SkipScenario?"onboarding-skip":"onboarding");
         static OnboardingVerification(){EditorApplication.update+=Update;EditorApplication.quitting+=StopAudio;}
         public static void Run(){RecordedLabelsVerification.Verify();Directory.CreateDirectory(Output);File.Delete(Path.Combine(Output,"verification.json"));File.Delete(Path.Combine(Output,"skip-verification.json"));Environment.SetEnvironmentVariable("RERUN_XR_VERIFY_ONBOARDING","1");Environment.SetEnvironmentVariable("RERUN_XR_TOKEN",null);Environment.SetEnvironmentVariable("RERUN_XR_CONNECT_CODE",null);preferences=new PreferenceVerificationScope();EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.endpoint="ws://127.0.0.1:1/ws";VerificationRenderPump.Install(p);SessionState.SetBool(Key,true);SessionState.SetString(Key+"deadline",DateTime.UtcNow.AddMinutes(12).Ticks.ToString());EditorApplication.isPlaying=true;}
         static void Need(bool condition,string reason){if(!condition)throw new InvalidOperationException("Onboarding: "+reason);}
@@ -163,6 +201,98 @@ namespace RerunXR.Spikes.Editor
                     var input=p.GetComponent<TimelinePointerInput>();input.SubmitRay(ray,false);input.SubmitRay(ray,true);input.SubmitRay(ray,false);
                     Need(tour.Step==TutorialStep.Done&&narrator.VoiceActivationAllowed,"actual sphere click did not finish the tour and unlock voice");Need(!narrator.Coordinator.State.Listening,"UI fixture unexpectedly began microphone capture");narrator.UserInteraction();assistantClicked=true;return;
                 }
+                if(HandJoinScenario&&tour.Step==TutorialStep.Move&&stage==4){
+                    if(!p.motion.PanelsReady||!p.motion.PoseAtRest||tour.HighlightSeconds<.6f)return;
+                    var ray=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);
+                    var center=p.MapBase.Center;
+                    var direction=(center-p.view.transform.position).normalized;
+                    using(var hands=new ReviewTrackedHandPose(p))
+                    {
+                        var leftTip=center+Vector3.left*.08f;
+                        var rightTip=center+Vector3.right*.08f;
+                        hands.UpdateLeft(leftTip,direction,1f);
+                        hands.Update(rightTip,direction,1f);
+                        BeginHandLaserGrab(p,ray);
+                        Need(tour.Step==TutorialStep.Scale&&p.Manipulator.PointerWorkspaceCaptured,
+                            "hand laser did not start the tutorial workspace grab");
+                        var spatial=p.motion.EnsureSpatialPresentation();
+                        var beforeOffset=spatial.ContentOffset;
+                        var beforeCenter=spatial.PlatformCenter;
+                        int released=0,started=0;
+                        p.Manipulator.Released+=()=>released++;
+                        p.Manipulator.GrabStarted+=()=>started++;
+                        p.Manipulator.SendMessage("Update");
+                        Need(p.Manipulator.PointerWorkspaceCaptured&&!p.Manipulator.Scaling,
+                            "opposite hand already pinched was admitted without release");
+                        hands.Update(rightTip,direction,0f);
+                        p.Manipulator.SendMessage("Update");
+                        Need(p.Manipulator.PointerWorkspaceCaptured&&
+                            (bool)typeof(WorkspaceManipulator).GetField("pointerSecondHandReady",
+                                System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(p.Manipulator),
+                            "released partner was not marked ready while laser capture remained active");
+                        hands.Update(rightTip,direction,1f);
+                        p.Manipulator.SendMessage("Update");
+                        if(!p.Manipulator.Scaling||!p.Manipulator.HandCaptured(true)||!p.Manipulator.HandCaptured(false))
+                        {
+                            var streams=new System.Collections.Generic.List<UnityEngine.XR.Hands.XRHandSubsystem>();
+                            UnityEngine.SubsystemManager.GetSubsystems(streams);
+                            var running=streams.First(value=>value.running);
+                            var input=p.GetComponent<TimelinePointerInput>();
+                            var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+                            object Field(string name)=>typeof(WorkspaceManipulator).GetField(name,flags)?.GetValue(p.Manipulator);
+                            running.rightHand.GetJoint(UnityEngine.XR.Hands.XRHandJointID.Wrist).TryGetPose(out var wrist);
+                            var trackingOrigin=p.view.transform.parent;
+                            var position=trackingOrigin!=null?trackingOrigin.TransformPoint(wrist.position):wrist.position;
+                            var directionWorld=trackingOrigin!=null?trackingOrigin.TransformDirection(wrist.rotation*Vector3.forward):wrist.rotation*Vector3.forward;
+                            var otherRay=new Ray(position,directionWorld);
+                            var uiDistance=input.NearestUiDistance(otherRay);
+                            bool hitsWorkspace=p.Manipulator.WorkspaceRaycast(otherRay,out var workspaceDistance);
+                            throw new InvalidOperationException("Fresh second pinch did not join laser grab: "+
+                                "pointer="+p.Manipulator.PointerWorkspaceCaptured+", scaling="+p.Manipulator.Scaling+
+                                ", left="+p.Manipulator.HandCaptured(true)+", right="+p.Manipulator.HandCaptured(false)+
+                                ", leftTracked="+running.leftHand.isTracked+", rightTracked="+running.rightHand.isTracked+
+                                ", leftPinch="+input.IsPinching(running.leftHand,false)+", rightPinch="+input.IsPinching(running.rightHand,false)+
+                                ", source="+Field("pointerWorkspaceSource")+", ownerLeft="+Field("pointerHandLeft")+
+                                ", partnerReady="+Field("pointerSecondHandReady")+", ui="+uiDistance+
+                                ", workspace="+hitsWorkspace+"/"+workspaceDistance+
+                                ", ready="+p.Ready+", requested="+p.motion.requested+
+                                ", contentReady="+p.motion.ContentReady+", interactive="+p.motion.Interactive+
+                                ", menuSuspended="+p.motion.MenuSuspended+", menuVisibility="+p.motion.MenuVisibility+
+                                ", one="+Field("one")+", blockedL="+Field("blockedL")+", blockedR="+Field("blockedR")+
+                                ", routerFence="+input.WaitingForInputRelease);
+                        }
+                        Need(Vector3.Distance(beforeOffset,spatial.ContentOffset)<.003f&&
+                            Vector3.Distance(beforeCenter,spatial.PlatformCenter)<.003f&&released==0&&started==0,
+                            "second-hand handoff jumped or emitted a release/new grab");
+                        var providers=new System.Collections.Generic.List<UnityEngine.XR.Hands.XRHandSubsystem>();
+                        UnityEngine.SubsystemManager.GetSubsystems(providers);
+                        var subsystem=providers.First(value=>value.running);
+                        Vector3 Pinch(UnityEngine.XR.Hands.XRHand hand)
+                        {
+                            if(!hand.GetJoint(UnityEngine.XR.Hands.XRHandJointID.IndexTip).TryGetPose(out var index) ||
+                               !hand.GetJoint(UnityEngine.XR.Hands.XRHandJointID.ThumbTip).TryGetPose(out var thumb))
+                                throw new InvalidOperationException("Joined hand lost fingertip tracking.");
+                            var midpoint=(index.position+thumb.position)*.5f;
+                            return p.view.transform.parent!=null?p.view.transform.parent.TransformPoint(midpoint):midpoint;
+                        }
+                        var left=Pinch(subsystem.leftHand);
+                        var right=Pinch(subsystem.rightHand);
+                        var midpoint=(left+right)*.5f;
+                        var half=(right-left)*.5f;
+                        var beforeScale=spatial.ContentScale;
+                        var beforeRadius=spatial.RadiusMultiplier;
+                        p.Manipulator.ApplyTrackedHands(midpoint-half*2,true,midpoint+half*2,true);
+                        Need(spatial.ContentScale>beforeScale||spatial.RadiusMultiplier>beforeRadius,
+                            "joined hands did not scale the captured workspace");
+                        p.Manipulator.ApplyTrackedHands(midpoint-half*2,false,midpoint+half*2,false);
+                        Need(!p.Manipulator.Scaling&&!p.Manipulator.Grabbed,
+                            "two-hand release retained the workspace capture");
+                        EndHandLaserGrab(p,ray);
+                    }
+                    SessionState.SetBool(Key,false);preferences?.Dispose();
+                    Debug.Log("RERUN_XR_HAND_LASER_JOIN_PASS");
+                    EditorApplication.Exit(0);return;
+                }
                 if(SmallScaleScenario&&tour.Step==TutorialStep.Move&&stage==4){
                     if(!p.motion.PanelsReady||!p.motion.PoseAtRest||tour.HighlightSeconds<.6f)return;
                     if(initialGo2Presentation==null)CheckGo2PresentationParity(p,"tutorial-before-first-grab");
@@ -171,8 +301,19 @@ namespace RerunXR.Spikes.Editor
                     Need(p.Session.Scene.Representations.Where(e=>(string)e.Parameters["entity_path"]=="/world/prior_map").All(e=>!p.WorkspacePanels.SourceVisible(e.entity_idx)),"focused tutorial prior map was not hidden at source admission");
                     SixRecordingProof.RequireBound(p,"go2-moving");
                     var ray=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);var input=p.GetComponent<TimelinePointerInput>();
-                    input.SubmitRay(ray,false);input.SubmitRay(ray,true);
-                    Need(tour.Step==TutorialStep.Scale&&p.Manipulator.PointerWorkspaceCaptured,"focused scale did not retain the actual accepted grab");
+                    var spatial=p.motion.EnsureSpatialPresentation();
+                    var beforeContentOffset=spatial.ContentOffset;
+                    var beforePlatformCenter=spatial.PlatformCenter;
+                    BeginHandLaserGrab(p,ray);
+                    Need(tour.Step==TutorialStep.Scale&&p.Manipulator.PointerWorkspaceCaptured,"hand laser grab did not advance Move to Scale with capture retained");
+                    var movement=Vector3.right*.08f;
+                    grabHand.Position+=movement;grabHand.Tip+=movement;
+                    grabHand.Ray=new Ray(ray.origin+movement,ray.direction);
+                    input.SimulatePointerFrame(grabHand,default,true,ray);
+                    Need(p.Manipulator.PointerWorkspaceCaptured&&
+                        (Vector3.Distance(spatial.ContentOffset,beforeContentOffset)>.02f||
+                         Vector3.Distance(spatial.PlatformCenter,beforePlatformCenter)>.02f),
+                        "hand laser capture did not move the workspace while eye gaze remained on it");
                     acceptedGrabPreserved=true;stage=5;return;
                 }
                 if(tour.Step==TutorialStep.Move&&stage==4){
@@ -207,7 +348,7 @@ namespace RerunXR.Spikes.Editor
                     Need(tour.Step==TutorialStep.Scale,"accepted grab did not complete immediately");Need(p.Manipulator.PointerWorkspaceCaptured,"grab capture was released between Move and Scale");File.WriteAllText(Path.Combine(Output,"accepted-grab-scale.json"),new JObject{["before_content_scale"]=initialContent,["after_content_scale"]=p.Manipulator.ContentScale,["before_target_scale"]=initialTargetScale,["after_target_scale"]=p.motion.targetScale,["model_initialized_before"]=initialModel,["model_initialized_after"]=p.motion.SpatialPresentation?.Initialized==true,["captured_region"]=p.Manipulator.CapturedRegion.ToString(),["step"]=tour.Step.ToString()}.ToString());Need(Mathf.Approximately(p.Manipulator.ContentScale,initialContent),"grab alone changed content scale: "+initialContent.ToString("R")+" -> "+p.Manipulator.ContentScale.ToString("R")+"; motion target "+initialTargetScale.ToString("R")+" -> "+p.motion.targetScale.ToString("R")+"; model initialized "+initialModel+" -> "+(p.motion.SpatialPresentation?.Initialized==true));acceptedGrabPreserved=true;stage=5;return;
                 }
                 if(tour.Step==TutorialStep.Scale){var fields=typeof(MotionSystem).GetFields(System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);var springs=new JObject();foreach(var field in fields.Where(value=>value.FieldType.Name=="Spring")){var spring=field.GetValue(p.motion);springs[field.Name]=JObject.FromObject(spring);}File.WriteAllText(Path.Combine(Output,"scale-diagnostic.json"),new JObject{["target"]=p.motion.targetScale,["presented"]=p.motion.PresentedScale,["rest"]=p.motion.PoseAtRest,["pointer"]=p.Manipulator.PointerWorkspaceCaptured,["grabbed"]=p.Manipulator.Grabbed,["manipulating"]=p.motion.manipulating,["springs"]=springs}.ToString());}
-                if(tour.Step==TutorialStep.Scale&&stage==5){if(now-entered<1.3)return;if(!advanced){Capture(p,"scale-highlight");float before=p.Manipulator.ContentScale;scaleStepReference=before;Need(acceptedGrabPreserved&&p.Manipulator.PointerWorkspaceCaptured,"scaling required another grab or release");var ray=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);var input=p.GetComponent<TimelinePointerInput>();float scaleDelta=SmallScaleScenario?-.45f:.45f;p.Manipulator.ScalePointerWorkspace(scaleDelta);p.Manipulator.ScalePointerWorkspace(scaleDelta);tour.SendMessage("UpdateTarget");Need(tour.HighlightSeconds>0&&p.transform.Find("Tutorial grab circle outline").GetComponent<LineRenderer>().enabled,"scale guidance vanished during manipulation");input.SubmitRay(ray,false);Need(Mathf.Abs(p.Manipulator.ContentScale/before-1)>=.1f,"production scaling did not change scale");advanced=true;}return;}
+                if(tour.Step==TutorialStep.Scale&&stage==5){if(now-entered<1.3)return;if(!advanced){Capture(p,"scale-highlight");float before=p.Manipulator.ContentScale;scaleStepReference=before;Need(acceptedGrabPreserved&&p.Manipulator.PointerWorkspaceCaptured,"scaling required another grab or release");var ray=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);var input=p.GetComponent<TimelinePointerInput>();float scaleDelta=SmallScaleScenario?-.45f:.45f;p.Manipulator.ScalePointerWorkspace(scaleDelta);p.Manipulator.ScalePointerWorkspace(scaleDelta);tour.SendMessage("UpdateTarget");Need(tour.HighlightSeconds>0&&p.transform.Find("Tutorial grab circle outline").GetComponent<LineRenderer>().enabled,"scale guidance vanished during manipulation");if(simulatedHandGrab)EndHandLaserGrab(p,ray);else input.SubmitRay(ray,false);Need(Mathf.Abs(p.Manipulator.ContentScale/before-1)>=.1f,"production scaling did not change scale");advanced=true;}return;}
                 if(tour.Step==TutorialStep.Camera&&stage==5){if(tour.HoldTutorialPanels)return;Need(Mathf.Approximately(p.Manipulator.ContentScale,scaleStepReference*Mathf.Exp(SmallScaleScenario?-.9f:.9f)),"tutorial changed the gesture scale on release: actual="+p.Manipulator.ContentScale.ToString("R")+", reference="+scaleStepReference.ToString("R")+", multiplier="+(SmallScaleScenario?.5f:1.5f));if(SmallScaleScenario){
                     if(!p.motion.PoseAtRest||p.motion.manipulating||!p.OpeningComplete||!tour.TryCurrentTarget(out var scaleCamera,out _))return;
                     Need(p.Manipulator.ContentScale<scaleStepReference,"focused negative scale did not shrink data");
@@ -274,7 +415,7 @@ namespace RerunXR.Spikes.Editor
                 if(stage==30){
                     File.WriteAllText(Path.Combine(Output,"verification.json"),new JObject{["result"]="passed",["real_bundled_go2"]=true,["complete_production_input_tour"]=true,["manual_introduction"]=true,["map_auto_enters_grab"]=acceptedGrabPreserved,["loaded_map_menu_hides_skip_and_resumes_grab"]=loadedMenuOpened&&loadedMenuClosed&&loadedMenuResumed&&acceptedGrabPreserved,["grab_immediate_preserves_capture"]=acceptedGrabPreserved,["active_map_guidance_interrupted_without_completion"]=interruptedMapCue!=null,["second_text_and_spatial_concurrent"]=concurrentTextAndSpatial,["deferred_link_once"]=true,["final_assistant_authored_pcm_and_actual_sphere_click"]=assistantClicked,["private_cloud_credentials_loaded"]=false,["gaze_origin_hover_spread_and_retraction"]=true,["pause_resume"]=pauseTested,["repeated_launch_retains_paused_replay"]=true,["repeated_recording_introductions"]=reopenReceipts,["hardware_verified"]=false}.ToString());SessionState.SetBool(Key,false);preferences?.Dispose();Debug.Log("RERUN_XR_ONBOARDING_PASS");EditorApplication.Exit(0);}
 
-            }catch(Exception error){wristPose?.Dispose();wristPose=null;SessionState.SetBool(Key,false);File.WriteAllText(Path.Combine(Output,"verification.json"),new JObject{["result"]="failed",["stage"]=stage,["error"]=error.ToString()}.ToString());Debug.LogException(error);EditorApplication.Exit(1);}
+            }catch(Exception error){RestoreHandLaserPreference();wristPose?.Dispose();wristPose=null;SessionState.SetBool(Key,false);File.WriteAllText(Path.Combine(Output,"verification.json"),new JObject{["result"]="failed",["stage"]=stage,["error"]=error.ToString()}.ToString());Debug.LogException(error);EditorApplication.Exit(1);}
         }
     }
 }

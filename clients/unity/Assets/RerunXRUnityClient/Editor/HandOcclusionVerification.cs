@@ -92,38 +92,25 @@ namespace RerunXR.Spikes.Editor
                 hands.SetVerificationPose(Handedness.Left, false);
                 var joints = right.GetComponentsInChildren<Transform>();
                 Transform Joint(string name) => joints.First(joint => joint.name == name);
-                var openIndex = new[] { Joint("index_a"), Joint("index_b"), Joint("index_c") };
-                var openRotations = openIndex.Select(joint => joint.localRotation).ToArray();
-                var indexTip = Joint("index_end");
-                var thumbTip = Joint("thumb_end");
-                var indexChain = new[] { Joint("index_c"), Joint("index_b"), Joint("index_a") };
-                for (int iteration = 0; iteration < 8; iteration++)
-                {
-                    foreach (var joint in indexChain)
-                    {
-                        var towardThumb = Quaternion.FromToRotation(indexTip.position - joint.position,
-                            thumbTip.position - joint.position);
-                        var step = Quaternion.RotateTowards(Quaternion.identity, towardThumb, 20);
-                        joint.rotation = step * joint.rotation;
-                    }
-                }
-                if (Vector3.Distance(indexTip.position, thumbTip.position) > .014f)
-                    throw new InvalidOperationException("The index and thumb tips did not meet for the pinch.");
+                var indexChain = new[] { Joint("IndexProximal"), Joint("IndexIntermediate"), Joint("IndexDistal") };
+                var originalPositions = indexChain.Select(joint => joint.position).ToArray();
+                var originalRotations = indexChain.Select(joint => joint.rotation).ToArray();
+                foreach (var joint in indexChain)
+                    joint.RotateAround(indexChain[0].position, right.up, -40);
                 var bent = Read();
                 if (one.SequenceEqual(bent))
                     throw new InvalidOperationException("The silhouette did not follow articulated finger motion.");
                 CheckSilhouette(reference, bent, size, "articulated hand");
                 Save(pixels, "hand-pinch-silhouette");
 
-                for (int joint = 0; joint < openIndex.Length; joint++)
-                    openIndex[joint].localRotation = openRotations[joint];
-                foreach (var fingerName in new[] { "index", "middle", "ring", "pinky" })
+                for (int index = 0; index < indexChain.Length; index++)
+                    indexChain[index].SetPositionAndRotation(originalPositions[index], originalRotations[index]);
+                foreach (var fingerName in new[] { "Index", "Middle", "Ring", "Little" })
                 {
-                    foreach (var segment in new[] { "_a", "_b" })
-                    {
-                        var joint = Joint(fingerName + segment);
-                        joint.rotation = Quaternion.AngleAxis(35, right.right) * joint.rotation;
-                    }
+                    var proximal = Joint(fingerName + "Proximal");
+                    var pivot = proximal.position;
+                    foreach (var segment in new[] { "Proximal", "Intermediate", "Distal" })
+                        Joint(fingerName + segment).RotateAround(pivot, right.right, 38);
                 }
                 var grip = Read();
                 if (grip.SequenceEqual(bent))
@@ -134,7 +121,7 @@ namespace RerunXR.Spikes.Editor
                 hands.RefreshTrackingVisibility();
                 if (!reference.SequenceEqual(Read()))
                     throw new InvalidOperationException("A hand silhouette persisted with no tracking provider.");
-                Debug.Log("RERUN_XR_HAND_SILHOUETTE_PASS Ultraleap skin, white rim shading, overlap, articulation and tracking loss");
+                Debug.Log("RERUN_XR_HAND_SILHOUETTE_PASS anatomical skin, white rim shading, overlap, articulation and tracking loss");
             }
             finally
             {
@@ -150,7 +137,13 @@ namespace RerunXR.Spikes.Editor
         {
             var renderer = driver.GetComponentInChildren<SkinnedMeshRenderer>();
             driver.transform.rotation = Quaternion.Euler(72, 15, -20);
-            driver.transform.position += position - renderer.bounds.center;
+            var baked = new Mesh();
+            try
+            {
+                renderer.BakeMesh(baked);
+                driver.transform.position += position - renderer.transform.TransformPoint(baked.bounds.center);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(baked); }
         }
 
         static void CheckRestSkin(Transform driver)
@@ -163,9 +156,9 @@ namespace RerunXR.Spikes.Editor
                 if (mesh.vertexCount != renderer.sharedMesh.vertexCount ||
                     mesh.vertices.Any(v => !float.IsFinite(v.x) || !float.IsFinite(v.y) || !float.IsFinite(v.z)))
                     throw new InvalidOperationException("The imported hand skin could not be baked.");
-                var size = renderer.bounds.size.magnitude;
+                var size = mesh.bounds.size.magnitude;
                 if (size < .12f || size > .45f)
-                    throw new InvalidOperationException($"Unexpected hand render bounds: {renderer.bounds.size}.");
+                    throw new InvalidOperationException($"Unexpected hand render bounds: {mesh.bounds.size}.");
             }
             finally { UnityEngine.Object.DestroyImmediate(mesh); }
         }

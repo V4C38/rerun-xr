@@ -106,6 +106,26 @@ namespace RerunXR.Presentation
             bool hit=RaycastDistance(ray,out _);foreach(var surface in surfaces)if(surface!=null)surface.Fill.color=Hit(surface,ray,out _)?theme.hover:theme.panel;
             if(pressed&&hit){Captured=held;Activate();}if(!held)Captured=false;return hit;
         }
+        public void UpdateHover(IReadOnlyList<ControlHover.Pointer> pointers)
+        {
+            foreach (var surface in surfaces)
+            {
+                if (surface == null) continue;
+                bool hovered = false;
+                if (Interactive)
+                {
+                    foreach (var pointer in pointers)
+                    {
+                        if (Hit(surface, pointer.Ray, out var distance) && distance <= pointer.Nearest + .0001f)
+                        {
+                            hovered = true;
+                            break;
+                        }
+                    }
+                }
+                surface.Fill.color = hovered ? theme.hover : theme.panel;
+            }
+        }
         public void Release(){Captured=false;foreach(var surface in surfaces)if(surface!=null)surface.Fill.color=theme.panel;}
         void OnDisable(){Release();foreach(var surface in surfaces)if(surface!=null){surface.Visible=false;surface.Canvas.enabled=false;surface.Gate.Reset();surface.Filter.Reset();surface.Reveal.HideImmediately();}}
     }

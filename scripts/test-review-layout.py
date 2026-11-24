@@ -24,7 +24,7 @@ class ReviewLayoutFixtures(unittest.TestCase):
         self.source.write_text('// Synthetic identity fixture; no Unity execution.\n')
         self.recorder=self.project/'Assets/RerunXRUnityClient/Editor'
         self.recorder.mkdir(parents=True)
-        for name in ('ReviewWalkthroughCapture','ReviewFrameEncoder','ReviewCaptureClock','ReviewNarrationAudit','PreferenceVerificationScope'):
+        for name in ('ReviewWalkthroughCapture','ReviewTrackedHandPose','ReviewFrameEncoder','ReviewCaptureClock','ReviewNarrationAudit','PreferenceVerificationScope'):
             for suffix in ('.cs','.cs.meta'):
                 (self.recorder/(name+suffix)).write_text('Synthetic recorder identity: '+name+suffix)
 
@@ -107,9 +107,21 @@ class ReviewLayoutFixtures(unittest.TestCase):
 
     def test_compact_capture_requires_all_stages_natural_motion_and_hidden_external_button(self):
         steps=list(review.REQUIRED_TUTORIAL_STEPS)
-        frames=[dict(step=step,menu_stage=-1,external_menu_visible=False) for step in steps]
-        frames.extend(dict(step='Done',menu_stage=0,menu_page='home',external_menu_visible=False) for _ in range(90))
-        capture=dict(result='passed',tutorial_completed=True,normal_menu_completed=True,short_preview=True,
+        frames=[dict(step=step,menu_stage=-1,external_menu_visible=False,simulated_hand_tracked=True,simulated_hand_visible=True,
+                     example_id='go2-moving',manifest_sha256=review.GOLDEN_GO2_MANIFEST,
+                     point_draws=int(step in {'Move','Scale','Camera','Play','RobotPlayback','Entities','AccumulatedMap','Wrist'}),
+                     content_ready=True,opening_held=False,workspace_requested=True,menu_visibility=1,
+                     prior_map_visible=step in {'Wrist','Finish','Explore','Assistant','Done'},
+                     circle_clip_normal=[0,1,0],nontext_swoosh_count=0) for step in steps]
+        for step in review.REQUIRED_HAND_TARGETS:
+            base=next(frame for frame in frames if frame['step']==step)
+            for phase,count in (('hover',15),('press',6),('release',3)):
+                for _ in range(count):
+                    frames.append(dict(base,point_draws=0,interaction_target='tutorial:'+step,
+                                       interaction_phase=phase,hand_laser_visible=True,
+                                       router_source=3,router_held=phase=='press'))
+        frames.extend(dict(step='Done',menu_stage=0,menu_page='home',external_menu_visible=False,nontext_swoosh_count=0) for _ in range(90))
+        capture=dict(result='passed',presentation_contract=2,simulated_hand_tracking=True,tutorial_completed=True,normal_menu_completed=True,short_preview=True,
                      natural_motion=True,external_menu_hidden_for_capture=True,tutorial_steps=steps,frames=frames,
                      chapters=[dict(title=name) for name in ('Startup / launch screen','Complete tutorial','Main menu outside tutorial')])
         review.validate_tutorial_capture(capture,True)

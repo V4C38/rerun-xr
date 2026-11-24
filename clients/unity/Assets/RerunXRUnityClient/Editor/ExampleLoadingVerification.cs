@@ -70,6 +70,12 @@ namespace RerunXR.Spikes.Editor
         }
         static async Task Check(WorkspacePresenter p)
         {
+            Need(!MotionGeometry.CompanionMatchesSource("go2-moving", "historical", "current", "RerunXR/Examples/go2-moving-motion"), "historical package must not use the current motion companion");
+            Need(MotionGeometry.CompanionMatchesSource("go2-moving", "current", "current", "RerunXR/Examples/go2-moving-motion"), "matching package must retain its motion companion");
+            bool rejectedInvalidBinding = false;
+            try { MotionGeometry.CompanionMatchesSource("go2-moving", "current", "current", "RerunXR/Examples/other-motion"); }
+            catch (InvalidDataException) { rejectedInvalidBinding = true; }
+            Need(rejectedInvalidBinding, "matching package must reject an invalid companion binding");
             if (p.Onboarding.Running) p.Onboarding.Skip();
             await Until(() => !p.Onboarding.Running && !p.Onboarding.Closing, "onboarding did not close");
             var original = Environment.GetEnvironmentVariable("RERUN_XR_LOADING_BASELINE_ROOT");

@@ -38,6 +38,22 @@ namespace RerunXR.Presentation
         public bool RaycastDistance(Ray ray,out float distance){distance=0;return Visible&&new Plane(transform.forward,transform.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&Area.Contains((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)));}
         public bool TryNearSurface(Vector3 tip,out Ray ray,out float distance){distance=Mathf.Abs(Vector3.Dot(tip-transform.position,transform.forward));ray=new Ray(tip-transform.forward*.1f,transform.forward);return Visible&&distance<=.012f&&Area.Contains((Vector2)transform.InverseTransformPoint(tip));}
         public void Pointer(Ray ray,bool pressed,bool held){bool hit=RaycastDistance(ray,out var distance);hovered=hit;var point=hit?(Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)):Vector2.one*float.MaxValue;foreach(var control in controls)control.Value.color=control.Key.Contains(point)?theme.hover:theme.title;if(!held){Captured=false;return;}if(!hit||!pressed)return;Captured=true;if(CloseRect.Contains(point)){Close();return;}if(PreviousRect.Contains(point)){page--;Refresh();return;}if(NextRect.Contains(point)){page++;Refresh();return;}if(pending)return;if(TransformRect.Contains(point)){var sources=selected.TransformSources;if(sources.Count>0){var source=sources[transformIndex++%sources.Count];TransformSourceRequested?.Invoke((uint)StrictJson.Unsigned64(source["entity_idx"]),(string)source["path"]);}return;}if(currentRate==null)return;if(ClassRect.Contains(point)){var classes=selected.RateClasses;if(classes.Length>1)ClassRequested?.Invoke(classes[(Array.IndexOf(classes,currentRate.Class)+1)%classes.Length]);return;}if(MinusRect.Contains(point))RateStepRequested?.Invoke(-1);else if(PlusRect.Contains(point))RateStepRequested?.Invoke(1);else if(InheritRect.Contains(point))InheritRequested?.Invoke();}
+        public void UpdateHover(IReadOnlyList<ControlHover.Pointer> pointers)
+        {
+            hovered = false;
+            foreach (var control in controls)
+            {
+                bool hit = false;
+                foreach (var pointer in pointers)
+                {
+                    if (!RaycastDistance(pointer.Ray, out var distance) || distance > pointer.Nearest + .002f) continue;
+                    hovered = true;
+                    var point = (Vector2)transform.InverseTransformPoint(pointer.Ray.GetPoint(distance));
+                    if (control.Key.Contains(point)) hit = true;
+                }
+                control.Value.color = hit ? theme.hover : theme.title;
+            }
+        }
         public void Release(){Captured=false;hovered=false;}
     }
 }

@@ -61,6 +61,22 @@ namespace RerunXR.Spikes.Editor
                 var frame=browser.Chrome.transform;
                 Ray At(Vector2 point)=>new Ray(frame.TransformPoint(new Vector3(point.x,point.y,-1)),frame.forward);
                 var rowRay=At(browser.SourceRowRect(0).center);
+                var fills=(System.Collections.Generic.List<RoundedPanelGraphic>)typeof(ReplayWorkspacePanels)
+                    .GetField("rowFills",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)
+                    .GetValue(browser);
+                var secondRowRay=At(browser.SourceRowRect(1).center);
+                browser.UpdateHover(new[]{
+                    new ControlHover.Pointer(rowRay,false,float.PositiveInfinity),
+                    new ControlHover.Pointer(secondRowRay,false,float.PositiveInfinity)
+                });
+                if(fills[0].color!=theme.hover||fills[1].color!=theme.hover)
+                    throw new InvalidOperationException("Two pointers did not hover different recorded entity rows.");
+                browser.UpdateHover(new[]{new ControlHover.Pointer(secondRowRay,false,float.PositiveInfinity)});
+                if(fills[0].color==theme.hover||fills[1].color!=theme.hover)
+                    throw new InvalidOperationException("A departed entity hover left stale row feedback.");
+                browser.UpdateHover(Array.Empty<ControlHover.Pointer>());
+                if(fills[1].color==theme.hover)
+                    throw new InvalidOperationException("Recorded entity hover persisted after all pointers departed.");
                 browser.Pointer(rowRay,true,true);browser.Pointer(At(new Vector2(10000,10000)),false,false);
                 if(browser.SourceVisible(1)||browser.Captured)throw new InvalidOperationException("Release outside entity row toggled visibility or retained capture");
                 browser.Pointer(rowRay,true,true);browser.Pointer(rowRay,false,false);
@@ -72,7 +88,7 @@ namespace RerunXR.Spikes.Editor
         }
         public static void Run()
         {
-            DockPolicyVerification.Check();UiHandDragVerification.Check();SpatialColumnVerification.Check();InteractionRecoveryVerification.Check();InteractionRecoveryVerification.CheckPanels();
+            MultiPointerVerification.Check();DockPolicyVerification.Check();UiHandDragVerification.Check();SpatialColumnVerification.Check();InteractionRecoveryVerification.Check();InteractionRecoveryVerification.CheckPanels();
             HandOcclusionVerification.Check();
             VerifyBrowserStartup();
             VerifyInitialArc();

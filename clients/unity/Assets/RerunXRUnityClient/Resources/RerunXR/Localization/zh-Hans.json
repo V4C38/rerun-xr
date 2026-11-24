@@ -1,4 +1,10 @@
 {
+  "Hand / controller only": "仅手势或控制器",
+  "Eye + pinch only": "仅视线与捏合",
+  "Both": "两者均可",
+  "{0} (selected)": "{0}（已选择）",
+  "Interaction: {0}": "交互方式：{0}",
+  "Interaction mode": "交互模式",
   "Headset language": "跟随头显语言",
   "Language: {0}": "语言：{0}",
   "Main menu": "主菜单",

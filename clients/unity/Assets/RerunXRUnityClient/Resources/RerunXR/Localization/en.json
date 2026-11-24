@@ -1,4 +1,10 @@
 {
+  "Hand / controller only": "Hand / controller only",
+  "Eye + pinch only": "Eye + pinch only",
+  "Both": "Both",
+  "{0} (selected)": "{0} (selected)",
+  "Interaction: {0}": "Interaction: {0}",
+  "Interaction mode": "Interaction mode",
   "Headset language": "Headset language",
   "Language: {0}": "Language: {0}",
   "Main menu": "Main menu",

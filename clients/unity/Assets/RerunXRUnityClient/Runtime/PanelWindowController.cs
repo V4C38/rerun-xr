@@ -237,24 +237,72 @@ namespace RerunXR.Presentation
             foreach(var window in windows)if(window!=null&&window.target==value)return window.ContentInteractive;
             return true;
         }
-        public static void UpdateHover(Ray ray,float front)
+        static readonly ControlHover.Pointer[] singleHover = new ControlHover.Pointer[1];
+        static PanelWindowController[] nearestWindows = new PanelWindowController[3];
+        static float[] nearestDistances = new float[3];
+
+        public static void UpdateHover(Ray ray, float front)
         {
-            TryHit(ray,out var nearest,out var distance);
-            foreach(var window in windows)
+            singleHover[0] = new ControlHover.Pointer(ray, false, front);
+            UpdateHover(singleHover);
+        }
+
+        public static void UpdateHover(IReadOnlyList<ControlHover.Pointer> pointers)
+        {
+            if (pointers.Count > nearestWindows.Length)
             {
-                if(window==null||window.widgets==null)continue;
-                if(window.Available&&!window.Closed&&new Plane(window.target.forward,window.target.position).Raycast(ray,out var hoverDistance)&&hoverDistance>=0&&hoverDistance<=5&&hoverDistance<=front+.0001f){
-                    var point=(Vector2)window.target.InverseTransformPoint(ray.GetPoint(hoverDistance));var size=window.chrome.PanelSize;float padding=.015f/Mathf.Max(.000001f,window.target.lossyScale.x);
-                    var area=new Rect(-size.x/2,-size.y/2,size.x,size.y);foreach(var bounds in new[]{window.MoveRect,window.LeftResizeRect,window.RightResizeRect,window.CloseRect,window.PinRect,window.BackRect,window.PrimaryRect})area=Rect.MinMaxRect(Mathf.Min(area.xMin,bounds.xMin),Mathf.Min(area.yMin,bounds.yMin),Mathf.Max(area.xMax,bounds.xMax),Mathf.Max(area.yMax,bounds.yMax));area=RerunPanelChrome.Inset(area,-padding);if(area.Contains(point))window.hoverUntil=PresentationTime.Now+1;
+                Array.Resize(ref nearestWindows, pointers.Count);
+                Array.Resize(ref nearestDistances, pointers.Count);
+            }
+            for (int index = 0; index < pointers.Count; index++)
+                TryHit(pointers[index].Ray, out nearestWindows[index], out nearestDistances[index]);
+
+            foreach (var window in windows)
+            {
+                if (window == null || window.widgets == null) continue;
+                int hoveredHandles = 0;
+                for (int index = 0; index < pointers.Count; index++)
+                {
+                    var pointer = pointers[index];
+                    var ray = pointer.Ray;
+                    var front = pointer.Nearest;
+                    if (window.Available && !window.Closed &&
+                        new Plane(window.target.forward, window.target.position).Raycast(ray, out var hoverDistance) &&
+                        hoverDistance >= 0 && hoverDistance <= 5 && hoverDistance <= front + .0001f)
+                    {
+                        var point = (Vector2)window.target.InverseTransformPoint(ray.GetPoint(hoverDistance));
+                        var size = window.chrome.PanelSize;
+                        float padding = .015f / Mathf.Max(.000001f, window.target.lossyScale.x);
+                        var area = new Rect(-size.x / 2, -size.y / 2, size.x, size.y);
+                        void Include(Rect bounds) => area = Rect.MinMaxRect(
+                            Mathf.Min(area.xMin, bounds.xMin), Mathf.Min(area.yMin, bounds.yMin),
+                            Mathf.Max(area.xMax, bounds.xMax), Mathf.Max(area.yMax, bounds.yMax));
+                        Include(window.MoveRect);
+                        Include(window.LeftResizeRect);
+                        Include(window.RightResizeRect);
+                        Include(window.CloseRect);
+                        Include(window.PinRect);
+                        Include(window.BackRect);
+                        Include(window.PrimaryRect);
+                        area = RerunPanelChrome.Inset(area, -padding);
+                        if (area.Contains(point)) window.hoverUntil = PresentationTime.Now + 1;
+                    }
+
+                    if (window == nearestWindows[index] &&
+                        nearestDistances[index] <= front + .0001f &&
+                        window.Hit(ray, out var handle, out _))
+                        hoveredHandles |= 1 << (int)handle;
                 }
-                var handle=Handle.None;
-                if(window==nearest&&distance<=front+.0001f)window.Hit(ray,out handle,out _);
-                window.drag.color=handle==Handle.Move?window.theme.hover:window.theme.textSubdued;
-                window.left.color=handle==Handle.ResizeLeft?window.theme.hover:window.theme.textSubdued;
-                window.right.color=handle==Handle.ResizeRight?window.theme.hover:window.theme.textSubdued;
-                window.back.color=handle==Handle.Back?window.theme.hover:window.theme.title;window.pin.color=handle==Handle.Pin?window.theme.hover:window.theme.title;window.close.color=handle==Handle.Close?window.theme.hover:window.theme.title;
-                window.minimize.color=handle==Handle.Minimize?window.theme.hover:window.theme.title;
-                window.primary.color=handle==Handle.Primary?window.theme.hover:window.theme.title;
+
+                bool Hovered(Handle handle) => (hoveredHandles & (1 << (int)handle)) != 0;
+                window.drag.color = Hovered(Handle.Move) ? window.theme.hover : window.theme.textSubdued;
+                window.left.color = Hovered(Handle.ResizeLeft) ? window.theme.hover : window.theme.textSubdued;
+                window.right.color = Hovered(Handle.ResizeRight) ? window.theme.hover : window.theme.textSubdued;
+                window.back.color = Hovered(Handle.Back) ? window.theme.hover : window.theme.title;
+                window.pin.color = Hovered(Handle.Pin) ? window.theme.hover : window.theme.title;
+                window.close.color = Hovered(Handle.Close) ? window.theme.hover : window.theme.title;
+                window.minimize.color = Hovered(Handle.Minimize) ? window.theme.hover : window.theme.title;
+                window.primary.color = Hovered(Handle.Primary) ? window.theme.hover : window.theme.title;
             }
         }
         public static bool TryHit(Ray ray,out PanelWindowController window,out float distance)

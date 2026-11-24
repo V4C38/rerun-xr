@@ -13,6 +13,7 @@ using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
+using InteractionMode = RerunXR.Presentation.InteractionMode;
 namespace RerunXR.Spikes.Editor
 {
     public static class PanelWindowVerification
@@ -29,6 +30,159 @@ namespace RerunXR.Spikes.Editor
         static Ray At(Transform panel,Vector2 local)=>new Ray(panel.TransformPoint(new Vector3(local.x,local.y,-500)),panel.forward);
         static void Invoke(object owner,string method)=>owner.GetType().GetMethod(method,BindingFlags.Instance|BindingFlags.NonPublic).Invoke(owner,null);
         static void Refresh(PanelWindowController window)=>Invoke(window,"LateUpdate");
+        static void VerifyPointerOwnership(TimelinePointerInput pointer, ConnectWizard wizard)
+        {
+            const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+            void Admit()
+            {
+                Canvas.ForceUpdateCanvases();
+                foreach(var guard in wizard.GetComponentsInChildren<ButtonActivationGuard>(true))
+                {
+                    typeof(ButtonActivationGuard).GetMethod("LateUpdate",flags).Invoke(guard,null);
+                    typeof(ButtonActivationGuard).GetField("appeared",flags).SetValue(guard,Time.realtimeSinceStartupAsDouble-1);
+                }
+            }
+            Ray Control(string name)
+            {
+                Need(wizard.TryControlRect(name,out var rect),"missing ownership control "+name);
+                return At(wizard.transform,rect.center);
+            }
+            TimelinePointerInput.SimulatedPointer Controller(Ray ray,bool held=false) =>
+                new TimelinePointerInput.SimulatedPointer {Tracked=true,Controller=true,Held=held,Ray=ray,Position=ray.origin};
+            void Frame(TimelinePointerInput.SimulatedPointer left,TimelinePointerInput.SimulatedPointer right,Ray eye)
+                => pointer.SimulatePointerFrame(left,right,true,eye);
+
+            try
+            {
+                InteractionModeSettings.Mode=InteractionMode.Both;
+                wizard.ShowSettings();
+                Admit();
+                var eye=Control("resource-cache");
+                var left=Controller(Control("interaction-mode"));
+                var right=Controller(Control("background"));
+                var leftTarget=left;
+                left.Ray=At(wizard.transform,new Vector2(0,140));left.Position=left.Ray.origin;
+                Frame(left,right,eye);
+                void CheckLaser(string name, TimelinePointerInput.SimulatedPointer sample, float offset)
+                {
+                    var line=pointer.transform.Find(name)?.GetComponent<LineRenderer>();
+                    Need(line!=null&&line.enabled,name+" was not visible over a panel");
+                    var hit=pointer.NearestUiDistance(sample.Ray);
+                    var start=sample.Ray.GetPoint(offset);
+                    Need(Vector3.Distance(line.GetPosition(0),start)<.0001f,
+                        name+" did not begin in front of the input source");
+                    Need(Vector3.Distance(line.GetPosition(1),sample.Ray.GetPoint(hit))<.0001f,
+                        name+" did not end at the actual hover target");
+                    Need(line.sharedMaterial.color==Color.white,name+" was not white");
+                    Need(line.widthCurve.Evaluate(0)<.01f && line.widthCurve.Evaluate(.2f)>.9f &&
+                        line.widthMultiplier>=.004f,name+" did not taper from a visible start");
+                }
+                CheckLaser("Left interaction laser",left,TimelinePointerInput.ControllerLaserStartOffset);
+                CheckLaser("Right interaction laser",right,TimelinePointerInput.ControllerLaserStartOffset);
+                var hand=left;hand.Controller=false;hand.Ray=new Ray(left.Ray.origin-left.Ray.direction*.2f,left.Ray.direction);hand.Position=hand.Ray.origin;hand.HasTip=true;hand.Tip=hand.Ray.GetPoint(.1f);
+                Frame(hand,right,eye);
+                CheckLaser("Left interaction laser",hand,TimelinePointerInput.HandLaserStartOffset);
+                hand.Tip=hand.Ray.GetPoint(.30f);
+                Frame(hand,right,eye);
+                CheckLaser("Left interaction laser",hand,.30f+TimelinePointerInput.HandLaserClearance);
+                var nearDistance=pointer.NearestUiDistance(hand.Ray);
+                hand.Ray=new Ray(hand.Ray.GetPoint(nearDistance-.20f),hand.Ray.direction);
+                hand.Position=hand.Ray.origin;hand.Tip=hand.Ray.GetPoint(.10f);
+                Frame(hand,right,eye);
+                var nearLine=pointer.transform.Find("Left interaction laser").GetComponent<LineRenderer>();
+                var nearCursor=pointer.transform.Find("Left interaction cursor");
+                Need(!nearLine.enabled&&nearCursor.gameObject.activeSelf,
+                    "laser entered the hand when a target was closer than the hand clearance");
+                Frame(left,right,eye);
+                left.Held=true;Frame(left,right,eye);
+                CheckLaser("Left interaction laser",left,TimelinePointerInput.ControllerLaserStartOffset);
+                Need(wizard.Page=="settings","empty source panel fell through to the eye-hovered button");
+                left.Held=false;Frame(left,right,eye);
+                left=leftTarget;
+                Admit();Frame(left,right,eye);
+                var theme=(RerunTheme)typeof(ConnectWizard).GetField("theme",flags).GetValue(wizard);
+                foreach(var name in new[]{"resource-cache","interaction-mode","background"})
+                {
+                    var surface=wizard.ContentFrame.Find(name)?.GetComponent<Graphic>();
+                    Need(surface!=null&&surface.color==theme.hover,
+                        "simultaneous eye and hand/controller hover lost the menu highlight for "+name);
+                }
+                left.Held=true;Frame(left,right,eye);
+                Need(wizard.Page=="interaction-mode","same-source controller click did not override eye target");
+                Admit();
+                right.Held=true;Frame(left,right,eye);
+                Need(wizard.Page=="interaction-mode","competing held controller activated during another capture");
+                left.Held=false;Frame(left,right,eye);
+                Frame(left,right,eye);
+                Need(wizard.Page=="interaction-mode","competing controller activated after owner release without its own release");
+                right.Held=false;Frame(left,right,eye);
+                Admit();
+                right.Ray=Control("interaction-hand");right.Position=right.Ray.origin;
+                right.Held=true;Frame(left,right,eye);
+                Need(InteractionModeSettings.Mode==InteractionMode.HandControllerOnly&&wizard.Page=="settings",
+                    "fresh competing-controller press failed after release");
+                Admit();Frame(left,right,eye);
+                Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==InteractionMode.HandControllerOnly,
+                    "a held press activated another control after changing modes");
+                right.Held=false;Frame(left,right,eye);
+
+                InteractionModeSettings.Mode=InteractionMode.Both;
+                wizard.ShowSettings();
+                Admit();
+                eye=Control("resource-cache");
+                left=Controller(new Ray(Vector3.zero,Vector3.up));
+                right=Controller(new Ray(Vector3.zero,Vector3.up));
+                Frame(left,right,eye);
+                left.Held=true;Frame(left,right,eye);
+                Need(wizard.Page=="resource-cache","eye fallback did not activate when the pressing source missed");
+                left.Held=false;Frame(left,right,eye);
+
+                wizard.ShowSettings();
+                Admit();
+                Need(wizard.TryControlRect("resource-cache",out var cache),"poke target missing");
+                var contact=wizard.transform.TransformPoint(cache.center);
+                var normal=wizard.transform.forward;
+                var far=new Vector3(5,5,5);
+                var first=new TimelinePointerInput.SimulatedPointer {
+                    Tracked=true,HasTip=true,Tip=contact-normal*.04f,Position=contact-normal*.04f,
+                    Ray=new Ray(far,Vector3.up)
+                };
+                var second=first;second.Tip=far;second.Position=far;
+                Frame(first,second,eye);
+                first.Tip=contact-normal*.001f;first.Position=first.Tip;
+                Frame(first,second,eye);
+                Need(wizard.Page=="resource-cache","first hand poke did not activate its target");
+                Need((int)typeof(TimelinePointerInput).GetField("pointerOwner",flags).GetValue(pointer)==0,
+                    "first hand did not retain direct poke ownership");
+                second.Tip=contact-normal*.001f;second.Position=second.Tip;
+                Frame(first,second,eye);
+                Need((int)typeof(TimelinePointerInput).GetField("pointerOwner",flags).GetValue(pointer)==0,
+                    "second hand stole a direct poke capture");
+                first.Tip=contact-normal*.04f;first.Position=first.Tip;
+                Frame(first,second,eye);
+                Frame(first,second,eye);
+                Need(wizard.Page=="resource-cache","second hand activated a poke while held against the surface");
+
+                pointer.EndSimulatedPointerFrames();
+                wizard.ShowSettings();
+                Admit();
+                Need(wizard.TryControlRect("interaction-mode",out var leftPokeTarget),"left dual-near target missing");
+                Need(wizard.TryControlRect("resource-cache",out var rightTarget),"right dual-near target missing");
+                var leftPoint=wizard.transform.TransformPoint(leftPokeTarget.center);
+                var rightPoint=wizard.transform.TransformPoint(rightTarget.center);
+                first.Tip=leftPoint-normal*.04f;first.Position=first.Tip;
+                second.Tip=rightPoint-normal*.04f;second.Position=second.Tip;
+                Frame(first,second,Control("background"));
+                second.Tip=rightPoint-normal*.001f;second.Position=second.Tip;
+                Frame(first,second,Control("background"));
+                Need(wizard.Page=="resource-cache",
+                    "right fingertip crossing was missed while both hands approached the panel");
+                Need((int)typeof(TimelinePointerInput).GetField("pointerOwner",flags).GetValue(pointer)==1,
+                    "right hand did not own the first crossing while the left hand hovered");
+            }
+            finally { pointer.EndSimulatedPointerFrames(); }
+        }
+
         static void VerifyFacing(PanelGrabAnchor anchor,MotionSystem driver,MotionSystem workspace,Camera camera,PanelWindowController window)
         {
             double now=Time.realtimeSinceStartupAsDouble;
@@ -152,6 +306,19 @@ namespace RerunXR.Spikes.Editor
                 var previousFill=table.transform.Find("Prev").GetComponent<UnityEngine.UI.Graphic>();var idle=previousFill.color;var hoverRay=At(table.transform,TablePanelRenderer.FooterButtonRect(0).center);
                 ControlHover.UpdateAll(hoverRay,false,float.PositiveInfinity);Need(previousFill.color!=idle,"table pagination has no hover feedback");
                 ControlHover.UpdateAll(hoverRay,true,float.PositiveInfinity);Need(previousFill.color==theme.selection,"table pagination has no pressed feedback");
+                var chromeFlags=BindingFlags.Instance|BindingFlags.NonPublic;
+                var dragGraphic=(Graphic)typeof(PanelWindowController).GetField("drag",chromeFlags).GetValue(window);
+                var leftGraphic=(Graphic)typeof(PanelWindowController).GetField("left",chromeFlags).GetValue(window);
+                var chromePointers=new[]{
+                    new ControlHover.Pointer(At(table.transform,window.MoveRect.center),false,float.PositiveInfinity),
+                    new ControlHover.Pointer(At(table.transform,window.LeftResizeRect.center),false,float.PositiveInfinity)
+                };
+                PanelWindowController.UpdateHover(chromePointers);
+                Need(dragGraphic.color==theme.hover&&leftGraphic.color==theme.hover,
+                    "different pointers did not simultaneously highlight the move and resize handles");
+                PanelWindowController.UpdateHover(At(table.transform,window.MoveRect.center),float.PositiveInfinity);
+                Need(dragGraphic.color==theme.hover&&leftGraphic.color!=theme.hover,
+                    "single-pointer chrome update retained a stale handle highlight");
                 var start=table.transform.position;var move=At(table.transform,window.MoveRect.center);
                 Need(window.Hit(move,out var kind,out _)&&kind==PanelWindowController.Handle.Move,"bottom bar has no production hit");
                 window.Pointer(move,true,true);Need(anchor.Grabbed,"bottom bar did not capture movement");
@@ -204,6 +371,47 @@ namespace RerunXR.Spikes.Editor
                 submitTouch.Invoke(pointer,new object[]{null,beforeTip,approachRay,beforeTip,false});Need(wizard.Page=="settings","approach alone pressed button");
                 var pressingTip=contact-wizard.transform.forward*.001f;Need(pointer.TryDirectSurface(pressingTip,out var pressingRay,out _),"finger contact lost menu surface");
                 submitTouch.Invoke(pointer,new object[]{null,pressingTip,pressingRay,beforeTip,true});Need(wizard.Page=="resource-cache","fingertip approach/contact did not activate initial menu");pointer.SubmitRay(pressingRay,false,2);
+                bool hadInteractionMode=PlayerPrefs.HasKey("rerunxr.interactionMode");
+                int savedInteractionMode=PlayerPrefs.GetInt("rerunxr.interactionMode",0);
+                try
+                {
+                    foreach(var choice in new[]{
+                        (name:"interaction-both",mode:InteractionMode.Both),
+                        (name:"interaction-eye",mode:InteractionMode.EyePinchOnly),
+                        (name:"interaction-hand",mode:InteractionMode.HandControllerOnly)
+                    })
+                    {
+                        wizard.ShowSettings();
+                        Need(wizard.TryControlRect("interaction-mode",out var selector),"interaction selector missing");
+                        var selectorRay=At(wizard.transform,selector.center);
+                        Need(wizard.Pointer(selectorRay,true,true)&&wizard.Page=="interaction-mode","interaction selector failed to open");
+                        wizard.Release();
+                        Need(wizard.TryControlRect(choice.name,out var option),"interaction mode option missing: "+choice.name);
+                        Need(wizard.Pointer(At(wizard.transform,option.center),true,true),"interaction mode option could not be selected");
+                        Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==choice.mode,
+                            "interaction mode selection failed: "+choice.name);
+                        wizard.Release();
+                    }
+                }
+                finally
+                {
+                    InteractionModeSettings.Mode=Enum.IsDefined(typeof(InteractionMode),savedInteractionMode)
+                        ?(InteractionMode)savedInteractionMode:InteractionMode.Both;
+                    if(hadInteractionMode)PlayerPrefs.SetInt("rerunxr.interactionMode",savedInteractionMode);
+                    else PlayerPrefs.DeleteKey("rerunxr.interactionMode");
+                    PlayerPrefs.Save();
+                }
+                try { VerifyPointerOwnership(pointer,wizard); }
+                finally
+                {
+                    InteractionModeSettings.Mode=Enum.IsDefined(typeof(InteractionMode),savedInteractionMode)
+                        ?(InteractionMode)savedInteractionMode:InteractionMode.Both;
+                    if(hadInteractionMode)PlayerPrefs.SetInt("rerunxr.interactionMode",savedInteractionMode);
+                    else PlayerPrefs.DeleteKey("rerunxr.interactionMode");
+                    PlayerPrefs.Save();
+                    pointer.CancelCapturedInput();
+                    pointer.SubmitRay(default,false);
+                }
                 typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(wizard,new object[]{"home"});Set(presenter,"Ready",true);
                 Debug.Log("RERUN_XR_INITIAL_MENU_INPUT_PASS gaze plus pinch and direct touch before recording ready");
                 var body=new Ray(table.transform.position-table.transform.forward*.4f,table.transform.forward);

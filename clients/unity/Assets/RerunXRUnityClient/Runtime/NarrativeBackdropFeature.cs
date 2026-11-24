@@ -18,13 +18,69 @@ namespace RerunXR.Presentation
         static readonly List<Transform> nodes=new List<Transform>();
         public static void SetLayer(Transform root){root.GetComponentsInChildren(true,nodes);foreach(var node in nodes)node.gameObject.layer=Layer;}
         BackdropPass pass;ForegroundPass foreground;OrbPass orbPass;
-        public override void Create(){pass=new BackdropPass();foreground=new ForegroundPass();orbPass=new OrbPass();}
+        TrackedHandPass trackedHandPass;
+        public override void Create(){pass=new BackdropPass();foreground=new ForegroundPass();orbPass=new OrbPass();trackedHandPass=new TrackedHandPass();}
         public override void AddRenderPasses(ScriptableRenderer renderer,ref RenderingData data)
         {
             int mask=data.cameraData.camera.cullingMask;
             if((mask&(1<<Layer))!=0){if(NarrativeBrushVolume.HasVisibleClouds)renderer.EnqueuePass(pass);renderer.EnqueuePass(foreground);}
             if(NarratorCoordinator.Active?.SphereRenderingReady==true&&(mask&(1<<OrbLayer))!=0)renderer.EnqueuePass(orbPass);
+            if (TrackedHandPresentation.TryGet(data.cameraData.camera, out _, out _, out _))
+                renderer.EnqueuePass(trackedHandPass);
         }
+        sealed class TrackedHandPass : ScriptableRenderPass
+        {
+            sealed class DrawData
+            {
+                public SkinnedMeshRenderer Left, Right;
+                public Material Material;
+            }
+
+            public TrackedHandPass()
+            {
+                renderPassEvent = (RenderPassEvent)((int)RenderPassEvent.AfterRenderingTransparents + 5);
+            }
+
+            public override void RecordRenderGraph(RenderGraph graph, ContextContainer frame)
+            {
+                var camera = frame.Get<UniversalCameraData>().camera;
+                if (!TrackedHandPresentation.TryGet(camera, out var material, out var left, out var right))
+                    return;
+                var resources = frame.Get<UniversalResourceData>();
+                // Use a private depth buffer so the two hands occlude each other without
+                // altering the camera depth used by later rendering passes.
+                var color = graph.GetRenderTargetInfo(resources.activeColorTexture);
+                var depth = graph.CreateTexture(new TextureDesc(color.width, color.height)
+                {
+                    name = "Tracked hand depth",
+                    format = CoreUtils.GetDefaultDepthStencilFormat(),
+                    slices = color.volumeDepth,
+                    dimension = color.volumeDepth > 1 ? TextureDimension.Tex2DArray : TextureDimension.Tex2D,
+                    msaaSamples = (MSAASamples)color.msaaSamples,
+                    clearBuffer = true,
+                    memoryless = RenderTextureMemoryless.Depth,
+                });
+
+                using (var builder = graph.AddRasterRenderPass<DrawData>("Tracked hand silhouettes", out var data))
+                {
+                    data.Left = left;
+                    data.Right = right;
+                    data.Material = material;
+                    builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
+                    builder.SetRenderAttachmentDepth(depth, AccessFlags.ReadWrite);
+                    builder.SetRenderFunc((DrawData draw, RasterGraphContext context) =>
+                    {
+                        // Both hands populate depth before their nearest surfaces are shaded.
+                        for (int pass = 0; pass < 2; pass++)
+                        {
+                            if (draw.Left != null) context.cmd.DrawRenderer(draw.Left, draw.Material, 0, pass);
+                            if (draw.Right != null) context.cmd.DrawRenderer(draw.Right, draw.Material, 0, pass);
+                        }
+                    });
+                }
+            }
+        }
+
         // Independent of refraction: no camera-color copy, mip chain, sampling or full-screen work for the orb.
         sealed class OrbPass:ScriptableRenderPass
         {

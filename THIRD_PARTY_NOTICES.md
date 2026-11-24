@@ -59,6 +59,14 @@ open-source content.
 
 ## Rendering and decoding dependencies
 
+The tracked hand skin uses Ultraleap's [GenericHand model](https://github.com/ultraleap/UnityPlugin/blob/08ea531c78d70364ae13d3a02467bbcb6404d582/Packages/Tracking/Hands/Runtime/Models/GenericHand/GenericHand.fbx)
+under Apache 2.0. The vendored FBX is unchanged (SHA-256
+`47abe80be2bc2ff6ad8012749dec03620ced45d479592bc901bba0b679125853`).
+The Unity client aligns and retargets the rig, reflects it for the right hand,
+and applies the outline material. The package bundles `Ultraleap-LICENSE.txt`
+and the MIT notice for the rim shading adapted from spectacles-dimensional-os
+in `assets/rerun-ui-notices/`.
+
 `clients/unity/Assets/RerunXRUnityClient/Shaders/Depth.shader` adapts the Turbo colormap polynomial from the pinned Rerun renderer's `shader/colormap.wgsl` to HLSL.
 
 Copyright 2019 Google LLC. Licensed under the [Apache License 2.0](licenses/Apache-2.0.txt).

@@ -17,9 +17,11 @@ The headset displays the recording as a movable spatial workspace. A companion h
 ### Use it
 
 1. Open the app and choose **Local replays** to try an included recording. **Show example content** controls whether the examples appear.
-2. Look at a control and pinch to select, or touch nearby controls. Drag windows into place and use two hands to move, rotate and scale the scene.
+2. Look at a control and pinch, point with a hand or controller and pinch or click, or poke nearby controls with an index finger. Drag windows into place and use two hands to move, rotate and scale the scene.
 3. Use the main or wrist timeline to play, pause, scrub and loop. **Recorded entities** lists the recording’s complete entity catalogue; contextual page buttons reach entries beyond the visible rows. Entries without a current presentation remain listed.
 4. For computer-hosted data, start the companion host, choose **Connect to Rerun XR Desktop**, and scan its QR code, use its six-digit PIN, or enter its address. The host uses plain HTTP/WebSocket on the local network; see [connection setup](docs/CONNECTIVITY.md).
+
+In **Settings**, the **Interaction** button cycles between **Both**, **Eye + pinch only**, and **Hand / controller only**; the choice persists across launches. In Both mode, eye gaze and each hand or controller can hover independently. A pinch or controller click goes to that source's laser target when it has one; otherwise, a pinch can select the eye-hovered target. A laser appears after 0.25 seconds over a panel or interactable. Open the main menu from the wrist button.
 
 ### Current examples
 

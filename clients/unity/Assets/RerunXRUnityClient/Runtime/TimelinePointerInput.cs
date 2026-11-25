@@ -88,6 +88,7 @@ namespace RerunXR.Presentation
         readonly bool[] wasPressed = new bool[2];
         readonly bool[] releaseFence = new bool[2];
         readonly bool[] pokeFence = new bool[2];
+        readonly double[] laserHoverStarted = { double.NaN, double.NaN };
         readonly Vector3[] pokeFencePoint = new Vector3[2];
         readonly LineRenderer[] pointerLines = new LineRenderer[2];
         readonly GameObject[] pointerCursors = new GameObject[3];
@@ -241,6 +242,10 @@ namespace RerunXR.Presentation
                 var target=window.Target;var rect=target.GetComponent<RectTransform>();if(rect!=null)Consider(target,rect.rect,target.GetComponent<Canvas>());
             }
             foreach(var button in FeatureAnnotation.VisiblePinButtons)Consider(button,button.rect,button.GetComponentInParent<Canvas>());
+            if(presenter.NavigationMenu?.TryNearSurface(tip,out var navRay,out var navDistance)==true && navDistance<nearest)
+            {
+                nearest=navDistance;best=navRay;
+            }
             var wrist=GetComponent<WristTimeline>()?.Panel;if(wrist!=null)Consider(wrist.transform,wrist.EffectiveRect,wrist.GetComponent<Canvas>());
             ray=best;distance=nearest;return !float.IsPositiveInfinity(nearest);
         }
@@ -336,9 +341,15 @@ namespace RerunXR.Presentation
                         result.Tip = ToWorld(index.position);
                     }
                     var direction = wrist.rotation * Vector3.forward;
+                    var rayOrigin = result.Position;
+                    if (TryHandAimPose(side, out var aimPosition, out var aimRotation))
+                    {
+                        rayOrigin = ToWorld(aimPosition);
+                        direction = aimRotation * Vector3.forward;
+                    }
                     var origin = presenter.view.transform.parent;
                     if (origin != null) direction = origin.TransformDirection(direction);
-                    result.Ray = new Ray(result.Position, direction);
+                    result.Ray = new Ray(rayOrigin, direction);
                     result.LaserStart = HandLaserStartOffset;
                     for (int joint = (int)XRHandJointID.Wrist; joint < (int)XRHandJointID.EndMarker; joint++)
                     {
@@ -347,7 +358,7 @@ namespace RerunXR.Presentation
                         var radius = trackedJoint.TryGetRadius(out var measuredRadius)
                             ? Mathf.Max(measuredRadius, .015f) : .02f;
                         result.LaserStart = Mathf.Max(result.LaserStart,
-                            Vector3.Distance(result.Position, ToWorld(jointPose.position)) + radius + HandLaserClearance);
+                            Vector3.Distance(rayOrigin, ToWorld(jointPose.position)) + radius + HandLaserClearance);
                     }
                 }
             }
@@ -359,8 +370,8 @@ namespace RerunXR.Presentation
             return result;
         }
 
-        public const float HandLaserStartOffset = .25f;
-        public const float HandLaserClearance = .04f;
+        public const float HandLaserStartOffset = .32f;
+        public const float HandLaserClearance = .08f;
         public const float ControllerLaserStartOffset = .05f;
 
         void DrawPointer(int index, Ray ray, float distance, bool laser, float startOffset = 0)
@@ -418,11 +429,13 @@ namespace RerunXR.Presentation
                 for (int side = 0; side < 2; side++)
                 {
                     var pointer = trackedPointers[side];
-                    if (!pointer.Tracked || !pointer.Hit) continue;
+                    if (!pointer.Tracked || !pointer.Hit) { laserHoverStarted[side] = double.NaN; continue; }
                     hoverPointers.Add(new ControlHover.Pointer(pointer.Ray, pointerOwner == side && pointer.Held && !ownerEye, pointer.Distance));
-                    DrawPointer(side + 1, pointer.Ray, pointer.Distance, true,
-                        pointer.LaserStart);
+                    if (double.IsNaN(laserHoverStarted[side])) laserHoverStarted[side] = Time.realtimeSinceStartupAsDouble;
+                    if (Time.realtimeSinceStartupAsDouble - laserHoverStarted[side] >= .25)
+                        DrawPointer(side + 1, pointer.Ray, pointer.Distance, true, pointer.LaserStart);
                 }
+            else for (int side = 0; side < 2; side++) laserHoverStarted[side] = double.NaN;
             ControlHover.UpdateAll(hoverPointers);
             PanelWindowController.UpdateHover(hoverPointers);
             presenter.ConnectionWizard?.UpdateHover(hoverPointers);
@@ -705,6 +718,24 @@ namespace RerunXR.Presentation
                 position = aimPosition;
                 rotation = aimRotation;
             }
+        }
+        static bool TryHandAimPose(int side, out Vector3 position, out Quaternion rotation)
+        {
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
+            var usage = side == 0 ? UnityEngine.InputSystem.CommonUsages.LeftHand : UnityEngine.InputSystem.CommonUsages.RightHand;
+            foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
+            {
+                if ((device.layout != "PicoAimHand" && device.layout != "MetaAimHand") ||
+                    !device.usages.Contains(usage) || !(device is TrackedDevice tracked) ||
+                    tracked.isTracked.ReadValue() < .5f || (tracked.trackingState.ReadValue() & 3) != 3) continue;
+                var flags = device.TryGetChildControl<UnityEngine.InputSystem.Controls.IntegerControl>("aimFlags");
+                if (flags == null || (flags.ReadValue() & 3) != 3) continue;
+                position = tracked.devicePosition.ReadValue();
+                rotation = tracked.deviceRotation.ReadValue();
+                return true;
+            }
+            return false;
         }
         /// <summary>Last production panel route, for input diagnostics.</summary>
         public int LastTargetKind { get; private set; }

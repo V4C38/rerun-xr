@@ -181,7 +181,6 @@ namespace RerunXR.Presentation.Connectivity
             else if(target=="panels")DrawPanels();
             else if(target=="recent-hosts")DrawRecentHosts();
             else if(target=="settings"){DrawSettings();}
-            else if(target=="interaction-mode"){DrawInteractionModes();}
             else if(target=="manual"||target=="pin")
             {
                 input=target=="pin"?"pin":"host";
@@ -221,26 +220,8 @@ namespace RerunXR.Presentation.Connectivity
             SetMessage((settingsContext?.Invoke()??UiLocalization.Text("No recording open"))+(preferences.Diagnostic==null?"":"\n"+preferences.Diagnostic));
             Button("reset-all",UiLocalization.Text("Reset all layouts"),new Rect(-330,60,660,64),()=>{resetAll?.Invoke();Show("settings");});
             Button("resource-cache",UiLocalization.Text("Resource cache"),new Rect(-330,-16,660,64),()=>Show("resource-cache"));
-            Button("interaction-mode",UiLocalization.Format("Interaction: {0}",InteractionModeSettings.Caption(InteractionModeSettings.Mode)),new Rect(-330,-168,660,64),()=>Show("interaction-mode"));
+            Button("interaction-mode",UiLocalization.Format("Interaction: {0}",InteractionModeSettings.Caption(InteractionModeSettings.Mode)),new Rect(-330,-168,660,64),()=>{InteractionModeSettings.Mode=(InteractionMode)(((int)InteractionModeSettings.Mode+1)%3);Show("settings");});
             Button("language",UiLocalization.Format(UiLocalization.Text("Language: {0}"),UiLocalization.PreferenceCaption),new Rect(-330,-300,660,64),()=>{UiLocalization.SetPreference((UiLanguagePreference)(((int)UiLocalization.Preference+1)%3));Show("settings");});
-        }
-        void DrawInteractionModes()
-        {
-            void Option(string name, InteractionMode mode, float y)
-            {
-                var caption = InteractionModeSettings.Caption(mode);
-                if (InteractionModeSettings.Mode == mode)
-                    caption = UiLocalization.Format("{0} (selected)", caption);
-                Button(name, caption, new Rect(-330, y, 660, 64), () =>
-                {
-                    InteractionModeSettings.Mode = mode;
-                    GoBack();
-                });
-            }
-
-            Option("interaction-both", InteractionMode.Both, 60);
-            Option("interaction-eye", InteractionMode.EyePinchOnly, -16);
-            Option("interaction-hand", InteractionMode.HandControllerOnly, -92);
         }
         void DrawRecentHosts()
         {

@@ -63,6 +63,9 @@ namespace RerunXR.Spikes.Editor
                 var leftTarget=left;
                 left.Ray=At(wizard.transform,new Vector2(0,140));left.Position=left.Ray.origin;
                 Frame(left,right,eye);
+                var earlyLaser=pointer.transform.Find("Left interaction laser")?.GetComponent<LineRenderer>();
+                Need(earlyLaser==null||!earlyLaser.enabled,"laser appeared before the hover delay");
+                System.Threading.Thread.Sleep(270);Frame(left,right,eye);
                 void CheckLaser(string name, TimelinePointerInput.SimulatedPointer sample, float offset)
                 {
                     var line=pointer.transform.Find(name)?.GetComponent<LineRenderer>();
@@ -108,21 +111,22 @@ namespace RerunXR.Spikes.Editor
                         "simultaneous eye and hand/controller hover lost the menu highlight for "+name);
                 }
                 left.Held=true;Frame(left,right,eye);
-                Need(wizard.Page=="interaction-mode","same-source controller click did not override eye target");
+                Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==InteractionMode.EyePinchOnly,"same-source controller click did not change interaction mode");
                 Admit();
                 right.Held=true;Frame(left,right,eye);
-                Need(wizard.Page=="interaction-mode","competing held controller activated during another capture");
+                Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==InteractionMode.EyePinchOnly,"competing held controller activated during another capture");
                 left.Held=false;Frame(left,right,eye);
                 Frame(left,right,eye);
-                Need(wizard.Page=="interaction-mode","competing controller activated after owner release without its own release");
+                Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==InteractionMode.EyePinchOnly,"competing controller activated after owner release without its own release");
                 right.Held=false;Frame(left,right,eye);
-                Admit();
-                right.Ray=Control("interaction-hand");right.Position=right.Ray.origin;
+                InteractionModeSettings.Mode=InteractionMode.Both;
+                Admit();Frame(left,right,eye);
+                right.Ray=Control("interaction-mode");right.Position=right.Ray.origin;
                 right.Held=true;Frame(left,right,eye);
-                Need(InteractionModeSettings.Mode==InteractionMode.HandControllerOnly&&wizard.Page=="settings",
+                Need(InteractionModeSettings.Mode==InteractionMode.EyePinchOnly&&wizard.Page=="settings",
                     "fresh competing-controller press failed after release");
                 Admit();Frame(left,right,eye);
-                Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==InteractionMode.HandControllerOnly,
+                Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==InteractionMode.EyePinchOnly,
                     "a held press activated another control after changing modes");
                 right.Held=false;Frame(left,right,eye);
 
@@ -375,21 +379,14 @@ namespace RerunXR.Spikes.Editor
                 int savedInteractionMode=PlayerPrefs.GetInt("rerunxr.interactionMode",0);
                 try
                 {
-                    foreach(var choice in new[]{
-                        (name:"interaction-both",mode:InteractionMode.Both),
-                        (name:"interaction-eye",mode:InteractionMode.EyePinchOnly),
-                        (name:"interaction-hand",mode:InteractionMode.HandControllerOnly)
-                    })
+                    InteractionModeSettings.Mode=InteractionMode.Both;
+                    foreach(var mode in new[]{InteractionMode.EyePinchOnly,InteractionMode.HandControllerOnly,InteractionMode.Both})
                     {
                         wizard.ShowSettings();
                         Need(wizard.TryControlRect("interaction-mode",out var selector),"interaction selector missing");
                         var selectorRay=At(wizard.transform,selector.center);
-                        Need(wizard.Pointer(selectorRay,true,true)&&wizard.Page=="interaction-mode","interaction selector failed to open");
-                        wizard.Release();
-                        Need(wizard.TryControlRect(choice.name,out var option),"interaction mode option missing: "+choice.name);
-                        Need(wizard.Pointer(At(wizard.transform,option.center),true,true),"interaction mode option could not be selected");
-                        Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==choice.mode,
-                            "interaction mode selection failed: "+choice.name);
+                        Need(wizard.Pointer(selectorRay,true,true),"interaction toggle failed");
+                        Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==mode,"interaction toggle did not cycle on settings page");
                         wizard.Release();
                     }
                 }

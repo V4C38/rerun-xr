@@ -132,17 +132,6 @@ namespace RerunXR.Presentation
             if (!pointerSecondHandReady) return false;
             pointerSecondHandReady = false;
 
-            var input = presenter.GetComponent<TimelinePointerInput>();
-            var direction = Direction(wrist.rotation * Vector3.forward);
-            var otherRay = new Ray(ToWorld(wrist.position), direction);
-            if (input != null)
-            {
-                float ui = input.NearestUiDistance(otherRay);
-                if (!float.IsPositiveInfinity(ui) &&
-                    (!WorkspaceRaycast(otherRay, out var workspace) || ui <= workspace + .0001f))
-                    return false;
-            }
-
             pointerWorkspaceCaptured = false;
             pointerWorkspaceMoved = pointerWorkspaceScaled = false;
             one = true;

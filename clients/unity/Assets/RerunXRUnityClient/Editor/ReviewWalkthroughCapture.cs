@@ -79,7 +79,7 @@ namespace RerunXR.Spikes.Editor
             var fingertip = p.Onboarding.Step == TutorialStep.Wrist || handClick?.Wrist == true
                 ? camera.TransformPoint(.06f, -.10f, .22f)
                 : handClick?.Key == "tutorial:Assistant"
-                    ? camera.TransformPoint(.12f, -.14f, .32f)
+                    ? camera.TransformPoint(.12f, -.14f, .18f)
                     : camera.TransformPoint(.12f, -.14f, .56f);
             if (dragging) fingertip += aim.origin - dragRay.origin;
             var direction = (targetPoint - fingertip).normalized;

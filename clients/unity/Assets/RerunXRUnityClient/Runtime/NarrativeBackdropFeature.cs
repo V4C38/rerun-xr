@@ -14,13 +14,12 @@ namespace RerunXR.Presentation
         public const int CloudQueue=3999;
         public const int OrbLayer=29;
         public static int Copied,Drawn;
-        public static int OrbDrawn,InteractionPointersDrawn;
+        public static int OrbDrawn;
         static readonly List<Transform> nodes=new List<Transform>();
         public static void SetLayer(Transform root){root.GetComponentsInChildren(true,nodes);foreach(var node in nodes)node.gameObject.layer=Layer;}
         BackdropPass pass;ForegroundPass foreground;OrbPass orbPass;
         TrackedHandPass trackedHandPass;
-        InteractionPointerPass interactionPointers;
-        public override void Create(){pass=new BackdropPass();foreground=new ForegroundPass();orbPass=new OrbPass();trackedHandPass=new TrackedHandPass();interactionPointers=new InteractionPointerPass();}
+        public override void Create(){pass=new BackdropPass();foreground=new ForegroundPass();orbPass=new OrbPass();trackedHandPass=new TrackedHandPass();}
         public override void AddRenderPasses(ScriptableRenderer renderer,ref RenderingData data)
         {
             int mask=data.cameraData.camera.cullingMask;
@@ -28,29 +27,7 @@ namespace RerunXR.Presentation
             if(NarratorCoordinator.Active?.SphereRenderingReady==true&&(mask&(1<<OrbLayer))!=0)renderer.EnqueuePass(orbPass);
             if (TrackedHandPresentation.TryGet(data.cameraData.camera, out _, out _, out _))
                 renderer.EnqueuePass(trackedHandPass);
-            renderer.EnqueuePass(interactionPointers);
         }
-        // A queue alone cannot outrank later custom narrative, orb and hand passes.
-        sealed class InteractionPointerPass : ScriptableRenderPass
-        {
-            static readonly List<ShaderTagId> tags=new List<ShaderTagId>{new ShaderTagId("InteractionPointer")};
-            sealed class DrawData { public RendererListHandle Renderers; }
-            public InteractionPointerPass(){renderPassEvent=RenderPassEvent.AfterRendering;}
-            public override void RecordRenderGraph(RenderGraph graph,ContextContainer frame)
-            {
-                var resources=frame.Get<UniversalResourceData>();var camera=frame.Get<UniversalCameraData>();var rendering=frame.Get<UniversalRenderingData>();var lights=frame.Get<UniversalLightData>();
-                var drawing=RenderingUtils.CreateDrawingSettings(tags,rendering,camera,lights,SortingCriteria.CommonTransparent);
-                var renderers=graph.CreateRendererList(new RendererListParams(rendering.cullResults,drawing,new FilteringSettings(RenderQueueRange.transparent,camera.camera.cullingMask)));
-                using(var builder=graph.AddRasterRenderPass<DrawData>("Interaction pointers above all overlays",out var data))
-                {
-                    data.Renderers=renderers;builder.UseRendererList(renderers);builder.SetRenderAttachment(resources.activeColorTexture,0,AccessFlags.ReadWrite);
-                    // No depth attachment: hand beams/tips cannot test or write scene/hand depth.
-                    builder.AllowPassCulling(false);
-                    builder.SetRenderFunc((DrawData d,RasterGraphContext context)=>{InteractionPointersDrawn++;context.cmd.DrawRendererList(d.Renderers);});
-                }
-            }
-        }
-
         sealed class TrackedHandPass : ScriptableRenderPass
         {
             sealed class DrawData

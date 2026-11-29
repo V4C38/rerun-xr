@@ -86,10 +86,9 @@ namespace RerunXR.Presentation
 
         readonly TrackedPointer[] trackedPointers = new TrackedPointer[2];
         readonly HandRayFilter[] handRayFilters = { new HandRayFilter(), new HandRayFilter() };
-        readonly HandRayEndpoint[] handRayEndpoints = { new HandRayEndpoint(), new HandRayEndpoint() };
         readonly List<XRInputSubsystem> rayOrigins = new List<XRInputSubsystem>();
         readonly List<XRInputSubsystem> rayOriginCandidates = new List<XRInputSubsystem>();
-        void ResetHandRays() { foreach (var filter in handRayFilters) filter.Reset(); foreach(var tip in handRayEndpoints) tip.Reset(); }
+        void ResetHandRays() { foreach (var filter in handRayFilters) filter.Reset(); }
         void OnRayOriginUpdated(XRInputSubsystem _) => ResetHandRays();
         void RefreshRayOrigins()
         {
@@ -307,7 +306,6 @@ namespace RerunXR.Presentation
             {
                 foreach (var state in laserStates) state.Reset();
                 foreach (var state in handLaserExtensions) state.Reset();
-                foreach (var tip in handRayEndpoints) tip.Reset();
             }
             foreach (var line in pointerLines) if (line != null) line.enabled = false;
             foreach (var cursor in pointerCursors) if (cursor != null) cursor.SetActive(false);
@@ -349,8 +347,7 @@ namespace RerunXR.Presentation
                     result.Ray = handRayFilters[side].Filter(sample.Ray.origin, sampleRotation, simulatedRayTime ?? Time.realtimeSinceStartupAsDouble, HandLaserPitchDegrees, sample.PalmReach > .02f ? sample.PalmReach : .09f);
                     result.LaserStart = handRayFilters[side].BeamStart;
                 }
-                else { handRayFilters[side].Reset(); handRayEndpoints[side].Reset(); }
-                if (sample.Controller) handRayEndpoints[side].Reset();
+                else handRayFilters[side].Reset();
                 if (result.Tracked)
                 {
                     result.Distance = PointerDistance(result.Ray);
@@ -367,7 +364,6 @@ namespace RerunXR.Presentation
                 device.TryGetFeatureValue(CommonUsages.deviceRotation, out var rotation))
             {
                 handRayFilters[side].Reset();
-                handRayEndpoints[side].Reset();
                 ReadAimPose(device, ref position, ref rotation);
                 device.TryGetFeatureValue(CommonUsages.triggerButton, out result.Held);
                 result.Tracked = result.Controller = result.RayValid = true;
@@ -406,7 +402,7 @@ namespace RerunXR.Presentation
                     else handRayFilters[side].Reset();
                 }
             }
-            if (!result.RayValid) { handRayFilters[side].Reset(); handRayEndpoints[side].Reset(); }
+            if (!result.RayValid) handRayFilters[side].Reset();
             if (result.Tracked && result.RayValid)
             {
                 result.Distance = PointerDistance(result.Ray);
@@ -453,10 +449,6 @@ namespace RerunXR.Presentation
                     pointerLines[index - 1] = line;
                 }
             }
-            bool handLaser = laser && !trackedPointers[index - 1].Controller;
-            var pointerMaterial = pointerCursors[index].GetComponent<Renderer>().sharedMaterial;
-            var pointerShader = Resources.Load<Shader>(handLaser ? "HandInteractionPointer" : "InteractionPointer");
-            if (pointerMaterial.shader != pointerShader) pointerMaterial.shader = pointerShader;
             var visible = !float.IsPositiveInfinity(distance);
             pointerCursors[index].SetActive(visible);
             if (!visible) return;
@@ -466,20 +458,12 @@ namespace RerunXR.Presentation
                 var line = pointerLines[index - 1];
                 line.enabled = distance > .002f && reveal > .0001f;
                 if (!line.enabled) return;
-                // Tip motion is visual only: input, hover and grabs keep the filtered
-                // hand ray. Follow world hit positions without snapping to new depth.
-                var target = ray.GetPoint(distance);
-                int side = index - 1;
-                if (trackedPointers[side].Tracked && handLaser)
-                {
-                    handRayEndpoints[side].Advance(ray, distance, Time.realtimeSinceStartupAsDouble);
-                    target = handRayEndpoints[side].Position;
-                }
+                // Preserve the authored origin minus 5cm; shorten only for a nearer target.
                 var start = Mathf.Clamp(startOffset, 0, Mathf.Max(0, distance - .01f));
                 var color = line.sharedMaterial.color; color.a = .35f * reveal; line.sharedMaterial.color = color;
                 pointerCursors[index].GetComponent<Renderer>().sharedMaterial.color = color;
                 line.SetPosition(0, ray.GetPoint(start));
-                line.SetPosition(1, Vector3.Lerp(line.GetPosition(0), target, reveal));
+                line.SetPosition(1, ray.GetPoint(Mathf.Lerp(start, distance, reveal)));
                 pointerCursors[index].transform.position = line.GetPosition(1);
             }
         }

@@ -9,19 +9,6 @@ namespace RerunXR.Spikes.Editor
 {
     public static class HandOcclusionVerification
     {
-        public static void RunOverlayBatch()
-        {
-            try
-            {
-                UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
-                PlatformProbeBuild.Configure();
-                Check();
-                Debug.Log("PASS hand laser final overlay, paired perspective eyes, beam and marker over UI/skin/scene");
-                UnityEditor.EditorApplication.Exit(0);
-            }
-            catch (Exception error) { Debug.LogException(error); UnityEditor.EditorApplication.Exit(1); }
-        }
-
         public static void Run()
         {
             Check();
@@ -131,8 +118,6 @@ namespace RerunXR.Spikes.Editor
                 CheckSilhouette(reference, grip, size, "grip");
                 Save(pixels, "hand-grip-silhouette");
 
-                CheckPointerOverlay(camera, panel, pixels, Read);
-
                 hands.RefreshTrackingVisibility();
                 if (!reference.SequenceEqual(Read()))
                     throw new InvalidOperationException("A hand silhouette persisted with no tracking provider.");
@@ -145,101 +130,6 @@ namespace RerunXR.Spikes.Editor
                     UnityEngine.Object.DestroyImmediate(value);
                 target.Release();
                 UnityEngine.Object.DestroyImmediate(target);
-            }
-        }
-
-        static void CheckPointerOverlay(Camera camera, GameObject panel, Texture2D pixels, Func<Color32[]> read)
-        {
-            var pointer = new GameObject("Pointer overlay fixture");
-            var material = new Material(Resources.Load<Shader>("HandInteractionPointer"));
-            var marker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            int priorMask = camera.cullingMask;
-            var activeField = typeof(NarratorCoordinator).GetField("<Active>k__BackingField",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
-            var priorNarrator = NarratorCoordinator.Active;
-            var orbNode = new GameObject("Production narrator overlay occluder");
-            var narrator = orbNode.AddComponent<NarratorCoordinator>();
-            var orb = new NarratorOrbPresenter(orbNode.transform);
-            typeof(NarratorCoordinator).GetField("orb",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(narrator,orb);
-            orb.AudioOutput.transform.position = new Vector3(.045f,0,.7f);
-            activeField.SetValue(null,narrator);
-            camera.cullingMask |= 1 << NarrativeBackdropFeature.OrbLayer;
-            var ui = panel.GetComponentInChildren<UnityEngine.UI.Graphic>();
-            int priorLayer = ui.gameObject.layer;
-            try
-            {
-                // Put UI into the late narrative pass and the pointer behind both
-                // that UI and the tracked skin. Queue ordering alone fails here.
-                ui.gameObject.layer = NarrativeBackdropFeature.Layer;
-                camera.cullingMask |= 1 << NarrativeBackdropFeature.Layer;
-                var line = pointer.AddComponent<LineRenderer>();
-                line.useWorldSpace = true; line.positionCount = 2;
-                line.startWidth = line.endWidth = .012f;
-                line.SetPosition(0, new Vector3(-.12f, 0, .9f));
-                line.SetPosition(1, new Vector3(.12f, 0, .9f));
-                material.color = Color.red; line.sharedMaterial = material;
-                marker.transform.position = line.GetPosition(1);
-                marker.transform.localScale = Vector3.one * .035f;
-                marker.GetComponent<Renderer>().sharedMaterial = material;
-                var position = camera.transform.position;
-                bool orthographic = camera.orthographic;
-                float fieldOfView = camera.fieldOfView;
-                var projection = camera.projectionMatrix;
-                var reports = new Newtonsoft.Json.Linq.JArray();
-                try
-                {
-                    // Render actual URP geometry independently from both eye origins.
-                    // This is a paired-eye software proof, not an XR runtime/SPI claim.
-                    camera.orthographic = false; camera.fieldOfView = 35;
-                    foreach (int eye in new[] { -1, 1 })
-                    {
-                        camera.transform.position = position + camera.transform.right * (.032f * eye);
-                        camera.ResetProjectionMatrix();
-                        line.enabled = false; marker.SetActive(false);
-                        var baseline = read();
-                        line.enabled = true; marker.SetActive(true);
-                        int passes = NarrativeBackdropFeature.InteractionPointersDrawn;
-                        int orbPasses = NarrativeBackdropFeature.OrbDrawn;
-                        var drawn = read();
-                        if (NarrativeBackdropFeature.OrbDrawn != orbPasses + 1)
-                            throw new InvalidOperationException("Production narrator occluder did not render for this eye");
-                        if (NarrativeBackdropFeature.InteractionPointersDrawn != passes + 1)
-                            throw new InvalidOperationException("Final pointer overlay did not execute once for this eye");
-                        int visible = 0, overHand = 0, overOrb = 0, tipPixels = 0;
-                        var orbView = camera.WorldToViewportPoint(orb.AudioOutput.transform.position);
-                        var tipView = camera.WorldToViewportPoint(marker.transform.position);
-                        for(int i=0;i<drawn.Length;i++)
-                        {
-                            if(drawn[i].r < 240 || drawn[i].g > 15 || drawn[i].b > 15) continue;
-                            visible++;
-                            if(baseline[i].r > 70 && baseline[i].g > 70 && baseline[i].r > baseline[i].b * .8f) overHand++;
-                            if(Mathf.Abs(i % pixels.width - orbView.x * pixels.width) < 10 && Mathf.Abs(i / pixels.width - orbView.y * pixels.height) < 10) overOrb++;
-                            if(Mathf.Abs(i % pixels.width - tipView.x * pixels.width) < 12 && Mathf.Abs(i / pixels.width - tipView.y * pixels.height) < 12) tipPixels++;
-                        }
-                        if(visible < 100 || overHand < 3 || overOrb < 5 || tipPixels < 8)
-                            throw new InvalidOperationException("Interaction beam/tip was occluded by late UI/hand pass: " + visible + "/" + overHand + "/" + tipPixels);
-                        string name = "hand-pointer-above-ui-and-skin-" + (eye < 0 ? "left-eye" : "right-eye");
-                        Save(pixels,name);
-                        reports.Add(new Newtonsoft.Json.Linq.JObject { ["eye"] = eye < 0 ? "left" : "right", ["ipd_m"] = .064f, ["visible_pointer_pixels"] = visible, ["over_hand_pixels"] = overHand, ["over_orb_pixels"] = overOrb, ["tip_pixels"] = tipPixels, ["final_overlay_passes"] = 1 });
-                    }
-                    string folder = Environment.GetEnvironmentVariable("RERUN_XR_WINDOW_OUTPUT");
-                    if (string.IsNullOrEmpty(folder) && Environment.GetEnvironmentVariable("RERUN_XR_BUILDS") is string builds) folder = Path.Combine(builds,"hand-visual");
-                    if (!string.IsNullOrEmpty(folder))
-                    {
-                        Directory.CreateDirectory(folder);
-                        File.WriteAllText(Path.Combine(folder,"laser-paired-eye-proof.json"),new Newtonsoft.Json.Linq.JObject { ["rendering"] = "paired perspective eye views through production URP; no XR runtime or SPI assertion", ["eyes"] = reports }.ToString());
-                    }
-                }
-                finally
-                {
-                    camera.transform.position = position; camera.orthographic = orthographic;
-                    camera.fieldOfView = fieldOfView; camera.projectionMatrix = projection;
-                }
-            }
-            finally
-            {
-                ui.gameObject.layer = priorLayer; camera.cullingMask = priorMask;
-                UnityEngine.Object.DestroyImmediate(orbNode); activeField.SetValue(null,priorNarrator);
-                UnityEngine.Object.DestroyImmediate(pointer); UnityEngine.Object.DestroyImmediate(marker); UnityEngine.Object.DestroyImmediate(material);
             }
         }
 

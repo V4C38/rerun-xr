@@ -79,7 +79,7 @@ namespace RerunXR.Spikes.Editor
             foreach(var entry in entries){
                 current=entry.Item1;admissionTransitions=new JArray();var example=p.BundledRecordings.Single(row=>row.Id==current);await p.OpenBundledRecordingAsync(example,CancellationToken.None);
                 await Until(()=>p.Ready&&p.motion.ContentReady,"source did not become resident");p.CancelOpeningAutoplay();p.DiscardMenuPlaybackResume();p.Onboarding.CancelSampleIntroduction();p.Show();p.ConnectionWizard.CloseMenu();
-                await p.Session.SetPlayingAsync(false,CancellationToken.None);p.AssistantNarrator.UserInteraction();
+                await p.Session.SetPlayingAsync(false,CancellationToken.None);p.AssistantNarrator.InterruptVoice();
                 await Until(()=>p.OpeningComplete&&!p.motion.MenuSuspended&&p.motion.MenuVisibility>=.999f,"source surfaces did not settle",diagnostics:()=>Readiness(p));
                 await Until(()=>p.GetComponent<AssistantAgentBridge>()?.RecordingReady==true&&Tools(p)!=null,"assistant local source binding did not settle",diagnostics:()=>Readiness(p));
                 var admitted=p.AssistantNarrator.Coordinator.State.Recording;
@@ -98,7 +98,7 @@ namespace RerunXR.Spikes.Editor
                 await Until(()=>Presented(p,entity),"real source had no completed visible renderer witness");
                 var highlight=await Tool(p,"xr_highlight_source",new JObject{["ref"]=reference});Need((bool?)highlight["presented"]==true,"highlight lacked actual presentation receipt");
                 Capture(p,current+"-shown.png");
-                p.AssistantNarrator.UserInteraction();await Task.Delay(350);
+                p.AssistantNarrator.InterruptVoice();await Task.Delay(350);
                 long speechBefore=p.AssistantNarrator.AgentResponseCompletionReceipt;
                 var narration=await Tool(p,"xr_narrate_focus",new JObject{["ref"]=reference,["text"]=AuthoredNarrationCatalogue.Current.Get("example.local.title").Text});
                 Need((bool?)narration["completed"]==true&&p.AssistantNarrator.AgentResponseCompletionReceipt>speechBefore,"real authored narration did not finish after source focus");

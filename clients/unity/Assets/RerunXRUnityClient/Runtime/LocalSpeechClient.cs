@@ -41,6 +41,8 @@ namespace RerunXR.Presentation
         public float PlaybackProgress=>PlaybackFramesTotal>0?Mathf.Clamp01((float)PlaybackFrames/PlaybackFramesTotal):0;
         public int PlaybackFrames{get;private set;}public int PlaybackFramesTotal{get;private set;}public int PlaybackSampleRate{get;private set;}
         public string PlaybackText=>currentSegment??"";public string PlaybackOrigin{get;private set;}="";public string PlaybackAssetId{get;private set;}="";public string PlaybackPcmSha256{get;private set;}="";public string LastCompletedAssetId{get;private set;}="";
+        public long AuthoredColdStartReceipt{get;private set;}public long AuthoredResumeReceipt{get;private set;}
+        public bool AuthoredPaused{get;private set;}int authoredPauseFrame;
         public long PlaybackStartReceipt{get;private set;}public long PlaybackCompletionReceipt{get;private set;}
         public bool CanSpeak(string text,string language)=>!disposed&&!string.IsNullOrWhiteSpace(text)&&(AuthoredNarrationCatalogue.Current.Contains(text,language)||cloud!=null);
         public event Action<string> Transcript;public event Action CaptureStopped;public event Action PlaybackStarted;public event Action PlaybackPaused;public event Action<string> PlaybackSegmentStarted;public event Action Completed;public event Action<string> Failed;
@@ -88,6 +90,24 @@ namespace RerunXR.Presentation
 #if UNITY_ANDROID && !UNITY_EDITOR
             try{bridge?.Call("finishListening",generation);}catch(Exception){Error("Microphone capture transport failed");}
 #endif
+        }
+        public bool PauseAuthored()
+        {
+            if(disposed||PlaybackOrigin!="authored"||!playing||output.clip==null)return false;
+            if(AuthoredPaused)return true;
+            authoredPauseFrame=Mathf.Clamp(output.timeSamples,0,output.clip.samples-1);PlaybackFrames=Math.Max(PlaybackFrames,authoredPauseFrame);
+            output.Pause();AuthoredPaused=true;PlaybackPaused?.Invoke();return true;
+        }
+        public bool ResumeAuthored()
+        {
+            if(!AuthoredPaused||disposed||output.clip==null||PlaybackOrigin!="authored")return false;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try{EnsureBridge();if(!bridge.Call<bool>("requestAudioFocus",generation)){Error("Speech audio focus is unavailable");return false;}}catch(Exception){Error("Speech audio focus is unavailable");return false;}
+#endif
+            output.timeSamples=authoredPauseFrame;output.UnPause();AuthoredPaused=false;AuthoredResumeReceipt++;
+            playbackDspStart=AudioSettings.dspTime-authoredPauseFrame/(double)output.clip.frequency;playbackDeadline=PlaybackClock+2;
+            // This is the same PCM owner, not another cold-start receipt.
+            if(playbackReported)PlaybackStarted?.Invoke();return true;
         }
         public bool Speak(string text,string language)
         {
@@ -167,13 +187,13 @@ namespace RerunXR.Presentation
         {
             if(playing&&output.isPlaying)PlaybackFrames=Math.Max(PlaybackFrames,Math.Min(output.timeSamples,stream!=null?writtenFrames:PlaybackFramesTotal));
             if(playing&&output.isPlaying&&PlaybackFrames>0&&(!playbackReported||resumePending)){
-                playbackReported=true;resumePending=false;playbackDspStart=AudioSettings.dspTime-PlaybackFrames/(double)output.clip.frequency;PlaybackStartReceipt++;PlaybackStarted?.Invoke();PlaybackSegmentStarted?.Invoke(currentSegment);
+                if(!playbackReported&&PlaybackOrigin=="authored")AuthoredColdStartReceipt++;playbackReported=true;resumePending=false;playbackDspStart=AudioSettings.dspTime-PlaybackFrames/(double)output.clip.frequency;PlaybackStartReceipt++;PlaybackStarted?.Invoke();PlaybackSegmentStarted?.Invoke(currentSegment);
             }
             if(playing&&!playbackReported&&PlaybackClock>playbackDeadline)Error("Speech playback did not start");
         }
         void PumpAuthored()
         {
-            if(!playing)return;ObserveStart();if(!playing)return;
+            if(!playing||AuthoredPaused)return;ObserveStart();if(!playing)return;
             if(playbackReported&&!output.isPlaying){
                 if(!output.isActiveAndEnabled||AudioListener.pause||AudioSettings.dspTime+.01<playbackDspStart+PlaybackFramesTotal/(double)output.clip.frequency){Error("Speech playback stopped before completion");return;}
                 FinishPlayback();
@@ -270,6 +290,8 @@ namespace RerunXR.Presentation
             if(error is AggregateException aggregate)error=aggregate.Flatten().InnerException;
             if(error is InvalidDataException||error is IOException)return UiLocalization.Text("Microphone audio content is invalid");
             if(error is AssistantProviderException provider){if(provider.Code=="invalid_audio")return UiLocalization.Text("Microphone audio content is invalid");if(provider.Code=="authentication_failed")return UiLocalization.Text("Voice access was rejected. Update the private app configuration.");if(provider.Code=="rate_limited")return UiLocalization.Text("The voice service is busy. Please try again shortly.");if(provider.Code=="input_empty")return UiLocalization.Text("No speech was heard. Click the sphere to try again.");if(provider.Code=="request_rejected")return UiLocalization.Text("The voice service rejected the request. Please try again.");if(provider.Code=="service_unavailable")return UiLocalization.Text("The voice service is temporarily unavailable. Please try again shortly.");if(provider.Code=="invalid_response")return UiLocalization.Text("The voice service returned an invalid response. Please try again.");if(provider.Code=="timeout")return UiLocalization.Text("The voice service took too long. Please try again.");}
+            // Provider errors derive from InvalidOperationException; preserve their actionable categories first.
+            if(error is NullReferenceException||error is InvalidOperationException&&error is not AssistantProviderException)return UiLocalization.Text("Voice processing failed. Please try again.");
             return UiLocalization.Text("Cannot reach the voice service. Check your internet connection.");
         }
         static void ObserveFailure(Task task){if(task!=null)_=task.ContinueWith(value=>{_ = value.Exception;},TaskContinuationOptions.OnlyOnFaulted);}
@@ -277,7 +299,7 @@ namespace RerunXR.Presentation
         public void Cancel(float fadeSeconds=0)
         {
             listenAfterFade=false;bool wasFading=FadingOut;if(!wasFading)unfadedVolume=output.volume;
-            generation++;FinishRequested=nativeListening=false;operation?.Cancel();operation?.Dispose();operation=null;stream?.Cancel();stream=null;ObserveFailure(transcription);ObserveFailure(producer);transcription=null;producer=null;segments.Clear();generating=playing=Listening=Transcribing=playbackReported=buffering=resumePending=false;PlaybackFrames=PlaybackFramesTotal=PlaybackSampleRate=0;PlaybackOrigin=PlaybackAssetId=PlaybackPcmSha256="";currentSegment=null;PartialTranscript="";LastTranscriptTiming=null;Envelope=0;
+            AuthoredPaused=false;authoredPauseFrame=0;generation++;FinishRequested=nativeListening=false;operation?.Cancel();operation?.Dispose();operation=null;stream?.Cancel();stream=null;ObserveFailure(transcription);ObserveFailure(producer);transcription=null;producer=null;segments.Clear();generating=playing=Listening=Transcribing=playbackReported=buffering=resumePending=false;PlaybackFrames=PlaybackFramesTotal=PlaybackSampleRate=0;PlaybackOrigin=PlaybackAssetId=PlaybackPcmSha256="";currentSegment=null;PartialTranscript="";LastTranscriptTiming=null;Envelope=0;
             if(fadeSeconds>0&&output.isPlaying&&output.clip!=null){
                 if(!wasFading){fadeStartVolume=output.volume;fadeRemaining=fadeDuration=Mathf.Min(.15f,fadeSeconds);}fadeGeneration=generation;
             }else StopCanceledOutput();

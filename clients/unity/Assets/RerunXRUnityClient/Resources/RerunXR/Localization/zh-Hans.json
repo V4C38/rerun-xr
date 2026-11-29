@@ -1,7 +1,7 @@
 {
-  "Hand / controller only": "仅手势或控制器",
-  "Eye + pinch only": "仅视线与捏合",
-  "Both": "两者均可",
+  "Hand ray only": "仅手部射线",
+  "Eye & pinch only": "仅视线与捏合",
+  "Eye & pinch + hand ray": "视线与捏合 + 手部射线",
   "{0} (selected)": "{0}（已选择）",
   "Interaction: {0}": "交互方式：{0}",
   "Interaction mode": "交互模式",
@@ -341,7 +341,6 @@
   "Moves the person into the scanner.": "将受检者送入扫描仪。",
   "Would you like to take a quick tour?": "要开始快速导览吗？",
   "Rerun XR brings physical AI data to life.": "Rerun XR 让物理 AI 数据生动呈现。",
-  "You can now explore freely.": "现在您可以自由探索了。",
   "This is a Unitree Go2 robot.": "这是一台宇树 Go2 机器人。",
   "This is what it sees …": "这就是它看到的世界…",
   "This is an iPad Pro with LiDAR.": "这是一台配备激光雷达的 iPad Pro。",
@@ -369,7 +368,6 @@
   "Explore the recording’s different entities.": "探索录制中的不同实体。",
   "Try hiding the global costmap.": "试着隐藏全局代价地图。",
   "Open the main menu here.": "在这里打开主菜单。",
-  "Close the menu and explore freely.": "关闭菜单，自由探索。",
   "Click on me to ask me anything about the recording.": "点击我，就可以询问有关录制的任何问题。",
   "Hmm. Let me see.": "嗯，让我看看。",
   "Now you can see the robot move through the environment.": "现在您可以看到机器人在环境中移动了。",
@@ -635,5 +633,7 @@
   "Finding the computer…": "正在查找电脑…",
   "Connection timed out. Check the computer and Wi-Fi, then retry.": "连接超时。请检查电脑和 Wi-Fi，然后重试。",
   "No current presentation": "当前无可显示内容",
-  "No recorded entities.": "没有录制实体。"
+  "No recorded entities.": "没有录制实体。",
+  "Voice processing failed. Please try again.": "语音处理失败，请重试。",
+  "Close the menu.": "关闭菜单。"
 }

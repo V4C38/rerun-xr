@@ -67,7 +67,7 @@ namespace RerunXR.Presentation.Connectivity
             if(!TrackedHeadReady()){pendingPlacement=camera;GetComponent<Canvas>().enabled=false;chromeRoot?.GetComponent<PanelWindowController>()?.SetSourceVisible(false);return;}
             GetComponent<Canvas>().enabled=true;chromeRoot?.GetComponent<PanelWindowController>()?.SetSourceVisible(true);
             if(GetComponent<PanelGrabAnchor>()?.ManualPlacement==true)return;
-            var direction=Vector3.ProjectOnPlane(camera.forward,Vector3.up);if(direction.sqrMagnitude<.001f)direction=Quaternion.Euler(0,camera.eulerAngles.y,0)*Vector3.forward;direction.Normalize();transform.position=camera.position+direction*DefaultDistance-Vector3.up*.12f;transform.rotation=Quaternion.LookRotation(direction,Vector3.up);
+            var direction=Vector3.ProjectOnPlane(camera.forward,Vector3.up);if(direction.sqrMagnitude<.001f)direction=Quaternion.Euler(0,camera.eulerAngles.y,0)*Vector3.forward;direction.Normalize();transform.position=camera.position+direction*DefaultDistance-Vector3.up*.12f;transform.rotation=UiSurfaceOrientation.Facing(direction,transform.rotation);
             GetComponent<PanelGrabAnchor>()?.RecenterStandalone(camera.GetComponent<Camera>());
 
         }
@@ -116,7 +116,7 @@ namespace RerunXR.Presentation.Connectivity
             }
             chromeRoot.GetComponent<RerunPanelChrome>().Resize(size);panelSize=size;GetComponent<RectTransform>().sizeDelta=size;content.sizeDelta=size;
             float bodyScale=target=="home"||openingLocal?1:target=="manual"||target=="pin"?1.1f:1.35f;content.localScale=Vector3.one*bodyScale;content.anchoredPosition=target=="home"||openingLocal?Vector2.zero:new Vector2(0,35);
-            var title=target switch {"home"=>UiLocalization.Text("Main menu"),"connect"=>UiLocalization.Text("Connect to Rerun XR Desktop"),"local-library"=>UiLocalization.Text("Local replays"),"data-credits"=>UiLocalization.Text("Data credits"),"data-credit"=>UiLocalization.Text("Data credits"),"settings"=>UiLocalization.Text("Settings"),"interaction-mode"=>UiLocalization.Text("Interaction mode"),"pin-hosts"=>UiLocalization.Text("Choose computer"),"recent-hosts"=>UiLocalization.Text("Saved hosts"),"panels"=>UiLocalization.Text("Panels"),"resource-cache"=>UiLocalization.Text("Resource cache"),"recording-catalogue"=>UiLocalization.Text("Example catalogue"),"recording-details"=>UiLocalization.Text("Recording details"),"recordings"=>UiLocalization.Text("Host recordings"),"scan"=>UiLocalization.Text("Scan QR code"),"connecting"=>UiLocalization.Text("Connecting"),"manual"=>UiLocalization.Text("Manual connection"),"pin"=>UiLocalization.Text("Enter PIN"),"connection-error"=>UiLocalization.Text("Could not connect"),_=>"Rerun XR"};
+            var title=target switch {"home"=>UiLocalization.Text("Main menu"),"connect"=>UiLocalization.Text("Connect to Rerun XR Desktop"),"local-library"=>UiLocalization.Text("Local replays"),"data-credits"=>UiLocalization.Text("Data credits"),"data-credit"=>UiLocalization.Text("Data credits"),"settings"=>UiLocalization.Text("Settings"),"pin-hosts"=>UiLocalization.Text("Choose computer"),"recent-hosts"=>UiLocalization.Text("Saved hosts"),"panels"=>UiLocalization.Text("Panels"),"resource-cache"=>UiLocalization.Text("Resource cache"),"recording-catalogue"=>UiLocalization.Text("Example catalogue"),"recording-details"=>UiLocalization.Text("Recording details"),"recordings"=>UiLocalization.Text("Host recordings"),"scan"=>UiLocalization.Text("Scan QR code"),"connecting"=>UiLocalization.Text("Connecting"),"manual"=>UiLocalization.Text("Manual connection"),"pin"=>UiLocalization.Text("Enter PIN"),"connection-error"=>UiLocalization.Text("Could not connect"),_=>"Rerun XR"};
             chromeRoot.GetComponent<RerunPanelChrome>().Title.text=title;chromeRoot.GetComponent<RerunPanelChrome>().Title.fontSize=22;
             if(target=="home")
             {
@@ -218,9 +218,9 @@ namespace RerunXR.Presentation.Connectivity
                 Button("background",WorkspacePassthrough.BlackBackground?UiLocalization.Text("Background: Gradient"):UiLocalization.Text("Background: Passthrough"),new Rect(-330,-92,660,64),()=>{WorkspacePassthrough.BlackBackground=!WorkspacePassthrough.BlackBackground;Show("settings");});
             var preferences=UnityWorkspacePreferences.Current;
             SetMessage((settingsContext?.Invoke()??UiLocalization.Text("No recording open"))+(preferences.Diagnostic==null?"":"\n"+preferences.Diagnostic));
-            Button("reset-all",UiLocalization.Text("Reset all layouts"),new Rect(-330,60,660,64),()=>{resetAll?.Invoke();Show("settings");});
-            Button("resource-cache",UiLocalization.Text("Resource cache"),new Rect(-330,-16,660,64),()=>Show("resource-cache"));
-            Button("interaction-mode",UiLocalization.Format("Interaction: {0}",InteractionModeSettings.Caption(InteractionModeSettings.Mode)),new Rect(-330,-168,660,64),()=>{InteractionModeSettings.Mode=(InteractionMode)(((int)InteractionModeSettings.Mode+1)%3);Show("settings");});
+            Button("reset-all",UiLocalization.Text("Reset all layouts"),new Rect(-330,60,322,64),()=>{resetAll?.Invoke();Show("settings");});
+            Button("resource-cache",UiLocalization.Text("Resource cache"),new Rect(8,60,322,64),()=>Show("resource-cache"));
+            Button("interaction-mode",InteractionModeSettings.Caption(InteractionModeSettings.Mode),new Rect(-330,-168,660,64),()=>{InteractionModeSettings.Cycle();Show("settings");});
             Button("language",UiLocalization.Format(UiLocalization.Text("Language: {0}"),UiLocalization.PreferenceCaption),new Rect(-330,-300,660,64),()=>{UiLocalization.SetPreference((UiLanguagePreference)(((int)UiLocalization.Preference+1)%3));Show("settings");});
         }
         void DrawRecentHosts()
@@ -354,7 +354,7 @@ namespace RerunXR.Presentation.Connectivity
             foreach (var control in controls)
             {
                 if (control?.Background == null) continue;
-                bool hovered = false;
+                float hovered = 0;
                 bool pressed = false;
                 if (control.Enabled)
                 {
@@ -367,11 +367,11 @@ namespace RerunXR.Presentation.Connectivity
                         if (Mathf.Abs(direction.z) < 1e-6f) continue;
                         var hit = local + direction * (-local.z / direction.z);
                         if (!control.Rect.Contains(new Vector2(hit.x, hit.y))) continue;
-                        hovered = true;
+                        hovered = Mathf.Max(hovered, pointer.Strength);
                         pressed |= pointer.Held;
                     }
                 }
-                control.Background.color = pressed ? theme.selection : hovered ? theme.hover : IdleColor(control);
+                ControlHover.Apply(control.Background, theme, IdleColor(control), hovered, pressed);
             }
         }
         Color IdleColor(Control control)=>control.Name=="host-field"&&input=="host"||control.Name=="pin-field"&&input=="pin"?theme.selection:theme.title;

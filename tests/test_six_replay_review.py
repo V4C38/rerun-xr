@@ -13,7 +13,7 @@ def tutorial_capture(steps=None):
     steps=steps or review.REQUIRED_TUTORIAL_STEPS
     frames=[dict(step=step,menu_stage=-1,example_id='go2-moving',manifest_sha256=review.GOLDEN_GO2_MANIFEST,
                  point_draws=int(step in {'Move','Scale','Camera','Play','RobotPlayback','Entities','AccumulatedMap','Wrist'}),content_ready=True,opening_held=False,workspace_requested=True,menu_visibility=1,
-                 simulated_hand_tracked=True,simulated_hand_visible=True,prior_map_visible=step in {'Wrist','Finish','Explore','Assistant','Done'},circle_clip_normal=[0,1,0],nontext_swoosh_count=0) for step in steps]
+                 simulated_hand_tracked=True,simulated_hand_visible=True,prior_map_visible=step in {'Wrist','Finish','Assistant','Done'},circle_clip_normal=[0,1,0],nontext_swoosh_count=0) for step in steps]
     for step in review.REQUIRED_HAND_TARGETS:
         if step not in steps:
             continue

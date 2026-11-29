@@ -71,7 +71,7 @@ namespace RerunXR.Presentation
             hand.GetJoint(XRHandJointID.Wrist).TryGetPose(out palm);
             var origin=head.transform.parent;var normal=origin!=null?origin.TransformDirection(palm.rotation*Vector3.up):palm.rotation*Vector3.up;
             var wristPosition=origin!=null?origin.TransformPoint(palm.position):palm.position;
-            var position=wristPosition+normal.normalized*.025f;
+            var position=wristPosition+normal.normalized*theme.wristMenuOffset;
             bool facing=Vector3.Dot(normal.normalized,(head.transform.position-position).normalized)>theme.wristFacingThreshold;
             surface.Visible=surface.Gate.Update(facing,true,Time.realtimeSinceStartupAsDouble,theme.wristOpenDelay,theme.wristCloseDelay);
             var up=origin!=null?origin.TransformDirection(palm.rotation*Vector3.forward):palm.rotation*Vector3.forward;
@@ -111,19 +111,18 @@ namespace RerunXR.Presentation
             foreach (var surface in surfaces)
             {
                 if (surface == null) continue;
-                bool hovered = false;
+                float hovered = 0;
                 if (Interactive)
                 {
                     foreach (var pointer in pointers)
                     {
                         if (Hit(surface, pointer.Ray, out var distance) && distance <= pointer.Nearest + .0001f)
                         {
-                            hovered = true;
-                            break;
+                            hovered = Mathf.Max(hovered, pointer.Strength);
                         }
                     }
                 }
-                surface.Fill.color = hovered ? theme.hover : theme.panel;
+                ControlHover.Apply(surface.Fill, theme, theme.panel, hovered);
             }
         }
         public void Release(){Captured=false;foreach(var surface in surfaces)if(surface!=null)surface.Fill.color=theme.panel;}

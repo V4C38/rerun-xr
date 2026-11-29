@@ -43,7 +43,7 @@ class NormalVoiceFlowTests(unittest.TestCase):
     def complete():
         return dict(result='passed', normal_flow_requested=True, normal_ui_observation=True,
                     sphere_activated=True, listening_observed=True, capture_admitted=True,
-                    transcript_received=True, thinking_observed=True, status_caption_observed=True,
+                    transcript_received=True, thinking_observed=True, model_response_received=True, status_caption_observed=True,
                     user_caption_observed=True, agent_response_started=True, agent_caption_observed=True,
                     agent_response_completed=True, same_turn_evidence=True, caption_line_limit=2)
 
@@ -55,6 +55,11 @@ class NormalVoiceFlowTests(unittest.TestCase):
             incomplete=dict(result);incomplete.pop(key)
             with self.subTest(key=key),self.assertRaisesRegex(RuntimeError,'same-turn'):
                 device.qualify_runtime(incomplete,normal_flow=True)
+
+    def test_thinking_followed_by_fallback_audio_does_not_qualify_model_answer(self):
+        result=self.complete();result['model_response_received']=False
+        with self.assertRaisesRegex(RuntimeError,'same-turn'):
+            device.qualify_runtime(result,normal_flow=True)
 
     def test_transport_success_cannot_qualify_normal_ui(self):
         transport=dict(result='passed', playback_completed=True, microphone_samples=32000,
@@ -103,3 +108,73 @@ class VoiceReportReaderTests(unittest.TestCase):
                 with self.subTest(package=package,path=path),self.assertRaises(RuntimeError):
                     device.read_voice_report('headset',package,path)
             command.assert_not_called()
+
+
+class AdbPortTests(unittest.TestCase):
+    def test_selected_server_and_serial_reach_device_subprocess(self):
+        from unittest.mock import patch
+        with patch.object(device.subprocess, 'run') as run:
+            device.command('headset', 'install', '-r', '/tmp/review.apk', adb_port=5038, timeout=180)
+        self.assertEqual(run.call_args.args[0], ['adb', '-P', '5038', '-s', 'headset', 'install', '-r', '/tmp/review.apk'])
+        self.assertEqual(run.call_args.kwargs['timeout'], 180)
+        self.assertEqual(device.adb_command('headset','exec-out','cat','/data/app/base.apk',adb_port=5038),
+                         ['adb','-P','5038','-s','headset','exec-out','cat','/data/app/base.apk'])
+
+    def test_report_permission_fallback_retains_selected_server(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        denied=SimpleNamespace(returncode=1,stdout='',stderr='Permission denied')
+        success=SimpleNamespace(returncode=0,stdout='{}',stderr='')
+        report='/sdcard/Android/data/com.rerunxr.client/files/normal-voice-observation.json'
+        with patch.object(device,'command',side_effect=[denied,success]) as command:
+            device.read_voice_report('headset','com.rerunxr.client',report,adb_port=5038)
+        self.assertEqual(len(command.call_args_list),2)
+        self.assertTrue(all(call.kwargs['adb_port']==5038 for call in command.call_args_list))
+
+    def test_invalid_port_rejected_before_subprocess(self):
+        from unittest.mock import patch
+        with patch.object(device.subprocess,'run') as run:
+            for port in (0,65536):
+                with self.subTest(port=port),self.assertRaises(ValueError):
+                    device.command('headset','devices',adb_port=port)
+            run.assert_not_called()
+
+
+class VoiceStartupReadinessTests(unittest.TestCase):
+    def test_android_zero_exit_rejection_is_not_a_successful_launch(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        for text in ('Warning: Activity not started because the current activity is being kept for the user.',
+                     'Error: Activity class does not exist.'):
+            with self.subTest(text=text),patch.object(device,'command',side_effect=[SimpleNamespace(),SimpleNamespace(stdout=text,stderr='')]) as command:
+                with self.assertRaisesRegex(RuntimeError,'system rejected'):
+                    device.launch_voice_diagnostic('headset','app/Activity',[],adb_port=5038)
+                self.assertEqual(command.call_args_list[0].args,('headset','shell','input','keyevent','224'))
+                self.assertTrue(all(call.kwargs['adb_port']==5038 for call in command.call_args_list))
+
+    def test_readiness_requires_current_process_and_same_run_report(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        process=SimpleNamespace(returncode=0,stdout='12345\n',stderr='')
+        old=SimpleNamespace(returncode=0,stdout='{"run_id":"old","result":"passed"}',stderr='')
+        current=SimpleNamespace(returncode=0,stdout='{"run_id":"current","result":"running"}',stderr='')
+        with patch.object(device,'command',return_value=process),patch.object(device,'read_voice_report',side_effect=[old,current]) as read,patch.object(device.time,'sleep'):
+            value=device.await_voice_ready('headset','app','report','current',adb_port=5038)
+        self.assertEqual(value['run_id'],'current')
+        self.assertTrue(all(call.kwargs['adb_port']==5038 for call in read.call_args_list))
+
+    def test_no_process_cannot_announce_readiness_from_a_stale_file(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        with patch.object(device,'command',return_value=SimpleNamespace(returncode=1,stdout='')),patch.object(device,'read_voice_report') as read,patch.object(device.time,'monotonic',side_effect=[0,0,46]),patch.object(device.time,'sleep'):
+            with self.assertRaisesRegex(RuntimeError,'running app and a matching runtime report'):
+                device.await_voice_ready('headset','app','report','current')
+            read.assert_not_called()
+
+    def test_failed_runtime_startup_is_reported_without_ready(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        report=SimpleNamespace(returncode=0,stdout='{"run_id":"current","result":"failed","stage":"permission","reason":"microphone_permission_missing"}')
+        with patch.object(device,'command',return_value=SimpleNamespace(returncode=0,stdout='123')),patch.object(device,'read_voice_report',return_value=report):
+            with self.assertRaisesRegex(RuntimeError,'startup failed: permission microphone_permission_missing'):
+                device.await_voice_ready('headset','app','report','current')

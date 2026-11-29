@@ -1,7 +1,7 @@
 {
-  "Hand / controller only": "Hand / controller only",
-  "Eye + pinch only": "Eye + pinch only",
-  "Both": "Both",
+  "Hand ray only": "Hand ray only",
+  "Eye & pinch only": "Eye & pinch only",
+  "Eye & pinch + hand ray": "Eye & pinch + hand ray",
   "{0} (selected)": "{0} (selected)",
   "Interaction: {0}": "Interaction: {0}",
   "Interaction mode": "Interaction mode",
@@ -341,7 +341,6 @@
   "Moves the person into the scanner.": "Moves the person into the scanner.",
   "Would you like to take a quick tour?": "Would you like to take a quick tour?",
   "Rerun XR brings physical AI data to life.": "Rerun XR brings physical AI data to life.",
-  "You can now explore freely.": "You can now explore freely.",
   "This is a Unitree Go2 robot.": "This is a Unitree Go2 robot.",
   "This is what it sees …": "This is what it sees …",
   "This is an iPad Pro with LiDAR.": "This is an iPad Pro with LiDAR.",
@@ -369,7 +368,6 @@
   "Explore the recording’s different entities.": "Explore the recording’s different entities.",
   "Try hiding the global costmap.": "Try hiding the global costmap.",
   "Open the main menu here.": "Open the main menu here.",
-  "Close the menu and explore freely.": "Close the menu and explore freely.",
   "Click on me to ask me anything about the recording.": "Click on me to ask me anything about the recording.",
   "Hmm. Let me see.": "Hmm. Let me see.",
   "Now you can see the robot move through the environment.": "Now you can see the robot move through the environment.",
@@ -635,5 +633,7 @@
   "Finding the computer…": "Finding the computer…",
   "Connection timed out. Check the computer and Wi-Fi, then retry.": "Connection timed out. Check the computer and Wi-Fi, then retry.",
   "No current presentation": "No current presentation",
-  "No recorded entities.": "No recorded entities."
+  "No recorded entities.": "No recorded entities.",
+  "Voice processing failed. Please try again.": "Voice processing failed. Please try again.",
+  "Close the menu.": "Close the menu."
 }

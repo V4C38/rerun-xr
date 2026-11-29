@@ -11,6 +11,8 @@ namespace RerunXR.Presentation
         public static event Action<NarrativeScreen,long,string> PrimaryPresented;
         public static event Action<NarrativeScreen> Retired;
         public long NarrationRevision {get;private set;}
+        readonly Dictionary<long,string> narrationCueIds=new Dictionary<long,string>();bool menuSuspended;
+        public string NarrationCueId(long revision)=>narrationCueIds.TryGetValue(revision,out var id)?id:"screen:"+GetInstanceID()+":"+revision;
         bool primaryAnnounced,revealStarted,readingLaneChosen;int readingLane;float revealAge,hideAge=1;
         public bool NarrationComplete=>NarratorCoordinator.Active==null||NarratorCoordinator.Active.ScreenComplete(this,NarrationRevision);
         public string AuthoredLineId{get;private set;}
@@ -49,18 +51,12 @@ namespace RerunXR.Presentation
                     if(center.z<.25f||center.x-x<.06f||center.x+x>.94f||center.y-y<.08f||center.y+y>.92f)return false;
                 }return true;
             }
-            Vector3 Fallback(float t)
-            {
-                var point=frame.TransformPoint(new Vector3(Mathf.Lerp(glyphs.min.x,glyphs.max.x,Mathf.Clamp01(t)),glyphs.max.y,0));
-                var projected=head.WorldToViewportPoint(point);
-                float clearance=head.WorldToViewportPoint(head.transform.position+head.transform.forward*NarratorPlacement.ProjectionDepth+head.transform.up*reserve).y-.5f;
-                float x=float.IsFinite(projected.x)?Mathf.Clamp(projected.x,.18f,.82f):.5f;
-                float y=float.IsFinite(projected.y)?Mathf.Clamp(projected.y+clearance,.18f,.80f):.6f;
-                return head.ViewportToWorldPoint(new Vector3(x,y,NarratorPlacement.ProjectionDepth));
-            }
+            // The emergency lane belongs to the authored UI frame. A head-only
+            // change must never reproject a fixed screen's sphere destination.
+            Vector3 Fallback(float t)=>Point(2,t,true);
             if(!readingLaneChosen){readingLane=4;for(int lane=0;lane<4;lane++)if(Fits(Point(lane,0,true))&&Fits(Point(lane,1,true))){readingLane=lane;break;}readingLaneChosen=true;}
             world=readingLane==4?Fallback(progress):Point(readingLane,progress,false);
-            if(!Fits(world))world=Fallback(progress);
+
             return float.IsFinite(world.sqrMagnitude);
         }
         public void CollectNarrationProtectedUi(List<RectTransform> result){if(!Visible)return;if(copy!=null){if(copy.havePropertiesChanged)copy.ForceMeshUpdate();var bounds=copy.textBounds;copyProtection.localPosition=bounds.center;copyProtection.sizeDelta=new Vector2(bounds.size.x+12,bounds.size.y+12);result.Add(copyProtection);}if(bodyCopy!=null&&!string.IsNullOrEmpty(bodyCopy.text))result.Add(bodyCopy.rectTransform);if(primary!=null&&primary.gameObject.activeInHierarchy)result.Add(primary.rectTransform);if(secondary!=null&&secondary.gameObject.activeInHierarchy)result.Add(secondary.rectTransform);}
@@ -81,23 +77,34 @@ namespace RerunXR.Presentation
             textBackdrop=NarrativeBackdrop.Create(transform,new Rect());var image=new GameObject("Example illustration",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));image.transform.SetParent(transform,false);illustration=image.GetComponent<RawImage>();illustration.raycastTarget=false;illustration.rectTransform.sizeDelta=new Vector2(480,280);illustration.rectTransform.anchoredPosition=new Vector2(0,-210);illustration.color=Color.clear;
             copy=StoryText();copyProtection=new GameObject("Narration glyph protection",typeof(RectTransform)).GetComponent<RectTransform>();copyProtection.SetParent(copy.transform,false);outgoing=StoryText();bodyCopy=StoryText();outgoingBody=StoryText();bodyCopy.fontSize=outgoingBody.fontSize=24;bodyCopy.color=outgoingBody.color=colors.text;
             primary=UiButton.Create(transform,"Narrative primary action",PrimaryRect,"",theme,out primaryText);secondary=UiButton.Create(transform,"Narrative secondary action",SecondaryRect,"",theme,out secondaryText);
-            motion=gameObject.AddComponent<MotionSystem>();motion.theme=theme;motion.ConfigureChoreography(MotionRole.Workspace);motion.SetReducedMotion(true);var direction=Vector3.ProjectOnPlane(head.transform.forward,Vector3.up).normalized;var position=head.transform.position+direction*1.25f-Vector3.up*.03f;motion.SnapPose(position,Quaternion.LookRotation(direction),.001f);motion.HideImmediately();group.alpha=0;canvas.enabled=false;
+            motion=gameObject.AddComponent<MotionSystem>();motion.theme=theme;motion.ConfigureChoreography(MotionRole.Workspace);motion.SetReducedMotion(true);var direction=Vector3.ProjectOnPlane(head.transform.forward,Vector3.up).normalized;var position=head.transform.position+direction*1.25f-Vector3.up*.03f;motion.SnapPose(position,UiSurfaceOrientation.Facing(direction),.001f);motion.HideImmediately();group.alpha=0;canvas.enabled=false;
         }
         TMP_Text StoryText(){var node=new GameObject("Narrative copy",typeof(RectTransform),typeof(CanvasRenderer),typeof(TextMeshProUGUI));node.transform.SetParent(transform,false);var text=node.GetComponent<TextMeshProUGUI>();text.font=Resources.Load<TMP_FontAsset>("RerunXR/Fonts/Inter-Medium-SDF");text.fontSize=46;text.alignment=TextAlignmentOptions.Center;text.color=theme.tutorialAccent;text.raycastTarget=false;text.richText=false;text.textWrappingMode=TextWrappingModes.Normal;return text;}
         static void Place(Graphic graphic,Rect rect){graphic.rectTransform.anchoredPosition=rect.center;graphic.rectTransform.sizeDelta=rect.size;}
+        string AuthoredCueIdentity(string lineId)
+        {
+            var tour=OnboardingController.Active;
+            if(tour!=null&&tour.Running&&tour.Narration==this){
+                if(tour.SampleIntroductionOnly)return "example-screen:"+tour.StandaloneNarrationScope+":"+lineId;
+                return "tutorial-screen:"+tour.NarrationScope+":"+lineId;
+            }
+            return "screen:"+GetInstanceID()+":"+NarrationRevision;
+        }
         public void ShowAuthored(string lineId,string action,Action onAction,string alternate=null,Action onAlternate=null,bool withHero=false,string body=null,string illustrationResource=null)
-        {var line=AuthoredNarrationCatalogue.Current.Get(lineId);Show(line.Text,action,onAction,alternate,onAlternate,withHero,body,illustrationResource);AuthoredLineId=lineId;if(lineId=="tour.introduction"){copy.textWrappingMode=TextWrappingModes.NoWrap;copy.enableAutoSizing=false;copy.fontSize=46;copy.rectTransform.sizeDelta=new Vector2(1100,180);NarrativeBackdrop.Place(textBackdrop,new Rect(-620,-45,1240,190));}}
+        {var line=AuthoredNarrationCatalogue.Current.Get(lineId);Show(line.Text,action,onAction,alternate,onAlternate,withHero,body,illustrationResource);AuthoredLineId=lineId;narrationCueIds[NarrationRevision]=AuthoredCueIdentity(lineId);if(lineId=="tour.introduction"){copy.textWrappingMode=TextWrappingModes.NoWrap;copy.enableAutoSizing=false;copy.fontSize=46;copy.rectTransform.sizeDelta=new Vector2(1100,180);NarrativeBackdrop.Place(textBackdrop,new Rect(-620,-45,1240,190));}}
         public void Show(string text,string action,Action onAction,string alternate=null,Action onAlternate=null,bool withHero=false,string body=null,string illustrationResource=null){
-            AuthoredLineId=null;readingLane=0;readingLaneChosen=false;revealStarted=false;revealAge=0;hideAge=0;Retired?.Invoke(this);NarrationRevision++;primaryAnnounced=false;
+            menuSuspended=false;AuthoredLineId=null;readingLane=0;readingLaneChosen=false;revealStarted=false;revealAge=0;hideAge=0;Retired?.Invoke(this);NarrationRevision++;primaryAnnounced=false;
             atmosphere.Requested=true;UiSound.Play(true);outgoing.text=Visible?copy.text:"";outgoing.rectTransform.anchoredPosition=copy.rectTransform.anchoredPosition;outgoing.rectTransform.sizeDelta=copy.rectTransform.sizeDelta;outgoingBody.rectTransform.anchoredPosition=bodyCopy.rectTransform.anchoredPosition;outgoingBody.rectTransform.sizeDelta=bodyCopy.rectTransform.sizeDelta;copy.textWrappingMode=TextWrappingModes.Normal;copy.enableAutoSizing=false;copy.fontSize=46;copy.text=text;outgoingBody.text=Visible?bodyCopy.text:"";bodyCopy.text=body??"";bodyLayout=!string.IsNullOrEmpty(body);copyAge=0;illustrationRequested=!string.IsNullOrEmpty(illustrationResource);if(illustrationRequested){illustration.texture=Resources.Load<Texture2D>(illustrationResource);if(illustration.texture==null)throw new InvalidOperationException("Missing example illustration: "+illustrationResource);float ratio=illustration.texture.width/(float)illustration.texture.height;illustration.rectTransform.sizeDelta=ratio>480f/280?new Vector2(480,480/ratio):new Vector2(280*ratio,280);}heroLayout=withHero||illustrationRequested;primaryAction=onAction;secondaryAction=onAlternate;primaryText.text=action??"";secondaryText.text=alternate??"";
             var area=new Rect(-390,heroLayout?80:-40,780,180);NarrativeBackdrop.Place(textBackdrop,new Rect(area.center-new Vector2(470,95),new Vector2(940,190)));Place(copy,area);if(heroLayout)copy.rectTransform.anchoredPosition=new Vector2(0,310);textBackdrop.rectTransform.anchoredPosition=copy.rectTransform.anchoredPosition;copy.color=new Color(theme.tutorialAccent.r,theme.tutorialAccent.g,theme.tutorialAccent.b,0);var bodyArea=new Rect(-390,heroLayout?40:-145,780,100);Place(bodyCopy,bodyArea);var first=PrimaryRect;if(TwoActions)first.x=12;Place(primary,first);Place(primaryText,new Rect(first.x+12,first.y+2,first.width-24,first.height-4));Place(secondary,SecondaryRect);Place(secondaryText,new Rect(SecondaryRect.x+12,SecondaryRect.y+2,196,52));
             primary.gameObject.SetActive(onAction!=null);primaryText.gameObject.SetActive(onAction!=null);secondary.gameObject.SetActive(onAlternate!=null);secondaryText.gameObject.SetActive(onAlternate!=null);requested=true;motion.requested=true;canvas.enabled=true;
         }
-        public void Hide(){hideAge=0;Retired?.Invoke(this);illustrationRequested=false;atmosphere.Requested=false;requested=false;motion.requested=false;}
-        public void HideImmediately(){hideAge=1;Retired?.Invoke(this);illustrationRequested=false;illustrationOpacity=0;illustration.color=Color.clear;atmosphere.Requested=false;requested=false;motion.HideImmediately();group.alpha=0;canvas.enabled=false;foreach(var brush in GetComponentsInChildren<NarrativeBrushVolume>(true))brush.RefreshVisibility();}
+        public void SuspendForMenu(){if(!requested)return;menuSuspended=true;requested=false;motion.requested=false;atmosphere.Requested=false;}
+        public bool ResumeFromMenu(){if(!menuSuspended)return false;menuSuspended=false;requested=true;motion.requested=true;canvas.enabled=true;atmosphere.Requested=true;return true;}
+        public void Hide(){menuSuspended=false;hideAge=0;Retired?.Invoke(this);illustrationRequested=false;atmosphere.Requested=false;requested=false;motion.requested=false;}
+        public void HideImmediately(){menuSuspended=false;hideAge=1;Retired?.Invoke(this);illustrationRequested=false;illustrationOpacity=0;illustration.color=Color.clear;atmosphere.Requested=false;requested=false;motion.HideImmediately();group.alpha=0;canvas.enabled=false;foreach(var brush in GetComponentsInChildren<NarrativeBrushVolume>(true))brush.RefreshVisibility();}
         /// <summary>Reserved composition bounds, including copy and controls, in this screen's coordinates.</summary>
         public bool TryContentBounds(out Transform frame,out Rect bounds){
-            frame=transform;bounds=default;if(!requested)return false;
+            frame=transform;bounds=default;if(!Visible)return false;
             bool found=false;Rect result=default;
             void Include(RectTransform area){
                 area.GetWorldCorners(compositionCorners);
@@ -118,21 +125,21 @@ namespace RerunXR.Presentation
         public void UpdateHover(IReadOnlyList<ControlHover.Pointer> pointers)
         {
             if (!Interactive) return;
-            bool first = false;
-            bool second = false;
+            float first = 0;
+            float second = 0;
             foreach (var pointer in pointers)
             {
                 if (TryPrimary(out var frame, out var bounds) &&
                     OnboardingController.Hit(frame, bounds, pointer.Ray, out var distance) &&
                     distance <= pointer.Nearest + .0001f)
-                    first = true;
+                    first = Mathf.Max(first, pointer.Strength);
                 if (TrySecondary(out frame, out bounds) &&
                     OnboardingController.Hit(frame, bounds, pointer.Ray, out distance) &&
                     distance <= pointer.Nearest + .0001f)
-                    second = true;
+                    second = Mathf.Max(second, pointer.Strength);
             }
-            primary.color = first ? theme.hover : theme.title;
-            secondary.color = second ? theme.hover : theme.title;
+            ControlHover.Apply(primary, theme, theme.title, first);
+            ControlHover.Apply(secondary, theme, theme.title, second);
         }
         void RequestPrimary(){if(!requested||primaryAction==null)return;NarratorCoordinator.Active?.InterruptScreen(this,NarrationRevision);primaryAction.Invoke();}
         /// <summary>The first actual PCM playback receipt starts the same visual reveal.</summary>
@@ -151,7 +158,7 @@ namespace RerunXR.Presentation
             text.UpdateVertexData(TMP_VertexDataUpdateFlags.Colors32);
         }
         void OnEnable(){UiLocalization.Changed+=RefreshLanguage;}
-        void RefreshLanguage(){if(AuthoredLineId==null||!requested)return;readingLaneChosen=false;copy.text=AuthoredNarrationCatalogue.Current.Get(AuthoredLineId).Text;Retired?.Invoke(this);NarrationRevision++;primaryAnnounced=false;revealStarted=false;revealAge=0;}
+        void RefreshLanguage(){if(AuthoredLineId==null||!requested&&!menuSuspended)return;string cue=NarrationCueId(NarrationRevision);readingLaneChosen=false;copy.text=AuthoredNarrationCatalogue.Current.Get(AuthoredLineId).Text;Retired?.Invoke(this);NarrationRevision++;narrationCueIds[NarrationRevision]=cue;primaryAnnounced=false;revealStarted=true;revealAge=0;}
         void OnDisable(){UiLocalization.Changed-=RefreshLanguage;Retired?.Invoke(this);}
         void LateUpdate()
         {
@@ -163,7 +170,7 @@ namespace RerunXR.Presentation
             var direction=Vector3.ProjectOnPlane(head.transform.forward,Vector3.up).normalized;if(direction.sqrMagnitude<.01f)direction=Vector3.forward;
             var target=head.transform.position+direction*1.25f-Vector3.up*.03f;
             var position=Vector3.SmoothDamp(motion.targetPosition,target,ref velocity,.8f);
-            var rotation=Quaternion.Slerp(motion.targetRotation,Quaternion.LookRotation(direction),1-Mathf.Exp(-dt/.8f));motion.SetFullPose(position,rotation,.001f);
+            var rotation=Quaternion.Slerp(motion.targetRotation,UiSurfaceOrientation.Facing(direction),1-Mathf.Exp(-dt/.8f));motion.SetFullPose(position,rotation,.001f);
             group.alpha=requested?1:1-Mathf.SmoothStep(0,1,hideAge/.34f);
             var c=theme.tutorialAccent;c.a=revealStarted?1:0;copy.color=c;RevealCharacters(copy,revealStarted?revealAge:-1,requested?-1:hideAge);
             var bodyColor=theme.text;bodyColor.a=revealStarted?Mathf.SmoothStep(0,1,revealAge/.35f):0;bodyCopy.color=bodyColor;

@@ -50,6 +50,22 @@ namespace RerunXR.Spikes.Editor
         }
         public static void Verify(RerunTheme theme){
             VerifyImageRole();
+            var reservedProof=new GameObject("Reserved UI reveal proof",typeof(RectTransform),typeof(Canvas));
+            try{
+                var driver=reservedProof.AddComponent<MotionSystem>();driver.enabled=false;driver.theme=theme;driver.ConfigureChoreography(MotionRole.Panel);driver.SetFullPose(new Vector3(.2f,1,1),Quaternion.identity,.001f);driver.requested=true;
+                driver.SetUiSurfaceRevealReady(false);driver.EvaluateAt(0);
+                for(int i=1;i<=100;i++)driver.EvaluateAt(i*.01);
+                Need(driver.requested&&driver.UiSurfaceRevealHeld&&driver.RevealPhase==0&&driver.Opacity==0&&!driver.Interactive,"reserved incoming panel painted or admitted input before clearance");
+                Need(Vector3.Distance(driver.targetPosition,new Vector3(.2f,1,1))<.000001f,"reservation replaced the intended panel seat");
+                driver.SetUiSurfaceRevealReady(true);for(int i=101;i<=200;i++)driver.EvaluateAt(i*.01);
+                Need(driver.Visibility==WorkspaceVisibility.Shown&&driver.Interactive,"cleared incoming panel did not finish its ordinary reveal");
+                driver.SetUiSurfaceRevealReady(false);driver.EvaluateAt(2.01);
+                Need(!driver.UiSurfaceRevealHeld&&driver.Visibility==WorkspaceVisibility.Shown&&driver.Interactive,"new reservation made an already visible panel blink");
+                driver.requested=false;for(int i=202;i<=300;i++)driver.EvaluateAt(i*.01);
+                Need(driver.Visibility==WorkspaceVisibility.Hidden,"reservation stalled ordinary panel closing");
+                driver.requested=true;driver.SetUiSurfaceRevealReady(false);driver.EvaluateAt(3.01);
+                Need(driver.UiSurfaceRevealHeld&&driver.RevealPhase==0&&!driver.Interactive,"reopened panel bypassed its new clearance reservation");
+            }finally{UnityEngine.Object.DestroyImmediate(reservedProof);}
             foreach(bool childCanvas in new[]{false,true}){
                 var root=childCanvas?new GameObject("Timeline reveal proof"):new GameObject("Panel reveal proof",typeof(RectTransform));
                 try{
@@ -141,6 +157,11 @@ namespace RerunXR.Spikes.Editor
             var previewHead=new GameObject("Preview interaction proof");
             try{
                 var preview=new PreviewRotation();var bounds=new Bounds(Vector3.forward,Vector3.one*.5f);var ray=new Ray(Vector3.zero,Vector3.forward);
+                var weighted=new PreviewRotation{AutoRotate=false};weighted.SetHoverStrength(.5f);weighted.Advance(1);Need(Mathf.Abs(weighted.HoverScale-1.015f)<.00001f,"half-strength eye preview is not half of full hover growth");
+                weighted.Pointer(ray,false,bounds,previewHead.transform);weighted.Advance(1);Need(Mathf.Abs(weighted.HoverScale-1.015f)<.00001f,"routed pointer overwrote aggregate eye hover strength");
+                weighted.SetHoverStrength(1);weighted.Advance(1);Need(Mathf.Abs(weighted.HoverScale-1.03f)<.00001f,"hand preview lost full hover strength");weighted.SetHoverStrength(0);weighted.Advance(1);Need(Mathf.Abs(weighted.HoverScale-1)<.00001f,"cleared preview hover retained visual growth");
+                var manual=new PreviewRotation{AutoRotate=false};manual.Reset(145);manual.Advance(1);Need(Mathf.Abs(manual.Yaw-145)<.001f,"manual intro rotated before a grab");
+                manual.Pointer(ray,true,bounds,previewHead.transform);var vertical=ray;vertical.origin+=Vector3.up*.1f;manual.Pointer(vertical,true,bounds,previewHead.transform);for(int i=0;i<30;i++)manual.Advance(1f/30);Need(Mathf.Abs(manual.Yaw-145)<.001f,"vertical intro drag changed yaw");manual.Cancel();Need(!manual.Captured,"cancel retained intro grab");
                 preview.Pointer(ray,false,bounds,previewHead.transform);preview.Advance(.18f);Need(Mathf.Abs(preview.HoverScale-1.03f)<.00001f,"preview hover is not three percent");
                 preview.Pointer(ray,true,bounds,previewHead.transform);Need(preview.Captured,"preview did not capture");float before=preview.Yaw;ray.origin+=Vector3.right*.1f;preview.Pointer(ray,true,bounds,previewHead.transform);for(int i=0;i<30;i++)preview.Advance(1f/30);Need(Mathf.Abs(Mathf.DeltaAngle(before,preview.Yaw))>10,"preview drag did not rotate");
                 preview.Pointer(new Ray(Vector3.zero,Vector3.left),false,bounds,previewHead.transform);preview.Pointer(new Ray(Vector3.zero,Vector3.left),false,bounds,previewHead.transform);preview.Advance(.25f);Need(!preview.Captured&&Mathf.Abs(preview.HoverScale-1)<.00001f,"preview release did not restore hover scale");

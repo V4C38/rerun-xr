@@ -132,6 +132,9 @@ namespace RerunXR.Spikes.Editor
                 if(work!=null){if(!work.IsCompleted)return;work.GetAwaiter().GetResult();work=null;}
                 Need(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"presentation failed");
                 if(stage==0){work=p.OpenLocalPackageAsync(Package,CancellationToken.None,true,p.BundledRecordings.Single(entry=>entry.Id=="openneuro-mri"));stage=1;return;}
+                // The temporary Go2 source is inspected for MRI resource
+                // cleanup, not played. Stop intro autoplay before settle waits.
+                if(stage==5&&p.Ready){p.CancelOpeningAutoplay();p.DiscardMenuPlaybackResume();if(p.TimelinePlayingIntent){work=p.Session.SetPlayingAsync(false,CancellationToken.None);return;}}
                 if(!Settled(p)||++stable<4)return;
                 if(stage==1)
                 {

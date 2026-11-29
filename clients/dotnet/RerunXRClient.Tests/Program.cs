@@ -2,6 +2,11 @@ using System.Globalization;
 using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 
+if(args.Length==3&&args[0]=="assistant-menu-context-live"){await MenuContextLiveChecks.Run(args[1],args[2]);return;}
+if(args.Length==4&&args[0]=="assistant-production-question-live"){await OpenAiProductionCatalogChecks.QuestionLive(args[1],args[3],args[2]);return;}
+if(args.Length==2&&args[0]=="assistant-overview-only"){await AssistantLocalQueryChecks.OverviewOnly(args[1]);return;}
+if(args.Length==3&&args[0]=="assistant-production-question-live"){await OpenAiProductionCatalogChecks.QuestionLive(args[1],args[2]);return;}
+if(args.Length==2&&args[0]=="assistant-production-catalog-live"){await OpenAiProductionCatalogChecks.Live(args[1]);return;}
 if(args.Length==1&&args[0]=="loading-integrity-only"){await PackageLoadingIntegrityChecks.Run();BundledArchiveChecks.Run();return;}
 if(args.Length==1&&args[0]=="resource-pipeline-only"){await LocalResourcePipelineChecks.Run();return;}
 if(args.Length==1&&args[0]=="content-id-only"){ResourceContentIdChecks.Run();return;}

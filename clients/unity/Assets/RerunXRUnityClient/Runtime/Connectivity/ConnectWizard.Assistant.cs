@@ -4,6 +4,7 @@ namespace RerunXR.Presentation.Connectivity
 {
     public sealed partial class ConnectWizard
     {
+        public string PresentedTitle=>chromeRoot?.GetComponent<RerunPanelChrome>()?.Title?.text??"";
         public bool ShowAssistantPage(string target,string discoveredHostId=null){
             if(target=="close"){CloseMenu();return true;}
             if(target!="home"&&target!="local-library"&&target!="connect"&&target!="settings"&&target!="panels"&&target!="host-recordings")return false;

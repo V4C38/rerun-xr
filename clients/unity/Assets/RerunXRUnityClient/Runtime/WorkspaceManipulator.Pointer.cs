@@ -132,6 +132,7 @@ namespace RerunXR.Presentation
             if (!pointerSecondHandReady) return false;
             pointerSecondHandReady = false;
 
+            handCaptureUsesEye = presenter.GetComponent<TimelinePointerInput>()?.EyePointerCaptured ?? false;
             pointerWorkspaceCaptured = false;
             pointerWorkspaceMoved = pointerWorkspaceScaled = false;
             one = true;

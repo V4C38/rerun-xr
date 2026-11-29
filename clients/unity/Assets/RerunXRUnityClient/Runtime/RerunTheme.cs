@@ -37,6 +37,7 @@ namespace RerunXR.Presentation
         public float handFilterMinCutoff=1.2f,handFilterBeta=8f,handFilterDerivativeCutoff=1f;
         public float grabMinScale=.2f,grabMaxScale=1000f,grabResistance=.15f,grabNearMargin=.025f,grabRayDistance=5f;
         public float wristDiameter=.026f,wristOpenDelay=.28f,wristCloseDelay=.08f,wristHoverDistance=.015f;
+        public float wristMenuOffset=.06f;
         public float wristContactDistance=.004f,wristPressDepth=.001f,wristFacingThreshold=.1f;
         Font bodyFont,monoFont;
         public Font EnglishBodyFont => bodyFont!=null?bodyFont:(bodyFont=Resources.Load<Font>("RerunXR/Fonts/Inter-Medium"));

@@ -110,6 +110,7 @@ namespace RerunXR.Spikes.Editor
             int prior = PlayerPrefs.GetInt(key, 0);
             try
             {
+                Need(InteractionModeSettings.DefaultMode == InteractionMode.Both, "Combined eye and hand input must remain the default.");
                 PlayerPrefs.DeleteKey(key);
                 Need(InteractionModeSettings.Mode == InteractionMode.Both, "The default interaction mode was not Both.");
                 foreach (InteractionMode mode in Enum.GetValues(typeof(InteractionMode)))
@@ -118,6 +119,14 @@ namespace RerunXR.Spikes.Editor
                     Need(InteractionModeSettings.Mode == mode && PlayerPrefs.GetInt(key, -1) == (int)mode,
                         "Interaction mode did not persist: " + mode);
                 }
+                PlayerPrefs.DeleteKey(key);
+                foreach(var mode in new[]{InteractionMode.HandControllerOnly,InteractionMode.EyePinchOnly,InteractionMode.Both}){
+                    InteractionModeSettings.Cycle();
+                    Need(InteractionModeSettings.Mode==mode&&PlayerPrefs.GetInt(key,-1)==(int)mode,"Single-button interaction cycle changed its order or persisted identity");
+                }
+                Need(InteractionModeSettings.Caption(InteractionMode.Both)==UiLocalization.Text("Eye & pinch + hand ray")&&
+                    InteractionModeSettings.Caption(InteractionMode.HandControllerOnly)==UiLocalization.Text("Hand ray only")&&
+                    InteractionModeSettings.Caption(InteractionMode.EyePinchOnly)==UiLocalization.Text("Eye & pinch only"),"Interaction button captions differ from the three requested labels");
                 PlayerPrefs.SetInt(key, 999);
                 Need(InteractionModeSettings.Mode == InteractionMode.Both, "Invalid stored interaction mode did not fall back to Both.");
             }

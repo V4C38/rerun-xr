@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using RerunXR.Presentation;
 using RerunXR.Presentation.Connectivity;
+using InteractionMode = RerunXR.Presentation.InteractionMode;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
@@ -68,6 +69,11 @@ namespace RerunXR.Spikes.Editor {
      var texts=root.GetComponentsInChildren<Text>().Where(t=>t.gameObject.activeInHierarchy&&!string.IsNullOrWhiteSpace(t.text)).ToArray();
      report.Add(new JObject{["page"]=page,["text_count"]=texts.Length,["labels"]=new JArray(texts.Select(t=>t.text))});
      if(page=="settings"&&(!wizard.TryControlRect("language",out var language)||language.yMin>=-200))throw new Exception("Language control is not at the bottom of Settings");
+     if(page=="settings"){
+      if(!wizard.TryControlRect("reset-all",out var reset)||!wizard.TryControlRect("resource-cache",out var cache)||Mathf.Abs(reset.y-cache.y)>.01f||Mathf.Abs(reset.height-cache.height)>.01f||reset.xMax+16>cache.xMin)throw new Exception("Layout reset and resource cache must share one row with a gap");
+      if(!texts.Any(t=>t.text==InteractionModeSettings.Caption(InteractionModeSettings.Mode)))throw new Exception("Single interaction button caption differs from the selected mode");
+      foreach(var mode in new[]{InteractionMode.Both,InteractionMode.HandControllerOnly,InteractionMode.EyePinchOnly})if(wizard.TryControlRect("interaction-mode-"+(int)mode,out _))throw new Exception("Interaction submenu controls remain");
+     }
      if(page=="home"&&!texts.Any(t=>t.text.Contains(UiLocalization.Format("{0} seconds",30))))throw new Exception("Localized recording duration missing");
      if(page=="home"&&!texts.Any(t=>t.text==UiLocalization.Text("Connect to Rerun XR Desktop")))throw new Exception("Home connection label missing");
      if(page=="home"){
@@ -144,7 +150,7 @@ namespace RerunXR.Spikes.Editor {
       if(panel is ReplayWorkspacePanels entities){
        var catalog=new JObject{["store_id"]="ui-populated",["entities"]=new JArray(Enumerable.Range(1,32).Select(i=>new JObject{["entity_idx"]=i,["path"]="/world/navigation/recorded_source_"+i,["source"]="recording"}))};
        var layout=JObject.Parse("{\"source\":\"recording\",\"root_container\":99,\"views\":[{\"view_id\":0,\"class\":\"Spatial3D\",\"name\":\"Spatial scene\"},{\"view_id\":1,\"class\":\"EntityTree\",\"name\":\"Entities\"},{\"view_id\":2,\"class\":\"Spatial2D\",\"name\":\"Color image\"},{\"view_id\":3,\"class\":\"TimeSeries\",\"name\":\"Commanded motion\"}],\"containers\":[{\"container_id\":99,\"kind\":\"Horizontal\",\"children\":[{\"view_id\":0,\"share\":1},{\"view_id\":1,\"share\":1},{\"view_id\":2,\"share\":1},{\"view_id\":3,\"share\":1}]}]}");
-       entities.Apply(layout,catalog,Array.Empty<RerunXR.Client.SceneEntity>());entities.CameraAvailable=key=>key.EntityIndex==1;entities.SetSelected(new RerunXR.Client.PresentationKey(0,1));entities.SetQualityControls(10,true);
+       entities.Apply(layout,catalog,Enumerable.Range(1,32).Where(i=>i%2==1).Select(i=>new RerunXR.Client.SceneEntity{entity_idx=(uint)i,view_id=0,kind="points"}));if(entities.CatalogEntryCount!=16||entities.VisibleSourceIds.Any(id=>id%2==0))throw new Exception("Entity screenshot includes rows without visibility controls");entities.CameraAvailable=key=>key.EntityIndex==1;entities.SetSelected(new RerunXR.Client.PresentationKey(0,1));entities.SetQualityControls(10,true);
        foreach(bool quality in new[]{false,true}){entities.SetSplatControls(1000000,2,quality);Layer(panelObject.transform,29);Canvas.ForceUpdateCanvases();camera.Render();previous=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,1400,1200),0,0);pixels.Apply();RenderTexture.active=previous;File.WriteAllBytes(Path.Combine(output,quality?"entities-quality.png":"entities-populated.png"),pixels.EncodeToPNG());}
       }
       if(panel is PlaybackLinkPanel link){
@@ -179,7 +185,7 @@ namespace RerunXR.Spikes.Editor {
     }finally{UnityEngine.Object.DestroyImmediate(presenterObject);}
     File.WriteAllText(Path.Combine(output,"renders.json"),report.ToString());
     foreach(var pair in TimelinePanel.ControlBounds)if(pair.Value.width>0&&pair.Value.x<1000&&!TimelinePanel.PanelRect.Contains(pair.Value.center))throw new Exception("Timeline control outside panel: "+pair.Key);
-    MultiPointerVerification.Check();HandOcclusionVerification.Check();UiHandDragVerification.Check();ExamplePresentationVerification.Verify(camera,theme);MenuSpatialImageVerification.Check(Path.Combine(output,"menu-spatial"));
+    UiSurfaceOrientationVerification.Check();MultiPointerVerification.Check();HandOcclusionVerification.Check();UiHandDragVerification.Check();ExamplePresentationVerification.Verify(camera,theme);MenuSpatialImageVerification.Check(Path.Combine(output,"menu-spatial"));
     RerunXR.Presentation.Editor.RecordedPanelRenderingVerification.Verify(Path.Combine(output,"recorded-plot.png"));
     File.WriteAllText(Path.Combine(output,"verification.json"),"{\"result\":\"passed\"}");Debug.Log("RERUN_XR_UI_AUDIT_PASS");UiSynchronousVerificationBatch.Exit(0);
    }finally{UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(cameraObject);UnityEngine.Object.DestroyImmediate(theme);UnityEngine.Object.DestroyImmediate(pixels);target.Release();UnityEngine.Object.DestroyImmediate(target);}

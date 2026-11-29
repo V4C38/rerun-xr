@@ -9,17 +9,18 @@ namespace RerunXR.Presentation
         public static readonly WorkspaceCircleClipSnapshot Disabled=default;
         public readonly Vector3 Center, Normal;
         public readonly float Radius;
-        public readonly bool Enabled;
+        public readonly bool Enabled, FloorEnabled;
         public readonly long Revision;
-        public WorkspaceCircleClipSnapshot(Vector3 center,Vector3 normal,float radius,bool enabled,long revision)
-        {Center=center;Normal=Vector3.up;Radius=radius;Enabled=enabled;Revision=revision;}
-        public bool ContainsWorldPoint(Vector3 point)=>!Enabled||Vector3.ProjectOnPlane(point-Center,Vector3.up).sqrMagnitude<=Radius*Radius;
+        public WorkspaceCircleClipSnapshot(Vector3 center,Vector3 normal,float radius,bool enabled,long revision,bool floorEnabled=false)
+        {FloorEnabled=floorEnabled;Center=center;Normal=Vector3.up;Radius=radius;Enabled=enabled;Revision=revision;}
+        public bool ContainsWorldPoint(Vector3 point)=>!Enabled||(!FloorEnabled||point.y>=Center.y-.0001f)&&Vector3.ProjectOnPlane(point-Center,Vector3.up).sqrMagnitude<=Radius*Radius;
     }
 
     /// <summary>Owns requested platform/content placement. MotionSystem evaluates the
     /// platform pose and content scale; every consumer shares the resulting snapshot.</summary>
     public sealed class WorkspaceSpatialPresentation
     {
+        bool floorOcclusion;
         public bool Initialized {get;private set;}
         public bool HasAcceptedInteraction {get;private set;}
         public Vector3 PlatformCenter {get;private set;}
@@ -102,17 +103,17 @@ namespace RerunXR.Presentation
             frozenContentSize=lastContentSize;frozenRadius=PresentedClip.Radius;
         }
 
-        public void Initialize(Vector3 platformCenter,float yaw,float radius,Vector3 bottomPivot,float contentScale)
+        public void Initialize(Vector3 platformCenter,float yaw,float radius,Vector3 bottomPivot,float contentScale,bool clipFloor=false)
         {
             // A rejected source admission must never inherit another recording's fallback pose.
             Reset();
             if(!Finite(platformCenter)||!Finite(yaw)||!Finite(radius)||radius<=0||!Finite(bottomPivot))return;
-            BottomPivot=bottomPivot;
+            BottomPivot=bottomPivot;floorOcclusion=clipFloor;
             if(!TryTransform(platformCenter,yaw,Vector3.zero,0,contentScale,bottomPivot,false,out _,out var origin)){Reset();return;}
             Initialized=true;PlatformCenter=platformCenter;PlatformYaw=yaw;DefaultRadius=Mathf.Max(.01f,radius);
             defaultContentScale=ContentScale=contentScale;subjectAnchor=presentedSubjectAnchor=bottomPivot;presentedRadius=DefaultRadius;
             lastContentOrigin=origin;lastContentSize=contentScale;lastContentRotation=presentedPlatformRotation=Quaternion.Euler(0,yaw,0);
-            PresentedClip=new WorkspaceCircleClipSnapshot(platformCenter,Vector3.up,DefaultRadius,false,++revision);
+            PresentedClip=new WorkspaceCircleClipSnapshot(platformCenter,Vector3.up,DefaultRadius,false,++revision,floorOcclusion);
         }
         public void Reset()
         {
@@ -188,7 +189,7 @@ namespace RerunXR.Presentation
                 center=frozenCenter;platformRotation=frozenPlatformRotation;presentedPlatformRotation=platformRotation;
                 contentRotation=platformRotation*Quaternion.Euler(0,frozenContentYaw,0);contentSize=frozenContentSize;
                 if(!TryTransform(center,platformRotation,frozenContentOffset,frozenContentYaw,contentSize,frozenSubjectAnchor,frozenPinned,out _,out contentPosition))contentPosition=lastContentOrigin;
-                if(PresentedClip.Enabled!=visible)PresentedClip=new WorkspaceCircleClipSnapshot(center,Vector3.up,frozenRadius,visible,++revision);
+                if(PresentedClip.Enabled!=visible)PresentedClip=new WorkspaceCircleClipSnapshot(center,Vector3.up,frozenRadius,visible,++revision,floorOcclusion);
                 return;
             }
             float nextPreview=Mathf.MoveTowards(shownPreview,preview,Mathf.Max(0,dt)*.08f/(preview==0?.35f:.12f));
@@ -224,7 +225,7 @@ namespace RerunXR.Presentation
             presentedPlatformRotation=platformRotation;presentedContentOffset=SubjectPinned?offset:nextOffset;presentedContentYaw=nextYaw;
             presentedSubjectAnchor=subjectAnchor;presentedPinned=SubjectPinned;shownPreview=nextPreview;presentedRadius=nextRadius;
             if(PresentedClip.Center!=center||Mathf.Abs(PresentedClip.Radius-radius)>.000001f||PresentedClip.Enabled!=visible)
-                PresentedClip=new WorkspaceCircleClipSnapshot(center,Vector3.up,radius,visible,++revision);
+                PresentedClip=new WorkspaceCircleClipSnapshot(center,Vector3.up,radius,visible,++revision,floorOcclusion);
             lastContentOrigin=contentPosition;lastContentRotation=contentRotation;lastContentSize=contentSize;havePresentation=true;if(freezeRequested)FreezePresentation(true);
         }
     }

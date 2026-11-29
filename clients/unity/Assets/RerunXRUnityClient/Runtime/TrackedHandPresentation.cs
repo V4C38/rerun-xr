@@ -14,6 +14,8 @@ namespace RerunXR.Presentation
         TrackedHandRig leftRig, rightRig;
         SkinnedMeshRenderer leftMesh, rightMesh;
         bool focused = true, paused;
+        XRHandSubsystem observedSystem;
+        ulong leftRevision, rightRevision, appliedLeftRevision, appliedRightRevision;
 
         internal static bool TryGet(Camera camera, out Material material,
             out SkinnedMeshRenderer left, out SkinnedMeshRenderer right)
@@ -80,6 +82,7 @@ namespace RerunXR.Presentation
         void OnDisable()
         {
             Application.onBeforeRender -= RefreshTrackingVisibility;
+            leftRig?.ResetTracking(); rightRig?.ResetTracking(); Observe(null);
             SetVisible(leftMesh, false);
             SetVisible(rightMesh, false);
         }
@@ -96,11 +99,37 @@ namespace RerunXR.Presentation
             RefreshTrackingVisibility();
         }
 
+        void Observe(XRHandSubsystem system)
+        {
+            if (ReferenceEquals(observedSystem, system)) return;
+            if (observedSystem != null) observedSystem.updatedHands -= UpdatedHands;
+            observedSystem = system; leftRevision = rightRevision = appliedLeftRevision = appliedRightRevision = 0;
+            leftRig?.ResetTracking(); rightRig?.ResetTracking();
+            if (system != null)
+            {
+                system.updatedHands += UpdatedHands;
+                // The first observation can follow the provider's update in this same frame.
+                UpdatedHands(system, system.updateSuccessFlags, XRHandSubsystem.UpdateType.Dynamic);
+            }
+        }
+
+        void UpdatedHands(XRHandSubsystem system, XRHandSubsystem.UpdateSuccessFlags flags, XRHandSubsystem.UpdateType type)
+        {
+            if (!ReferenceEquals(system, observedSystem)) return;
+            if ((flags & XRHandSubsystem.UpdateSuccessFlags.LeftHandJoints) != 0) leftRevision++;
+            if ((flags & XRHandSubsystem.UpdateSuccessFlags.RightHandJoints) != 0) rightRevision++;
+        }
+
         public void RefreshTrackingVisibility()
         {
             var running = focused && !paused && isActiveAndEnabled ? RunningSubsystem() : null;
-            SetVisible(leftMesh, running != null && leftRig?.Root != null && leftMesh != null && leftRig.Apply(running.leftHand));
-            SetVisible(rightMesh, running != null && rightRig?.Root != null && rightMesh != null && rightRig.Apply(running.rightHand));
+            Observe(running);
+            if (running == null) { SetVisible(leftMesh, false); SetVisible(rightMesh, false); return; }
+            double now = Time.realtimeSinceStartupAsDouble;
+            bool leftFresh = leftRevision != appliedLeftRevision, rightFresh = rightRevision != appliedRightRevision;
+            appliedLeftRevision = leftRevision; appliedRightRevision = rightRevision;
+            SetVisible(leftMesh, leftRig?.Root != null && leftMesh != null && leftRig.Apply(running.leftHand, now, leftFresh));
+            SetVisible(rightMesh, rightRig?.Root != null && rightMesh != null && rightRig.Apply(running.rightHand, now, rightFresh));
         }
 
         XRHandSubsystem RunningSubsystem()
@@ -117,6 +146,14 @@ namespace RerunXR.Presentation
         }
 
 #if UNITY_EDITOR
+        public bool ApplyVerificationSample(XRHand hand, double seconds, bool fresh = true)
+        {
+            var rig = hand.handedness == Handedness.Left ? leftRig : rightRig;
+            var mesh = hand.handedness == Handedness.Left ? leftMesh : rightMesh;
+            bool visible = rig.Apply(hand, seconds, fresh); SetVisible(mesh, visible); return visible;
+        }
+        public float VerificationOpacity(Handedness side) => (side == Handedness.Left ? leftRig : rightRig).Opacity;
+
         public void RefreshVerificationPose()
         {
             leftRig?.RefreshWristFade();
@@ -136,6 +173,7 @@ namespace RerunXR.Presentation
 
         void Release()
         {
+            Observe(null);
             if (!ReferenceEquals(view, null) && owners.TryGetValue(view, out var owner) && owner == this)
                 owners.Remove(view);
             view = null;

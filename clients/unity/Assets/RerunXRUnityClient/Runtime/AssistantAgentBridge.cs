@@ -27,7 +27,7 @@ namespace RerunXR.Presentation
         readonly Dictionary<string,AssistantBoundSource> sources=new Dictionary<string,AssistantBoundSource>(StringComparer.Ordinal);
         CancellationTokenSource sourceLifetime=new CancellationTokenSource(),turnLifetime;
         RerunXRSession observedSession;long observedSource=-1;string recordingId;bool configuring;float nextConfiguration;
-        AssistantStamp turnIdentity;long turnSerial;
+        AssistantStamp turnIdentity;long turnSerial;JObject recordingOverview;AssistantRecordingFacts overviewBinding;
         string Say(string english,string chinese)=>narrator.Language=="zh"?chinese:english;
         public bool Ready=>model!=null;
         public bool RecordingReady=>recordingId!=null;
@@ -52,7 +52,7 @@ namespace RerunXR.Presentation
         void ResetSource()
         {
             sourceLifetime.Cancel();sourceLifetime.Dispose();sourceLifetime=new CancellationTokenSource();turnLifetime?.Cancel();
-            recordingId=null;sources.Clear();artifacts.Clear();seeks.Clear();presentation.Reset();attention.Reset();memory.OpenRecording(null);nextConfiguration=0;ConfigureTools();
+            recordingId=null;recordingOverview=null;overviewBinding=null;sources.Clear();artifacts.Clear();seeks.Clear();presentation.Reset();attention.Reset();memory.OpenRecording(null);nextConfiguration=0;ConfigureTools();
         }
         void Update()
         {
@@ -63,10 +63,10 @@ namespace RerunXR.Presentation
             if(facts!=null&&coordinator.State.Recording!=null&&coordinator.State.Recording.StoreId==facts.StoreId)
             {
                 var known=coordinator.State.Recording;
-                if(known.SourceSha256==facts.SourceSha256&&known.PlaybackSha256==facts.PlaybackSha256)
+                if(known.SourceSha256==facts.SourceSha256&&known.PlaybackSha256==facts.PlaybackSha256&&(known.Timeline==facts.Timeline||coordinator.State.ActiveSpeech==null))
                     coordinator.TryUpdateRecordingFacts(coordinator.Stamp,new AssistantRecordingFacts(facts.StoreId,facts.Timeline,facts.Cursor,facts.SourceSha256,facts.PlaybackSha256,known.SemanticSha256,facts.PresentedRevision));
             }
-            if(recordingId==null&&!configuring&&Time.unscaledTime>=nextConfiguration&&facts?.SourceSha256!=null&&facts.PlaybackSha256!=null&&coordinator.Phase==AssistantPhase.Idle){
+            if(recordingId==null&&!configuring&&Time.unscaledTime>=nextConfiguration&&facts?.SourceSha256!=null&&facts.PlaybackSha256!=null&&coordinator.Phase==AssistantPhase.Idle&&coordinator.State.ActiveSpeech==null){
                 if(localQueries!=null&&localQueries.TryResolve(facts,out var local))ConfigureLocalSource(facts,local);
                 else if(owner.AssistantConnectionTarget!=null)ConfigureForSource(owner.AssistantConnectionTarget,facts);
             }
@@ -78,7 +78,18 @@ namespace RerunXR.Presentation
             AssistantNarrationTools.Register(tools,new AssistantNarrationAdapter(presentation,narrator));AssistantAppTools.Register(tools,app);AssistantWorkspaceTools.Register(tools,new AssistantWorkspaceActions(owner));
             tools.Register("xr_resolve_reference","Resolve a displayed number, color or name from the last acknowledged highlight group. Ask a short clarification when ambiguous.",AssistantToolCatalog.ObjectSchema(("alias",AssistantToolCatalog.StringSchema(256))),(context,args,ct)=>{var found=memory.ResolveCurrentGroup((string)args["alias"]);return Task.FromResult<JToken>(found==null?new JObject{["ambiguous_or_missing"]=true}:new JObject{["target"]=found.ToJson()});});
             tools.Register("xr_reference_times","Read registered seek references for the frozen utterance frame and original speech. Model-supplied times are not accepted.",AssistantToolCatalog.ObjectSchema(),(context,args,ct)=>Task.FromResult<JToken>(seeks.ReferenceTimes(context.Stamp)));
-            tools.ResultDecorator=presentation.DecorateResult;var provider=privateModel??(IAssistantModelClient)service;model=provider==null?null:new AssistantModelTurnLoop(provider,tools,applicationFacts:app.Context);
+            tools.ResultDecorator=presentation.DecorateResult;var provider=privateModel??(IAssistantModelClient)service;model=provider==null?null:new AssistantModelTurnLoop(provider,tools,applicationFacts:ApplicationFacts);
+        }
+        JObject ApplicationFacts()
+        {
+            var facts=app.Context();
+            facts["active_recording"]=new JObject{["id"]=owner.ActiveExampleId,["title"]=owner.ActiveExampleTitle,["ready"]=owner.Ready};
+            // A cache never crosses source/semantic bindings; current view evidence is
+            // refreshed independently from immutable recording knowledge.
+            if(recordingOverview!=null&&overviewBinding!=null&&coordinator.State.Recording!=null&&overviewBinding.SameRecording(coordinator.State.Recording))
+                facts["recording_overview"]=recordingOverview.DeepClone();
+            facts["workspace_presentation"]=owner.AssistantWorkspaceState();
+            return facts;
         }
         void BindCatalog(JObject catalog,AssistantRecordingFacts facts,string id){
             sources.Clear();var original=owner.Session?.Recording?["entities"] as JArray;
@@ -95,7 +106,10 @@ namespace RerunXR.Presentation
                 var bound=new AssistantRecordingFacts(facts.StoreId,facts.Timeline,facts.Cursor,facts.SourceSha256,facts.PlaybackSha256,local.SemanticSha256,facts.PresentedRevision);
                 if(!coordinator.TryUpdateRecordingFacts(coordinator.Stamp,bound))return;var stamp=coordinator.Stamp;
                 var catalog=await localQueries.QueryAsync(stamp,local.RecordingId,"catalog",new JObject(),bound,cancellation) as JObject;
-                if(!coordinator.IsCurrent(stamp)||catalog==null)return;BindCatalog(catalog,bound,local.RecordingId);
+                var overview=await localQueries.QueryAsync(stamp,local.RecordingId,"overview",new JObject(),bound,cancellation) as JObject;
+                if(!coordinator.IsCurrent(stamp)||catalog==null||overview==null)return;
+                bound.ValidateResultBinding(overview);recordingOverview=overview;overviewBinding=bound;
+                BindCatalog(catalog,bound,local.RecordingId);
             }catch(OperationCanceledException){}catch{narrator.ShowStatus(UiLocalization.Text("This recording’s local knowledge could not load. App help is still available."));}
             finally{configuring=false;}
         }
@@ -147,7 +161,7 @@ namespace RerunXR.Presentation
                 app.RememberTurn(transcript,answer);
                 if(coordinator.State.Recording!=null)memory.RememberTurn("turn-"+checked(++turnSerial).ToString(CultureInfo.InvariantCulture),remembered,Array.Empty<string>());
                 else{string summary=memory.Summary+"\n"+remembered;memory.SetSummary(summary.Length>8192?summary.Substring(summary.Length-8192):summary);}
-                narrator.SpeakAgentResponse(current,answer,narrator.Language);
+                if(narrator.RecordModelResponse(current))narrator.SpeakAgentResponse(current,answer,narrator.Language);
             }
             catch(OperationCanceledException)
             {
@@ -162,7 +176,7 @@ namespace RerunXR.Presentation
             catch(Exception)
             {
                 var current=coordinator.Stamp;
-                if(current.SourceGeneration==stamp.SourceGeneration&&current.IntentRevision==stamp.IntentRevision&&current.TurnId==stamp.TurnId&&coordinator.State.ModelPending&&coordinator.State.LastError==null){coordinator.TryFail(current,"Assistant request failed");narrator.ShowStatus(Say("Check the connection to your paired computer and try again.","请检查配对电脑的连接，然后重试。"));narrator.SpeakAgentResponse(current,Say(UiLocalization.Text("I couldn’t complete that request. Please try again."),"未能完成这个请求，请重试。"),narrator.Language);}
+                if(current.SourceGeneration==stamp.SourceGeneration&&current.IntentRevision==stamp.IntentRevision&&current.TurnId==stamp.TurnId&&coordinator.State.ModelPending&&coordinator.State.LastError==null){coordinator.TryFail(current,"Assistant request failed");narrator.ShowStatus(Say(UiLocalization.Text("I couldn’t complete that request. Please try again."),"未能完成这个请求，请重试。"));narrator.SpeakAgentResponse(current,Say(UiLocalization.Text("I couldn’t complete that request. Please try again."),"未能完成这个请求，请重试。"),narrator.Language);}
             }
         }
         void OnDestroy()

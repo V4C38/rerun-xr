@@ -20,6 +20,8 @@ namespace RerunXR.Presentation
         public bool Scaling=>two;
         public bool Grabbed=>motion!=null && motion.manipulating;
         public bool HandCaptured(bool left)=>one&&(left?activeLeft:activeRight);
+        bool handCaptureUsesEye;
+        public bool EyeGestureCaptured => one && handCaptureUsesEye;
         public event Action Released,GrabStarted,ScaleStarted;
         readonly List<XRHandSubsystem> hands=new List<XRHandSubsystem>();
         readonly OneEuroVector3 leftFilter=new OneEuroVector3(),rightFilter=new OneEuroVector3();
@@ -135,7 +137,7 @@ namespace RerunXR.Presentation
             gripL&=trackedL&&(activeLeft||!blockedUiL&&(hitL||one&&freshLeft));
             gripR&=trackedR&&(activeRight||!blockedUiR&&(hitR||one&&freshRight));
             if(!presenter.Ready || !motion.ContentReady || !motion.requested || Captured || (!gripL && !gripR)) {Release();mapBase?.SetInteraction(Hovered,false);return;}
-            var near=!eyeOnly&&(gripL&&Near(l)||gripR&&Near(r));ApplyAcceptedHands(l,gripL,r,gripR,!near&&gazeTarget?(bool?)gazeRim:null,!near&&gazeTarget?(Vector3?)gazePoint:null);
+            var near=!eyeOnly&&(gripL&&Near(l)||gripR&&Near(r));ApplyAcceptedHands(l,gripL,r,gripR,!near&&gazeTarget?(bool?)gazeRim:null,!near&&gazeTarget?(Vector3?)gazePoint:null,!near&&gazeTarget);
         }
         void ObserveGripRelease(bool trackedL,bool heldL,bool trackedR,bool heldR)
         {
@@ -149,7 +151,7 @@ namespace RerunXR.Presentation
             ObserveGripRelease(true,gripL,true,gripR);
             ApplyAcceptedHands(l,gripL&&!rejectedHeldLeft,r,gripR&&!rejectedHeldRight,selectedRim,selectedPoint);
         }
-        void ApplyAcceptedHands(Vector3 l,bool gripL,Vector3 r,bool gripR,bool? selectedRim=null,Vector3? selectedPoint=null)
+        void ApplyAcceptedHands(Vector3 l,bool gripL,Vector3 r,bool gripR,bool? selectedRim=null,Vector3? selectedPoint=null,bool eyeCapture=false)
         {
             if(!Finite(l)||!Finite(r))return;
             if(one&&!CaptureCurrent){InvalidateSourceCapture();return;}
@@ -164,7 +166,7 @@ namespace RerunXR.Presentation
             var spatial=Spatial;bool starting=!one;
             if(gripL&&!activeLeft)leftRegion=RegionAt(selectedPoint??l,selectedRim);
             if(gripR&&!activeRight)rightRegion=RegionAt(selectedPoint??r,selectedRim);
-            if(starting){primaryLeft=gripL;capturedRegion=primaryLeft?leftRegion:rightRegion;capturedSession=presenter?.Session;capturedGeneration=presenter?.Session?.SourceGeneration??-1;capturedRequest=presenter?.SourcePresentationRequest??-1;}
+            if(starting){handCaptureUsesEye=eyeCapture;primaryLeft=gripL;capturedRegion=primaryLeft?leftRegion:rightRegion;capturedSession=presenter?.Session;capturedGeneration=presenter?.Session?.SourceGeneration??-1;capturedRequest=presenter?.SourcePresentationRequest??-1;}
             bool both=gripL&&gripR;
             var center=both?(l+r)*.5f:gripL&&(!gripR||primaryLeft)?l:r;
             if(starting||two!=both||activeLeft!=gripL||activeRight!=gripR){
@@ -251,6 +253,7 @@ namespace RerunXR.Presentation
         }
         public void Release()
         {
+            handCaptureUsesEye=false;
             if(mapBase!=null)mapBase.ScaleGatePreview=0;
             if(motion==null)return;
             motion.SpatialPresentation?.SetPreview(capturedRegion,0);

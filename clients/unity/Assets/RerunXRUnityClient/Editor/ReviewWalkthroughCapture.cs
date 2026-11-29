@@ -25,7 +25,7 @@ namespace RerunXR.Spikes.Editor
         static readonly List<object> frames=new List<object>();
         static readonly List<object> chapters=new List<object>();
         static readonly HashSet<TutorialStep> tutorialSteps=new HashSet<TutorialStep>();
-        static readonly TutorialStep[] requiredTutorialSteps={TutorialStep.Boot,TutorialStep.Welcome,TutorialStep.Introduction,TutorialStep.Go2,TutorialStep.Robot,TutorialStep.Sees,TutorialStep.Move,TutorialStep.Scale,TutorialStep.Camera,TutorialStep.Play,TutorialStep.RobotPlayback,TutorialStep.Entities,TutorialStep.AccumulatedMap,TutorialStep.Wrist,TutorialStep.Finish,TutorialStep.Explore,TutorialStep.Assistant,TutorialStep.Done};
+        static readonly TutorialStep[] requiredTutorialSteps={TutorialStep.Boot,TutorialStep.Welcome,TutorialStep.Introduction,TutorialStep.Go2,TutorialStep.Robot,TutorialStep.Sees,TutorialStep.Move,TutorialStep.Scale,TutorialStep.Camera,TutorialStep.Play,TutorialStep.RobotPlayback,TutorialStep.Entities,TutorialStep.AccumulatedMap,TutorialStep.Wrist,TutorialStep.Finish,TutorialStep.Assistant,TutorialStep.Done};
         static PreferenceVerificationScope preferences;static Process encoder;static ReviewFrameEncoder encoderFrames;static BinaryWriter audio;static bool audioStarted;
         static bool finishing,finalized,encoderStarted,encoderKillRequested;static Exception finishError;static double drainDeadline,encoderExitDeadline,killDeadline;static long skippedCaptureFrames;
         static bool captureFrameAdmitted;static Exception captureAdmissionError;
@@ -57,7 +57,7 @@ namespace RerunXR.Spikes.Editor
         static int sourceNavigationStage=-1,sourceLibraryPages,mriSlicePhase;static readonly string[] exampleIds={"ur5-hanoi","nuscenes","hocap","openneuro-mri","mast3r-slam"};
         static TutorialStep observed=(TutorialStep)(-1);
         static bool Short=>Environment.GetEnvironmentVariable("RERUN_XR_SHORT_REVIEW")=="1";
-        static bool tutorialCompleted,shortHomeCompleted;
+        static bool tutorialCompleted,shortHomeCompleted,playPauseDemonstrated,playResumeDemonstrated;
         static bool Natural=>Short||Environment.GetEnvironmentVariable("RERUN_XR_NATURAL_PLAYTHROUGH")=="1";
         static string Folder=>Environment.GetEnvironmentVariable("RERUN_XR_REVIEW_CAPTURE");
         static ReviewWalkthroughCapture(){if(SessionState.GetBool(Key,false))preferences=new PreferenceVerificationScope();EditorApplication.update+=Bootstrap;}
@@ -71,29 +71,53 @@ namespace RerunXR.Spikes.Editor
             var owner=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();owner.endpoint="ws://127.0.0.1:1/ws";
             SessionState.SetBool(Key,true);SessionState.SetString(Key+"deadline",DateTime.UtcNow.AddMinutes(120).Ticks.ToString());EditorApplication.isPlaying=true;
         }
+        public static void RunHandPosePreflight(){Environment.SetEnvironmentVariable("RERUN_XR_REVIEW_HAND_PREFLIGHT","1");Run();}
+        static void CheckHandPosePreflight(WorkspacePresenter p){
+            var camera=p.view.transform;var results=new JArray();bool passed=true;
+            foreach(var sample in new[]{("ordinary",new Vector3(0,0,1f),false),("Play",new Vector3(-.12f,-.54f,.49f),false),("Move",new Vector3(0,-.9f,.6f),false),("Wrist",new Vector3(-.22f,.12f,.65f),true),("Assistant",new Vector3(0,-.1f,.85f),true)}){
+                camera.rotation=sample.Item1=="Play"||sample.Item1=="Move"?Quaternion.LookRotation(sample.Item2,Vector3.up):Quaternion.identity;
+                handClick=sample.Item3?new HandClick{Key="tutorial:"+sample.Item1,Wrist=sample.Item1=="Wrist"}:null;
+                var point=camera.position+sample.Item2;HandSample(p,new Ray(camera.position,sample.Item2.normalized),false,point);
+                var wrist=simulatedHand.Hand.GetJoint(UnityEngine.XR.Hands.XRHandJointID.Wrist);if(!wrist.TryGetPose(out var pose))throw new InvalidOperationException("Preflight wrist missing");
+                var world=camera.parent!=null?camera.parent.TransformPoint(pose.position):pose.position;
+                var rotation=camera.parent!=null?camera.parent.rotation*pose.rotation:pose.rotation;
+                var ray=TimelinePointerInput.PitchHandRay(new Ray(world,rotation*Vector3.forward),rotation*Vector3.right);var residual=Vector3.Cross(point-ray.origin,ray.direction).magnitude;
+                float forward=Vector3.Dot(world-camera.position,Quaternion.Euler(0,camera.eulerAngles.y,0)*Vector3.forward),below=camera.position.y-world.y;
+                bool allowed=new HandLaserExtensionState().Advance(true,forward,below,false);
+                results.Add(new JObject{["target"]=sample.Item1,["ray_residual_m"]=residual,["wrist_forward_m"]=forward,["wrist_below_eyes_m"]=below,["laser_gate_allowed"]=allowed});
+                passed&=residual<=.005f&&allowed;
+            }
+            handClick=null;File.WriteAllText(Path.Combine(Folder,"hand-pose-preflight.json"),new JObject{["result"]=passed?"passed":"failed",["samples"]=results}.ToString());if(!passed)throw new InvalidOperationException("Hand pose preflight failed: "+results);Debug.Log("RERUN_XR_REVIEW_HAND_POSE_PREFLIGHT_PASS");
+        }
         // Feed the production hand subsystem and step the input router deterministically.
         static void HandSample(WorkspacePresenter p, Ray aim, bool held, Vector3? explicitTarget = null)
         {
             var camera = p.view.transform;
             var targetPoint = explicitTarget ?? aim.origin + aim.direction;
-            var fingertip = p.Onboarding.Step == TutorialStep.Wrist || handClick?.Wrist == true
-                ? camera.TransformPoint(.06f, -.10f, .22f)
-                : handClick?.Key == "tutorial:Assistant"
-                    ? camera.TransformPoint(.12f, -.14f, .18f)
-                    : camera.TransformPoint(.12f, -.14f, .56f);
+            // The wrist/sphere demonstrations deliberately extend the aiming
+            // hand in the production gate's yaw-only head frame.
+            bool deliberateReach = p.Onboarding.Step == TutorialStep.Wrist || handClick?.Wrist == true || handClick?.Key == "tutorial:Assistant";
+            var fingertip = deliberateReach
+                ? camera.position + Quaternion.Euler(0, camera.eulerAngles.y, 0) * new Vector3(.12f, -.14f, .56f)
+                : camera.TransformPoint(.12f, -.14f + .25f * Mathf.Max(0, -camera.forward.y), .56f);
             if (dragging) fingertip += aim.origin - dragRay.origin;
             var direction = (targetPoint - fingertip).normalized;
             // The wrist sits behind and slightly to the right of the fingertip.
             var up = Vector3.ProjectOnPlane(camera.up, direction).normalized;
             var lateral = Vector3.Cross(up, direction).normalized;
             direction = (targetPoint - (fingertip + lateral * .029f - direction * .156f)).normalized;
-            for (int iteration = 0; iteration < 4; iteration++)
+            for (int iteration = 0; iteration < 8; iteration++)
             {
                 simulatedHand.Update(fingertip, direction, held);
                 if (!simulatedHand.Hand.GetJoint(UnityEngine.XR.Hands.XRHandJointID.Wrist).TryGetPose(out var wrist))
                     throw new InvalidOperationException("Simulated wrist pose is unavailable.");
                 var wristWorld = camera.parent != null ? camera.parent.TransformPoint(wrist.position) : wrist.position;
-                direction = (targetPoint - wristWorld).normalized;
+                var handRight = wrist.rotation * Vector3.right;
+                if(camera.parent!=null)handRight=camera.parent.TransformDirection(handRight);
+                // The joint provider consumes raw hand aim. Solve the inverse
+                // of the production pitch so its resulting laser hits the UI.
+                var desired = new Ray(wristWorld,(targetPoint-wristWorld).normalized);
+                direction = TimelinePointerInput.PitchHandRay(desired,-handRight).direction;
             }
             simulatedHand.Update(fingertip, direction, held);
             simulatedFingertip = fingertip;
@@ -187,6 +211,10 @@ namespace RerunXR.Spikes.Editor
             }
             click.AdmittedFrames++;
             if(click.AdmittedFrames<27)return;
+            if(click.Key=="tutorial:Play"){
+                if(!p.TimelinePlayingIntent)playPauseDemonstrated=true;
+                else if(playPauseDemonstrated)playResumeDemonstrated=true;
+            }
             completedClick=click.Key;
             handClick=null;
         }
@@ -201,7 +229,7 @@ namespace RerunXR.Spikes.Editor
             if(clickedTarget!=stepKey){clickedTarget=null;targetAttempts=0;}
             if(clickedTarget==stepKey)
             {
-                bool playWaiting=tour.Step==TutorialStep.Play&&!p.TimelinePlayingIntent;
+                bool playWaiting=tour.Step==TutorialStep.Play&&(!p.TimelinePlayingIntent||!playPauseDemonstrated||!playResumeDemonstrated);
                 bool wristWaiting=tour.Step==TutorialStep.Wrist&&!p.ConnectionWizard.PresentationOpen;
                 var fields=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
                 bool transitioning=(bool)typeof(OnboardingController).GetField("LeavingHighlight",fields).GetValue(tour)||
@@ -292,7 +320,7 @@ namespace RerunXR.Spikes.Editor
                 if(index%15==0)File.WriteAllBytes(Path.Combine(Folder,"frames",name),pixels.EncodeToJPG(94));
                 var clip=p.SpatialPresentation?.Initialized==true?(float[])new[]{p.SpatialPresentation.PresentedClip.Normal.x,p.SpatialPresentation.PresentedClip.Normal.y,p.SpatialPresentation.PresentedClip.Normal.z}:null;
                 var input=p.GetComponent<TimelinePointerInput>();
-                frames.Add(new{interaction_phase=interactionPhase,interaction_target=interactionTarget,
+                frames.Add(new{timeline_mode=p.Session?.Timeline.Current.mode,timeline_cursor=p.Session?.Timeline.Current.t.ToString(),playing_intent=p.TimelinePlayingIntent,interaction_phase=interactionPhase,interaction_target=interactionTarget,
                     hand_laser_visible=HandLaserVisible(p),router_source=input.LastSource,router_held=input.LastHeld,
                     simulated_hand_tracked=simulatedHand?.Hand.isTracked==true,simulated_hand_visible=simulatedHand?.Visible==true,prior_map_visible=PriorMapVisible(p),circle_clip_normal=clip,nontext_swoosh_count=p.GetComponentsInChildren<NarrativeBrushVolume>().Count(brush=>brush.GetComponentInParent<NarrativeScreen>()==null),file=name,seconds=index/30.0,chapter=menuStage>=0?"Main menu":observed==TutorialStep.Boot?"Startup":"Tutorial",step=observed.ToString(),example=p.ActiveExampleTitle,example_id=p.ActiveExampleId,manifest_sha256=p.LocalPackageIdentity,menu_page=p.ConnectionWizard.Page,menu_stage=menuStage,external_menu_visible=p.NavigationMenu.transform.Find("Screen menu")?.GetComponent<Canvas>()?.enabled==true,point_draws=p.points.LastDrawPairs,persistent_labels=p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Count(annotation=>annotation.IsFor(p)&&annotation.Visible),loading=p.Loading,opening_recording=p.ConnectionWizard.OpeningRecording,content_ready=p.motion.ContentReady,opening_held=p.motion.OpeningHeld,menu_suspended=p.motion.MenuSuspended,menu_visibility=p.motion.MenuVisibility,workspace_requested=p.motion.requested,workspace_scale=p.motion.targetScale,rendered_scale=p.motion.transform.localScale.x,workspace_position=p.motion.transform.position.ToString(),map_center=p.MapBase.Center.ToString(),narrator=narration.ObserveFrame()});
                 if(audioStarted){int count=AudioRenderer.GetSampleCountForCaptureFrame();using(var samples=new NativeArray<float>(count*2,Allocator.Temp)){if(!AudioRenderer.Render(samples))throw new InvalidOperationException("Unity offline DSP failed at capture frame "+index);foreach(float sample in samples)audio.Write(sample);}}
@@ -315,6 +343,7 @@ namespace RerunXR.Spikes.Editor
                     simulatedHand=new ReviewTrackedHandPose(p);
                     foreach(var b in p.view.GetComponents<Behaviour>())if(b.GetType().Name.Contains("TrackedPoseDriver"))b.enabled=false;
                     p.view.transform.SetPositionAndRotation(new Vector3(0,1.3f,-2),Quaternion.identity);p.view.fieldOfView=64;p.view.aspect=Width/(float)Height;p.view.stereoTargetEye=StereoTargetEyeMask.None;WorkspacePassthrough.CaptureGradient=true;narration=new ReviewNarrationAudit(p,Folder);p.Onboarding.SendMessage("PlaceAnchor");p.Onboarding.RestartForLaunch();p.GetComponentInChildren<StartupArtwork>(true)?.Boot(0);
+                    if(Environment.GetEnvironmentVariable("RERUN_XR_REVIEW_HAND_PREFLIGHT")=="1"){CheckHandPosePreflight(p);simulatedHand.Dispose();preferences.Dispose();SessionState.SetBool(Key,false);EditorApplication.Exit(0);return;}
                     target=new RenderTexture(Width,Height,24);target.Create();pixels=new Texture2D(Width,Height,TextureFormat.RGB24,false);start=0;PresentationTime.Capturing=true;PresentationTime.CaptureSeconds=0;Time.captureDeltaTime=1f/30;
                     encoder=new Process{StartInfo=new ProcessStartInfo("/opt/homebrew/bin/ffmpeg","-hide_banner -loglevel error -y -f rawvideo -pixel_format rgb24 -video_size 1080x810 -framerate 30 -i pipe:0 -vf vflip -c:v h264_videotoolbox -b:v 8000000 -pix_fmt yuv420p \""+Path.Combine(Folder,"rendered.mp4")+"\""){UseShellExecute=false,RedirectStandardInput=true}};if(!encoder.Start())throw new InvalidOperationException("Video encoder did not start");encoderStarted=true;encoderFrames=new ReviewFrameEncoder(encoder.StandardInput.BaseStream,Width*Height*3,closeInput:encoder.StandardInput.Close);audio=new BinaryWriter(File.Create(Path.Combine(Folder,"audio.f32")));audioStarted=AudioRenderer.Start();if(!audioStarted)throw new InvalidOperationException("Real Unity offline DSP capture did not start");
                     ReviewCaptureClock.Install(AdmitCaptureFrame);p.gameObject.AddComponent<ReviewCaptureFrameDriver>().CaptureTick=Tick;initialized=true;Chapter("Startup / launch screen");return;
@@ -463,7 +492,6 @@ namespace RerunXR.Spikes.Editor
                     case TutorialStep.AccumulatedMap:if(age>(Natural?3:2))Target(p);break;
                     case TutorialStep.Wrist:if(age>(Natural?3:1.8f))Target(p);break;
                     case TutorialStep.Finish:if(age>(Natural?3:1.8f)&&p.ConnectionWizard.Interactive)Target(p);break;
-                    case TutorialStep.Explore:if(age>(Natural?3:2)&&tour.Narration.Interactive)Target(p);break;
                     case TutorialStep.Assistant:if(age>(Natural?3:2)&&tour.HighlightSeconds>.75f)AssistantTarget(p);break;
                     case TutorialStep.Done:
                         if(tour.Closing||tour.Narration.Visible)break;
@@ -617,9 +645,11 @@ namespace RerunXR.Spikes.Editor
             try{preferences?.Dispose();}catch(Exception error){RememberFinishError(error);}
             try{if(target!=null){target.Release();UnityEngine.Object.DestroyImmediate(target);}if(pixels!=null)UnityEngine.Object.DestroyImmediate(pixels);}catch(Exception error){RememberFinishError(error);}
             try{if(EncoderExited)encoder?.Dispose();}catch(Exception error){RememberFinishError(error);}
+            if(finishError==null&&tutorialCompleted&&(!playPauseDemonstrated||!playResumeDemonstrated))
+                RememberFinishError(new InvalidOperationException("Walkthrough did not demonstrate accepted pause and resume controls."));
             // A passed receipt is published only after all admitted frames reached ffmpeg,
             // its input was closed by the worker, and the encoder exited successfully.
-            try{File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{presentation_contract=2,result=finishError==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,capture_timing=new{skipped_capture_updates=skippedCaptureFrames,encoder_pipeline=encoderFrames?.Inspect()},frames,chapters,tutorial_completed=tutorialCompleted,tutorial_steps=tutorialSteps.Select(step=>step.ToString()).ToArray(),tutorial_shown=tutorialSteps.Contains(TutorialStep.Welcome),short_preview=Short,natural_motion=Natural,external_menu_hidden_for_capture=Short,simulated_hand_tracking=true,normal_menu_completed=Short?shortHomeCompleted:Natural?menuStage>=2:menuStage>=11+exampleIds.Length*2,assistant_activation="Actual sphere ray click after authored PCM completion; microphone startup omitted by the Editor capture fixture",error=finishError?.ToString(),capture="Unity production rendering with simulated XR hand tracking; not headset footage"},Formatting.Indented));}catch(Exception error){RememberFinishError(error);}
+            try{File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{presentation_contract=2,result=finishError==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,capture_timing=new{skipped_capture_updates=skippedCaptureFrames,encoder_pipeline=encoderFrames?.Inspect()},frames,chapters,tutorial_completed=tutorialCompleted,play_pause_demonstrated=playPauseDemonstrated,play_resume_demonstrated=playResumeDemonstrated,tutorial_steps=tutorialSteps.Select(step=>step.ToString()).ToArray(),tutorial_shown=tutorialSteps.Contains(TutorialStep.Welcome),short_preview=Short,natural_motion=Natural,external_menu_hidden_for_capture=Short,simulated_hand_tracking=true,normal_menu_completed=Short?shortHomeCompleted:Natural?menuStage>=2:menuStage>=11+exampleIds.Length*2,assistant_activation="Actual sphere ray click after authored PCM completion; microphone startup omitted by the Editor capture fixture",error=finishError?.ToString(),capture="Unity production rendering with simulated XR hand tracking; not headset footage"},Formatting.Indented));}catch(Exception error){RememberFinishError(error);}
             if(finishError!=null)Debug.LogException(finishError);EditorApplication.Exit(finishError==null?0:1);
         }
     }

@@ -76,6 +76,7 @@ namespace RerunXR.Presentation
             uint entity=hit.Key.EntityIndex;
             var lastAnchor=owner.TryAssistantSourceBounds(entity,out var initialBounds)?initialBounds.center:narrator.SpherePosition;
             narrator.SetAnchor(target.Id,()=>{if(owner.TryAssistantSourceBounds(entity,out var bounds))lastAnchor=bounds.center;return lastAnchor;});
+            // Selection updates future attention; an existing question keeps its frozen reference.
             narrator.UserInteraction(target);
             attention.Observe(Time.realtimeSinceStartupAsDouble,coordinator.Stamp.SourceGeneration,facts,target,AttentionModality.Selection);
         }

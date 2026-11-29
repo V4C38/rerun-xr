@@ -97,9 +97,12 @@ namespace RerunXR.Client.Assistant
             try{
             ValidateCapture(wav);cancellation.ThrowIfCancellationRequested();
             var callerCancellation=cancellation;using var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancellation);deadline.CancelAfter(TimeSpan.FromSeconds(75));cancellation=deadline.Token;
-            audit.Stage="form";using var request=Request(Transcriptions);using var form=new MultipartFormDataContent();
+            audit.Stage="form";using var request=Request(Transcriptions);
+            // The request owns multipart content. Unity/Mono clears its nested-content list
+            // on Dispose and throws if the same form is separately disposed a second time.
+            var form=new MultipartFormDataContent();request.Content=form;
             form.Add(new StringContent("gpt-transcribe"),"model");form.Add(new StringContent("json"),"response_format");
-            var audio=new ByteArrayContent(wav);audio.Headers.ContentType=new MediaTypeHeaderValue("audio/wav");form.Add(audio,"file","recording.wav");request.Content=form;
+            var audio=new ByteArrayContent(wav);audio.Headers.ContentType=new MediaTypeHeaderValue("audio/wav");form.Add(audio,"file","recording.wav");
             try{
                 audit.Stage="send";using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancellation).ConfigureAwait(false);audit.HttpStatus=(int)response.StatusCode;audit.Stage="headers";RequireSuccess(response);
                 if(response.Content.Headers.ContentLength>65536)throw new AssistantProviderException("response_too_large");

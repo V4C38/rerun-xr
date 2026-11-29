@@ -9,6 +9,7 @@ Shader "RerunXR/TrackedHand"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+        float _TrackedHandOpacity;
         float3 _TrackedWristPosition;
         float3 _TrackedWristForward;
 
@@ -41,7 +42,7 @@ Shader "RerunXR/TrackedHand"
         half4 Clear(Varyings input) : SV_Target
         {
             float wristDistance = dot(input.positionWS - _TrackedWristPosition, _TrackedWristForward);
-            clip(wristDistance + .025);
+            clip(wristDistance + .06);
             return 0;
         }
 
@@ -52,8 +53,8 @@ Shader "RerunXR/TrackedHand"
             float facing = abs(dot(normalize(input.normalWS), GetWorldSpaceNormalizeViewDir(input.positionWS)));
             float edge = pow(1 - saturate(facing), 3.2);
             float wristDistance = dot(input.positionWS - _TrackedWristPosition, _TrackedWristForward);
-            float wristFade = smoothstep(-.025, .005, wristDistance);
-            return half4(1, 1, 1, wristFade * .85 * (.012 + edge * .988));
+            float wristFade = smoothstep(-.06, -.035, wristDistance);
+            return half4(1, 1, 1, _TrackedHandOpacity * wristFade * .85 * (.012 + edge * .988));
         }
         ENDHLSL
 

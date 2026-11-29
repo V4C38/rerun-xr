@@ -14,12 +14,6 @@
       "kind": "screen"
     },
     {
-      "id": "tour.explore",
-      "text": "You can now explore freely.",
-      "language": "en",
-      "kind": "screen"
-    },
-    {
       "id": "example.go2-moving.title",
       "text": "This is a Unitree Go2, a quadruped equipped with LiDAR and a camera.",
       "language": "en",
@@ -105,7 +99,7 @@
     },
     {
       "id": "guidance.play",
-      "text": "Press play to start.",
+      "text": "Pause the recording, then press play to resume.",
       "language": "en",
       "kind": "label"
     },
@@ -135,7 +129,7 @@
     },
     {
       "id": "guidance.finish",
-      "text": "Close the menu and explore freely.",
+      "text": "Close the menu.",
       "language": "en",
       "kind": "label"
     },
@@ -164,12 +158,6 @@
     {
       "id": "tour.introduction.zh",
       "text": "Rerun XR 让物理 AI 数据生动呈现。",
-      "language": "zh",
-      "kind": "screen"
-    },
-    {
-      "id": "tour.explore.zh",
-      "text": "现在您可以自由探索了。",
       "language": "zh",
       "kind": "screen"
     },
@@ -259,7 +247,7 @@
     },
     {
       "id": "guidance.play.zh",
-      "text": "按下播放按钮开始。",
+      "text": "暂停录制，然后按下播放按钮继续。",
       "language": "zh",
       "kind": "label"
     },
@@ -289,7 +277,7 @@
     },
     {
       "id": "guidance.finish.zh",
-      "text": "关闭菜单，自由探索。",
+      "text": "关闭菜单。",
       "language": "zh",
       "kind": "label"
     },

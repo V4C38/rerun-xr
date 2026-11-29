@@ -13,13 +13,20 @@ namespace RerunXR.Presentation {
    if(narrationProtectedLabel==null||calloutRoot==null||!calloutRoot.activeInHierarchy||!calloutRoot.GetComponent<Canvas>().enabled||calloutRoot.GetComponent<CanvasGroup>().alpha<=.001f)return;
    result.Add(narrationProtectedLabel);
   }
+  // Placement follows visible authored UI, independently of speech ownership.
+  // The final assistant label follows the sphere itself and cannot be its anchor.
+  public bool TryPlacementText(out Transform frame,out Rect bounds,out string identity){
+   frame=null;bounds=default;identity=null;
+   if(Step==TutorialStep.Assistant||narrationProtectedLabel==null||calloutRoot==null||!calloutRoot.activeInHierarchy||!calloutRoot.GetComponent<Canvas>().enabled||calloutRoot.GetComponent<CanvasGroup>().alpha<=.001f)return false;
+   frame=narrationProtectedLabel;bounds=narrationProtectedLabel.rect;identity="guidance:"+GetInstanceID()+":"+Step+":"+guidanceRevision;return true;
+  }
   string guidanceCue;long guidanceRevision;bool guidanceAttempted;
-  void RetireGuidanceNarration(float fadeSeconds=.15f){var id=guidanceCue;guidanceCue=null;var narrator=NarratorCoordinator.Active;if(id!=null&&narrator?.Coordinator.CurrentFocus?.Id==id)narrator.UserInteraction(fadeSeconds:fadeSeconds);}
+  void RetireGuidanceNarration(float fadeSeconds=.15f){var id=guidanceCue;guidanceCue=null;var narrator=NarratorCoordinator.Active;if(id!=null&&narrator?.Coordinator.CurrentFocus?.Id==id)narrator.RetireAuthoredNarration(id,fadeSeconds);}
   void ResetGuidanceNarration(){RetireGuidanceNarration();guidanceAttempted=false;guidanceRevision++;}
   bool GuidanceNarrationFinished {
    get {
     if(owner.AssistantNarrator==null)return true;
-    if(guidanceCue!=null)return owner.AssistantNarrator.Coordinator.State.SpokenCueIds.Contains(guidanceCue)||guidanceCue==robotPlaybackNarrationCue&&RobotPlaybackNarrationRetired;
+    if(guidanceCue!=null)return owner.AssistantNarrator.AuthoredCueFinished(guidanceCue)||guidanceCue==robotPlaybackNarrationCue&&RobotPlaybackNarrationRetired;
     // Manipulation and gaze can finish before the guidance label appears. Keep
     // the stage alive until its instruction has actually been presented/spoken.
     return Step!=TutorialStep.Move&&Step!=TutorialStep.Scale&&Step!=TutorialStep.Camera&&Step!=TutorialStep.Play&&Step!=TutorialStep.Entities&&Step!=TutorialStep.AccumulatedMap;
@@ -30,7 +37,7 @@ namespace RerunXR.Presentation {
    if(guidanceAttempted){if(GuidanceNarrationFinished||guidanceCue!=null&&narrator?.Coordinator.State.ActiveSpeech?.Id==guidanceCue)return;guidanceAttempted=false;}
    if(LeavingHighlight||narrator==null||Narration.Visible||!outlineOnly&&(calloutRoot==null||!calloutRoot.activeInHierarchy||calloutRoot.GetComponent<CanvasGroup>().alpha<.99f))return;
    var id=GuidanceId(Step);if(id==null)return;
-   guidanceCue="guidance:"+GetInstanceID()+":"+guidanceRevision;
+   guidanceCue="guidance:"+NarrationScope;
    var presentedStep=Step;var lastAnchor=spatial?owner.MapBase.Center:targetFrame.TransformPoint(targetBounds.center);
    Vector3 ResolveAnchor(){if(Step==presentedStep&&TryTarget(out var frame,out var bounds,out _))lastAnchor=spatial?owner.MapBase.Center:frame.TransformPoint(bounds.center);return lastAnchor;}
    guidanceAttempted=narrator.TryNarrateLabel(guidanceCue,AuthoredNarrationCatalogue.Current.Get(id).Text,ResolveAnchor)&&narrator.Coordinator.State.ActiveSpeech?.Id==guidanceCue;
@@ -38,13 +45,13 @@ namespace RerunXR.Presentation {
   float highlightAge;bool labelPlaced;Vector3 labelLocalPoint;float labelScaleAtPlacement,labelTargetScale;int labelSide;
   string assistantNarrationCue;bool assistantNarrationStarted;
   public string AssistantNarrationCueId=>assistantNarrationCue;
-  public bool AssistantIntroductionComplete=>assistantNarrationStarted&&owner.AssistantNarrator!=null&&owner.AssistantNarrator.Coordinator.State.SpokenCueIds.Contains(assistantNarrationCue);
+  public bool AssistantIntroductionComplete=>assistantNarrationStarted&&owner.AssistantNarrator!=null&&owner.AssistantNarrator.AuthoredCueCompleted(assistantNarrationCue);
   string robotPlaybackNarrationCue;bool robotPlaybackNarrationStarted;
   public string RobotPlaybackNarrationCueId=>robotPlaybackNarrationCue;
-  public bool RobotPlaybackNarrationComplete=>robotPlaybackNarrationStarted&&owner.AssistantNarrator!=null&&owner.AssistantNarrator.Coordinator.State.SpokenCueIds.Contains(robotPlaybackNarrationCue);
+  public bool RobotPlaybackNarrationComplete=>robotPlaybackNarrationStarted&&owner.AssistantNarrator!=null&&owner.AssistantNarrator.AuthoredCueCompleted(robotPlaybackNarrationCue);
   public bool RobotPlaybackNarrationRetired=>robotPlaybackNarrationStarted&&!RobotPlaybackNarrationComplete&&owner.AssistantNarrator?.Coordinator.State.ActiveSpeech?.Id!=robotPlaybackNarrationCue;
   bool RobotPlaybackNarrationFinished=>RobotPlaybackNarrationComplete||RobotPlaybackNarrationRetired;
-  void BeginRobotPlaybackNarration(){robotPlaybackNarrationStarted=false;robotPlaybackNarrationCue="tutorial-robot-playback:"+GetInstanceID()+":"+guidanceRevision;AdvanceRobotPlaybackNarration();}
+  void BeginRobotPlaybackNarration(){robotPlaybackNarrationStarted=false;robotPlaybackNarrationCue="tutorial-robot-playback:"+NarrationScope;AdvanceRobotPlaybackNarration();}
   void AdvanceRobotPlaybackNarration(){
    // One accepted cue per lesson entry. A PIN press can cancel speech; it
    // must not turn that user cancellation into another authored playback.
@@ -76,14 +83,13 @@ namespace RerunXR.Presentation {
    calloutRoot.transform.localScale=Vector3.one*scale;calloutRoot.transform.SetPositionAndRotation(AnnotationPlacement.InFrontOf(owner.view,center,center+camera.right*(radius+.045f)-camera.up*(height*scale*.5f)),camera.rotation);
    float alpha=HighlightAnimation.Label(highlightAge);calloutRoot.GetComponent<CanvasGroup>().alpha=alpha;callout.color=theme.tutorialAccent;
    var point=center+camera.right*radius;var end=calloutRoot.transform.TransformPoint(new Vector3(0,height/2,0));leader.enabled=true;leader.startWidth=leader.endWidth=AngularWidth(center,theme.tutorialLeaderDegrees*1.8f);leader.startColor=leader.endColor=theme.tutorialAccent;leader.SetPosition(0,point);leader.SetPosition(1,Vector3.Lerp(point,end,.7f));leader.SetPosition(2,end);MenuOverlay.Apply(calloutRoot.transform);
-   if(advanceClock&&assistantNarrationStarted&&!AssistantIntroductionComplete&&narrator.Coordinator.State.ActiveSpeech?.Id!=assistantNarrationCue)assistantNarrationStarted=false;
+   // A retired or interrupted logical instruction is never cold-started again.
    if(advanceClock&&!LeavingHighlight&&!assistantNarrationStarted&&alpha>=.99f&&narrator.TryNarrateTutorialAssistant(assistantNarrationCue,callout.text)){assistantNarrationStarted=true;guidanceCue=assistantNarrationCue;}
   }
   bool HighlightReady(Transform frame){
    if(!frame.gameObject.activeInHierarchy)return false;
    if(Step==TutorialStep.Introduction)return elapsed>=3&&!introLeaving&&Narration.Interactive;
    if(Step==TutorialStep.Welcome)return Narration.Interactive&&!owner.ConnectionWizard.Visible;
-   if(Step==TutorialStep.Explore)return Narration.Interactive;
    if(Step==TutorialStep.Assistant)return owner.AssistantNarrator?.SphereRenderingReady==true;
    if(Step==TutorialStep.Robot)return elapsed>=2.7f&&Narration.Interactive;
    if(Step==TutorialStep.LocateRobot||Step==TutorialStep.RobotPlayback)return owner.motion.PanelsReady&&owner.motion.PoseAtRest&&!owner.ConnectionWizard.Visible;

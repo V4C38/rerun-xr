@@ -25,7 +25,17 @@ static class AssistantAppChecks
         Need(Can("Yes please","go2-moving")&&Can("Open that one","go2-moving"),"explicit recommendation follow-up rejected");
         Need(!AssistantRecordingIntent.CanOpen("Yes please","dicom-mri","MRI","go2-moving","go2-moving"),"confirmation retargeted to a different recording");
         Need(AssistantRecordingIntent.CanOpen("打开脑扫描","dicom-mri","MRI",null,"go2-moving"),"Mandarin recording command rejected");
+        foreach(var text in new[]{"Anything interesting?","Show me something interesting","Surprise me","What should I try?","Is there something interesting here?","Anything interesting to look at?","Show me an interesting recording","有什么有趣的吗"}){
+            Need(AssistantRecordingIntent.CanOpen(text,"openneuro-mri","Structural MRI",null,"go2-moving",true),"menu discovery rejected: "+text);
+            Need(!AssistantRecordingIntent.CanOpen(text,"openneuro-mri","Structural MRI",null,"go2-moving",false),"discovery changed source outside menu: "+text);
+        }
+        foreach(var text in new[]{"Anything interesting in this MRI?","What is interesting about the current recording?","What does this scan show?","How do I change settings?","Don't open anything interesting"})Need(!AssistantRecordingIntent.CanOpen(text,"openneuro-mri","Structural MRI",null,"go2-moving",true),"specific question treated as catalog selection: "+text);
+        var catalog=new JArray(new JObject{["id"]="go2-moving",["title"]="Unitree Go2"});
+        var ui=AssistantUiContext.Create(true,"settings",true,catalog,"Settings");
+        Need((string?)ui["active_surface"]=="menu"&&(string?)ui["menu_page"]=="settings"&&(string?)ui["menu_title"]=="Settings","loaded recording overrode actual visible menu");
+        catalog[0]!["id"]="poisoned";Need((string?)ui["available_recordings"]![0]!["id"]=="go2-moving","UI context retained mutable catalog");
+        Need((string?)AssistantUiContext.Create(false,"settings",true,new JArray())["active_surface"]=="recording","closed menu still overrides recording");
         Need(((string?)AssistantAppKnowledge.Read("local-vs-pc")["local_vs_pc"])?.Contains("need internet")==true,"app knowledge claims cloud speech is offline");
-        Console.WriteLine("ASSISTANT_APP_PASS assertions="+checks+" no-recording=allowed suggestions=no-auto-open intent=application-checked");
+        Console.WriteLine("ASSISTANT_APP_PASS assertions="+checks+" no-recording=allowed suggestions=context-sensitive intent=application-checked");
     }
 }

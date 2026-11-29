@@ -94,7 +94,7 @@ namespace RerunXR.Presentation
         {
             if (IsReadme) return;
             bool panelHovered = false, panelHeld = false;
-            var hoveredControls = new bool[controls.Count];
+            var hoveredControls = new float[controls.Count];
             var pressedControls = new bool[controls.Count];
             foreach (var pointer in pointers)
             {
@@ -105,12 +105,12 @@ namespace RerunXR.Presentation
                 for (int index = 0; index < controls.Count; index++)
                 {
                     if (!FooterButtonRect(index).Contains(point)) continue;
-                    hoveredControls[index] = true;
+                    hoveredControls[index] = Mathf.Max(hoveredControls[index], pointer.Strength);
                     pressedControls[index] |= pointer.Held;
                 }
             }
             for (int index = 0; index < controls.Count; index++)
-                controls[index].color = pressedControls[index] ? theme.selection : hoveredControls[index] ? theme.hover : theme.title;
+                ControlHover.Apply(controls[index], theme, theme.title, hoveredControls[index], pressedControls[index]);
             chrome.SetState(panelHovered, panelHeld);
         }
         public void Pointer(Ray ray,bool pressed,bool held){

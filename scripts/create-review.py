@@ -22,8 +22,8 @@ import sys
 
 GOLDEN_GO2_MANIFEST = 'debac1c8f7c21c319dcf7f158b56a04bd6b126fb57b75b19a14a05a8edc76247'
 
-REQUIRED_TUTORIAL_STEPS = ('Boot','Welcome','Introduction','Go2','Robot','Sees','Move','Scale','Camera','Play','RobotPlayback','Entities','AccumulatedMap','Wrist','Finish','Explore','Assistant','Done')
-REQUIRED_HAND_TARGETS = ('Welcome','Introduction','Go2','Robot','Play','AccumulatedMap','Wrist','Finish','Explore','Assistant')
+REQUIRED_TUTORIAL_STEPS = ('Boot','Welcome','Introduction','Go2','Robot','Sees','Move','Scale','Camera','Play','RobotPlayback','Entities','AccumulatedMap','Wrist','Finish','Assistant','Done')
+REQUIRED_HAND_TARGETS = ('Welcome','Introduction','Go2','Robot','Play','AccumulatedMap','Wrist','Finish','Assistant')
 
 
 def validate_tutorial_capture(capture, short):
@@ -98,6 +98,16 @@ def validate_replay_introductions(frames, example_index, translations=None):
         introductions=[frame for frame in frames if frame.get('menu_stage',-1)>=0 and frame.get('example_id')==identity and frame.get('step')=='Robot']
         assert introductions and all(frame.get('example')==title for frame in introductions), 'Wrong or missing example introduction: '+identity
         assert all(frame.get('manifest_sha256')==entry['manifest_sha256'] for frame in introductions), 'Introduction captured a different recording package: '+identity
+        timed=[frame for frame in introductions if frame.get('timeline_mode') is not None]
+        if timed and identity!='openneuro-mri':
+            assert any(frame.get('playing_intent') is True for frame in timed), 'Recording did not autoplay during its introduction: '+identity
+
+        # Older stored captures lack clock metadata; current captures must prove
+        # that temporal recordings are already playing behind the title text.
+        clocks=[frame for frame in introductions if 'playing_intent' in frame]
+        if clocks and identity!='openneuro-mri':
+            assert any(frame['playing_intent'] is True for frame in clocks), 'Recording stayed paused throughout its introduction: '+identity
+
 
 
 
@@ -112,7 +122,7 @@ def select_review_frames(frames, example_index, short=False, available=lambda fr
         selected.append(dict(file=('tutorial-'+name if short else name),caption=caption,frame=frame))
     tutorial=lambda frame:frame.get('menu_stage',-1)<0
     def lesson(step):
-        return lambda frame:tutorial(frame) and frame['step']==step and (step not in {'Robot','Move','Scale','Play','RobotPlayback','AccumulatedMap','Explore'} or frame.get('example_id')=='go2-moving' and frame.get('manifest_sha256')==GOLDEN_GO2_MANIFEST)
+        return lambda frame:tutorial(frame) and frame['step']==step and (step not in {'Robot','Move','Scale','Play','RobotPlayback','AccumulatedMap'} or frame.get('example_id')=='go2-moving' and frame.get('manifest_sha256')==GOLDEN_GO2_MANIFEST)
     choose('01-launch.png','Unity capture: startup / launch screen',lesson('Boot'),at_seconds=1.8)
     choose('02-tutorial-welcome.png','Unity capture: tutorial invitation',lesson('Welcome'))
     choose('03-go2-sensors.png','Unity capture: rotatable Go2 model and sensor callouts',lesson('Robot'))
@@ -120,7 +130,7 @@ def select_review_frames(frames, example_index, short=False, available=lambda fr
     choose('05-3d-data.png','Unity capture: moving and scaling the Hong Kong recording',lesson('Scale'))
     choose('07-recorded-robot.png','Unity capture: Go2 playback with its persistent recorded-pose label',lesson('RobotPlayback'))
     choose('08-accumulated-map.png','Unity capture: accumulated LiDAR map visibility lesson',lesson('AccumulatedMap'),fraction=.35)
-    choose('09-explore-freely.png','Unity capture: tutorial completion and free exploration',lesson('Explore'))
+    choose('09-assistant-handoff.png','Unity capture: final assistant sphere handoff',lesson('Assistant'))
     choose('10-immersive-intro.png','Unity capture: immersive introduction',lesson('Introduction'))
     if short:return selected
     choose('06-settings.png','Unity capture: settings',lambda f:f.get('menu_stage',-1)>=0 and f.get('menu_page')=='settings')

@@ -47,6 +47,7 @@ namespace RerunXR.Client.Assistant
         }
         readonly Dictionary<string,Tool> tools=new Dictionary<string,Tool>(StringComparer.Ordinal);
         static readonly string[] Reserved={"context","source_generation","intent_revision","turn_id","focus_revision"};
+        public const int MaximumTools=64;
         public int Count=>tools.Count;
         /// <summary>Trusted application hook for registering immutable query artifacts before exposing opaque handles.</summary>
         public Func<AssistantToolContext,string,JObject,JToken,JToken>? ResultDecorator { get; set; }
@@ -55,7 +56,7 @@ namespace RerunXR.Client.Assistant
         {
             if(name==null||!name.StartsWith("xr_",StringComparison.Ordinal)||name.Length>64||name.Any(c=>!(c>='a'&&c<='z'||c>='0'&&c<='9'||c=='_')))throw new ArgumentException("Assistant tools must use xr_ names");
             AssistantValidation.Text(description,4096,nameof(description));if(parameters==null||handler==null)throw new ArgumentNullException(nameof(parameters));
-            if(tools.Count>=64||tools.ContainsKey(name))throw new ArgumentException("Duplicate or excessive assistant tools");
+            if(tools.Count>=MaximumTools||tools.ContainsKey(name))throw new ArgumentException("Duplicate or excessive assistant tools");
             var owned=(JObject)parameters.DeepClone();ValidateSchema(owned,0);
             if((string?)owned["type"]!="object"||Reserved.Any(key=>(owned["properties"] as JObject)?.Property(key)!=null))throw new ArgumentException("Tool arguments cannot supply application context");
             var definition=new JObject{["type"]="function",["name"]=name,["description"]=description,["parameters"]=owned.DeepClone(),["strict"]=true};

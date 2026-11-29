@@ -6,7 +6,7 @@ namespace RerunXR.Presentation
 {
     public sealed class ExampleHero:MonoBehaviour
     {
-        readonly PreviewRotation interaction=new PreviewRotation();
+        readonly PreviewRotation interaction=new PreviewRotation{AutoRotate=false};
         readonly List<Mesh> meshes=new List<Mesh>();
         readonly List<Renderer> renderers=new List<Renderer>();
         readonly List<FeatureAnnotation> annotations=new List<FeatureAnnotation>();
@@ -25,11 +25,16 @@ namespace RerunXR.Presentation
         void AddRenderer(Renderer renderer){renderer.sharedMaterial=material;renderer.shadowCastingMode=ShadowCastingMode.Off;renderers.Add(renderer);}
         Bounds Bounds(){var bounds=new Bounds(model.position,Vector3.zero);foreach(var renderer in renderers)bounds.Encapsulate(renderer.bounds);return bounds;}
         public bool TryNear(Vector3 tip,Transform head,out Ray ray,out float distance){ray=default;distance=float.PositiveInfinity;if(!shown||opacity<.99f||model==null)return false;distance=Vector3.Distance(Bounds().ClosestPoint(tip),tip);ray=new Ray(tip-head.forward*.3f,head.forward);return distance<.06f;}
+        public bool Raycast(Ray ray,out float distance){distance=float.PositiveInfinity;return shown&&opacity>.99f&&model!=null&&Bounds().IntersectRay(ray,out distance)&&distance>=0;}
         public bool Pointer(Ray ray,bool held,Transform head)=>shown&&opacity>.99f&&model!=null&&interaction.Pointer(ray,held,Bounds(),head);
+        public void UpdateHover(System.Collections.Generic.IReadOnlyList<ControlHover.Pointer> pointers){
+            float strength=0;foreach(var pointer in pointers)if(Raycast(pointer.Ray,out var distance)&&distance<=pointer.Nearest+.0001f)strength=Mathf.Max(strength,pointer.Strength);
+            interaction.SetHoverStrength(strength);
+        }
         public void CancelInteraction()=>interaction.Cancel();
         public void Hide(){shown=false;interaction.Cancel();foreach(var annotation in annotations)annotation.Hide();}
         public void HideImmediately(){Hide();opacity=0;foreach(var annotation in annotations)if(annotation!=null){annotation.gameObject.SetActive(false);Destroy(annotation.gameObject);}annotations.Clear();foreach(var mesh in meshes)Destroy(mesh);meshes.Clear();renderers.Clear();if(model!=null){model.gameObject.SetActive(false);Destroy(model.gameObject);}model=null;vehicle=null;}
-        void LateUpdate(){if(model==null)return;float dt=PresentationTime.DeltaTime;age+=dt;interaction.Advance(dt);bool reveal=shown&&age>=.6f;opacity=Mathf.MoveTowards(opacity,reveal?1:0,dt/.7f);material.SetFloat("_Opacity",opacity);vehicle?.SetOpacity(opacity);model.SetPositionAndRotation(screen.HeroPosition,screen.transform.rotation*Quaternion.Euler(0,interaction.Yaw,0));model.localScale=Vector3.one*(.75f*Mathf.SmoothStep(0,1,opacity)*interaction.HoverScale);for(int i=0;i<annotations.Count;i++)if(shown&&age>=1.3f+i*.15f)annotations[i].Show();}
+        void LateUpdate(){if(model==null)return;float dt=PresentationTime.DeltaTime;age+=dt;interaction.Advance(dt);bool reveal=shown&&age>=.6f;opacity=Mathf.MoveTowards(opacity,reveal?1:0,dt/.7f);material.SetFloat("_Opacity",opacity);vehicle?.SetOpacity(opacity);model.SetPositionAndRotation(screen.HeroPosition,Quaternion.LookRotation(Vector3.ProjectOnPlane(screen.transform.forward,Vector3.up).normalized,Vector3.up)*Quaternion.Euler(0,interaction.Yaw,0));model.localScale=Vector3.one*(.75f*Mathf.SmoothStep(0,1,opacity)*interaction.HoverScale);for(int i=0;i<annotations.Count;i++)if(shown&&age>=1.3f+i*.15f)annotations[i].Show();}
         void OnDestroy(){HideImmediately();if(material!=null)Destroy(material);}
     }
 }

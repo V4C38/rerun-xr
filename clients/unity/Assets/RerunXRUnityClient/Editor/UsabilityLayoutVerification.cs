@@ -90,7 +90,7 @@ namespace RerunXR.Spikes.Editor
                 ButtonActivationGuard.Bind(row);var rowGuard=row.GetComponent<ButtonActivationGuard>();EditModeLifecycle.Invoke(rowGuard,"OnEnable");
                 bool RowAt(double now){Canvas.ForceUpdateCanvases();return (bool)ready.Invoke(rowGuard,new object[]{now})!;}
                 Need(!RowAt(103)&&RowAt(103.5),"entity row initial admission failed");
-                browser.Apply(layout,catalogue,Array.Empty<SceneEntity>());Need(!RowAt(104)&&RowAt(104.5),"row availability change retained previous button admission");
+                browser.Apply(layout,catalogue,Array.Empty<SceneEntity>());Need(!row.gameObject.activeSelf&&!RowAt(104)&&!RowAt(104.5),"row without a visibility control remained visible or admitted");
                 browser.Apply(layout,catalogue,new[]{new SceneEntity{entity_idx=7,view_id=0,kind="points"}});Need(!RowAt(105)&&RowAt(105.5),"newly actionable row bypassed visibility admission");
             }finally{UnityEngine.Object.DestroyImmediate(root);}
         }
@@ -166,14 +166,19 @@ namespace RerunXR.Spikes.Editor
                 Need(panel.Find("Next entity page").gameObject.activeSelf,"bottom page-down control missing");
                 var completeCatalog=new JObject{["store_id"]="complete-browser",["entities"]=new JArray(Enumerable.Range(1,55).Select(i=>new JObject{["entity_idx"]=i,["path"]="/world/"+i.ToString("D2")}))};
                 browser.Apply(blueprint,completeCatalog,new[]{new SceneEntity{entity_idx=1,view_id=0,kind="points"}});
-                Need(browser.CatalogEntryCount==55&&browser.CanToggleSource(1)&&!browser.CanToggleSource(2),"whole catalogue did not distinguish current presentation from inactive recorded entries");
+                Need(browser.CatalogEntryCount==1&&browser.VisibleRowCount==1&&browser.CanToggleSource(1)&&!browser.CanToggleSource(2),"entity browser must omit rows without visibility controls");
+                Need(browser.VisibleSourceIds.SequenceEqual(new uint[]{1})&&!panel.Find("Next entity page").gameObject.activeSelf,"inactive rows counted toward paging");
+                var actionableIds=Enumerable.Range(1,55).Where(i=>i%2==1).Select(i=>(uint)i).ToArray();
+                var actionableRows=actionableIds.Select(id=>new SceneEntity{entity_idx=id,view_id=0,kind="points"}).ToArray();
+                browser.Apply(blueprint,completeCatalog,actionableRows);
                 var visited=new System.Collections.Generic.HashSet<uint>();int attempts=0;
-                do {foreach(var id in browser.VisibleSourceIds)visited.Add(id);if(browser.FirstVisibleEntry+browser.RowCapacity>=browser.CatalogEntryCount)break;browser.ScrollSources(browser.RowCapacity);Need(++attempts<55,"catalogue paging did not advance");}while(true);
-                Need(visited.Count==55&&!panel.Find("Next entity page").gameObject.activeSelf&&panel.Find("Previous entity page").gameObject.activeSelf,"contextual paging cannot reach the entire recording catalogue");
-                uint topId=browser.VisibleSourceIds[0];browser.Apply(blueprint,completeCatalog,Array.Empty<SceneEntity>());
-                Need(browser.VisibleSourceIds[0]==topId&&browser.CatalogEntryCount==55&&!browser.CanToggleSource(1),"cursor availability update moved the whole-recording catalogue");
-                browser.ScrollSources(-10000);Need(!panel.Find("Previous entity page").gameObject.activeSelf,"first catalogue page still shows scroll up");
-                bool inactiveVisible=browser.SourceVisible(1);Click(browser,panel,browser.SourceRowRect(0));Need(browser.SourceVisible(1)==inactiveVisible,"inactive catalogue row toggled nonexistent presentation");
+                do {foreach(var id in browser.VisibleSourceIds){Need(browser.CanToggleSource(id),"non-toggle row rendered");visited.Add(id);}if(browser.FirstVisibleEntry+browser.RowCapacity>=browser.CatalogEntryCount)break;browser.ScrollSources(browser.RowCapacity);Need(++attempts<55,"catalogue paging did not advance");}while(true);
+                Need(visited.SetEquals(actionableIds)&&browser.CatalogEntryCount==actionableIds.Length&&!panel.Find("Next entity page").gameObject.activeSelf&&panel.Find("Previous entity page").gameObject.activeSelf,"paging does not reflect actionable entries only");
+                uint topId=browser.VisibleSourceIds[0];browser.Apply(blueprint,completeCatalog,actionableRows);
+                Need(browser.VisibleSourceIds[0]==topId,"unchanged actionables moved the current page");
+                browser.Apply(blueprint,completeCatalog,Array.Empty<SceneEntity>());
+                Need(browser.CatalogEntryCount==0&&browser.VisibleRowCount==0&&browser.VisibleSourceIds.Length==0&&browser.FirstVisibleEntry==0&&!browser.CanToggleSource(1),"missing actionables did not clear entity browser");
+                Need(!panel.Find("Previous entity page").gameObject.activeSelf&&!panel.Find("Next entity page").gameObject.activeSelf,"empty entity browser retained pagination");
                 browser.Apply(blueprint,catalogue,Enumerable.Range(1,20).Select(i=>new SceneEntity{entity_idx=(uint)i,view_id=0,kind="points"}));
                 var threeWindows=(JObject)blueprint.DeepClone();((JArray)threeWindows["views"]!).Add(new JObject{["view_id"]=2,["class"]="Spatial2D",["name"]="Camera"});((JArray)threeWindows["views"]!).Add(new JObject{["view_id"]=3,["class"]="TimeSeries",["name"]="Signals"});
                 browser.Apply(threeWindows,catalogue,Enumerable.Range(1,20).Select(i=>new SceneEntity{entity_idx=(uint)i,view_id=0,kind="points"}));
@@ -189,8 +194,9 @@ namespace RerunXR.Spikes.Editor
                 }
                 if(!browser.SourceVisible(1))browser.SetSourceVisible(1,true);
                 var rowBounds=browser.SourceRowRect(0);var pressPoint=panel.TransformPoint(rowBounds.center);var pressRay=new Ray(pressPoint-panel.forward*.2f,panel.forward);
-                browser.Pointer(pressRay,false,false);browser.Pointer(pressRay,true,true);var movedRay=new Ray(pressRay.origin+panel.up*(20*panel.lossyScale.y),panel.forward);browser.Pointer(movedRay,false,true);browser.Pointer(movedRay,false,false);
+                browser.Pointer(pressRay,false,false);browser.Pointer(pressRay,true,true);var movedRay=new Ray(pressRay.origin+panel.up*(68*panel.lossyScale.y),panel.forward);browser.Pointer(movedRay,false,true);browser.Pointer(movedRay,false,false);
                 Need(browser.SourceVisible(1),"row drag also toggled visibility");
+                browser.ScrollSources(-browser.RowCapacity); // Restore the first-page baseline after the deliberate one-row scroll.
                 PresentationKey? cameraSelection=null;browser.CameraAvailable=key=>key.EntityIndex==1;browser.CameraRequested+=key=>cameraSelection=key;browser.SetSelected(new PresentationKey(0,1));Click(browser,panel,(Rect)typeof(ReplayWorkspacePanels).GetProperty("CurrentCamera",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(browser)!);Need(cameraSelection?.EntityIndex==1,"selected-entity camera action did not invoke the original source");
                 uint secondPageFirst=(uint)browser.RowCapacity+1;Click(browser,panel,(Rect)typeof(ReplayWorkspacePanels).GetProperty("CurrentNextPage",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(browser)!);Click(browser,panel,browser.SourceVisibilityRect(0));
                 Need(browser.SourceVisible(1)&&!browser.SourceVisible(secondPageFirst),"paging did not keep eye controls bound to their displayed source");

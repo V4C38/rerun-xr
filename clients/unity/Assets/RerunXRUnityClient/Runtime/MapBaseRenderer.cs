@@ -11,6 +11,19 @@ namespace RerunXR.Presentation
         RerunTheme theme;
         Mesh mesh;
         readonly MeshRenderer[] rims=new MeshRenderer[3];readonly Mesh[] rimMeshes=new Mesh[3];float builtRimRadius=-1,builtRimYaw,builtRimWidth;int hoveredSegment=-1,gazeSegment=-1;bool pointerHovered;
+        readonly float[] pointerRimStrength = new float[3];
+        float pointerSurfaceStrength; int pointerHoverFrame=-1,nearHandSegment=-1; bool nearHandSurface;
+        public void UpdateHover(System.Collections.Generic.IReadOnlyList<ControlHover.Pointer> pointers)
+        {
+            pointerHoverFrame=Time.frameCount;pointerSurfaceStrength=0;Array.Clear(pointerRimStrength,0,3);
+            foreach(var pointer in pointers)
+            {
+                if(!Raycast(pointer.Ray,out var distance)||distance>pointer.Nearest+.0001f)continue;
+                int segment=SegmentAt(pointer.Ray.GetPoint(distance));
+                if(segment>=0)pointerRimStrength[segment]=Mathf.Max(pointerRimStrength[segment],pointer.Strength);
+                else pointerSurfaceStrength=Mathf.Max(pointerSurfaceStrength,pointer.Strength);
+            }
+        }
         public Vector3 Center=>transform.position;
         public float RimRadius=>radius+.04f;
         public float RimWidth=>(theme!=null?theme.controlStrokeWidth:.00702f)*2;
@@ -22,7 +35,7 @@ namespace RerunXR.Presentation
         }
         public bool IsRim(Vector3 point)=>SegmentAt(point)>=0;
         public bool RimBand(Vector3 point){var p=transform.InverseTransformPoint(point);return new Vector2(p.x,p.z).magnitude>=radius&&new Vector2(p.x,p.z).magnitude<=RimRadius+.025f&&Mathf.Abs(p.y)<=.06f;}
-        public void HoverHands(Vector3 left,bool leftTracked,Vector3 right,bool rightTracked){hoveredSegment=leftTracked?SegmentAt(left):-1;if(hoveredSegment<0&&rightTracked)hoveredSegment=SegmentAt(right);if(hoveredSegment<0)hoveredSegment=gazeSegment;}
+        public void HoverHands(Vector3 left,bool leftTracked,Vector3 right,bool rightTracked){nearHandSegment=leftTracked?SegmentAt(left):-1;if(nearHandSegment<0&&rightTracked)nearHandSegment=SegmentAt(right);nearHandSurface=(leftTracked&&Contains(left,.03f)&&!IsRim(left))||(rightTracked&&Contains(right,.03f)&&!IsRim(right));hoveredSegment=nearHandSegment>=0?nearHandSegment:gazeSegment;}
         public void PointerHover(Ray ray){if(Raycast(ray,out var d)){var p=ray.GetPoint(d);pointerHovered=!IsRim(p);hoveredSegment=gazeSegment=SegmentAt(p);}else{pointerHovered=false;hoveredSegment=gazeSegment=-1;}}
         public float ScaleGatePreview;
         Material material;
@@ -122,7 +135,7 @@ namespace RerunXR.Presentation
             for(int i=0;i<3;i++){
                 var rim=rims[i];if(rim==null)continue;rim.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden&&workspace.MenuVisibility>.001f;
                 float gate=Mathf.Clamp01(Mathf.Abs(ScaleGatePreview)/.08f);
-                var color=grabbed?theme.controlSelected:i==hoveredSegment?theme.controlHover:Color.Lerp(theme.textSubdued,theme.controlHover,gate);color.a*=workspace.MenuVisibility;
+                float hover=pointerHoverFrame==Time.frameCount?Mathf.Max(i==nearHandSegment?1:0,pointerRimStrength[i]):(i==hoveredSegment?1:0);var color=grabbed?theme.controlSelected:Color.Lerp(Color.Lerp(theme.textSubdued,theme.controlHover,gate),theme.controlHover,hover);color.a*=workspace.MenuVisibility;
                 rim.sharedMaterial.color=color;if(rebuildRims)RebuildRim(i);
             }
 
@@ -144,7 +157,7 @@ namespace RerunXR.Presentation
             properties.SetColor("_BaseColor",Color.black);properties.SetColor("_GridColor",theme.stroke.linear);properties.SetInteger("_BackgroundKind",0);properties.SetFloat("_GridVisible",recordedStyle?.GridVisible==false?0:1);properties.SetColor("_EdgeColor",theme.stroke.linear);properties.SetColor("_HoverColor",new Color(.22f,.22f,.22f,1).linear);
             properties.SetColor("_SelectionColor",theme.controlSelected.linear);
             properties.SetFloat("_Radius",radius);properties.SetFloat("_Thickness",theme.baseThickness);properties.SetFloat("_GridSpacing",theme.baseGridSpacing);properties.SetFloat("_GridWidth",theme.baseGridWidth);properties.SetFloat("_EdgeWidth",theme.baseEdgeWidth);
-            properties.SetFloat("_Opacity",anchor.Opacity*theme.baseOpacity*workspace.MenuVisibility);properties.SetFloat("_Hovered",hovered||pointerHovered?theme.baseHoverTint:0);properties.SetFloat("_Grabbed",grabbed?theme.baseGrabTint:0);
+            properties.SetFloat("_Opacity",anchor.Opacity*theme.baseOpacity*workspace.MenuVisibility);properties.SetFloat("_Hovered",theme.baseHoverTint*(pointerHoverFrame==Time.frameCount?Mathf.Max(nearHandSurface?1:0,pointerSurfaceStrength):(hovered||pointerHovered?1:0)));properties.SetFloat("_Grabbed",grabbed?theme.baseGrabTint:0);
             properties.SetFloat("_Loading",Loading && !workspace.reducedMotion?theme.loadingEdgeAmplitude:0);properties.SetFloat("_Phase",(float)(Time.realtimeSinceStartupAsDouble*theme.loadingEdgeSpeed));surface.SetPropertyBlock(properties);
             var message=!string.IsNullOrEmpty(Error)?Error:Loading?UiLocalization.Text("Loading recording…"):status;
             if(message!=null && message.Length>100)message=message.Substring(0,97)+"…";

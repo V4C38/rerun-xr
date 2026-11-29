@@ -11,6 +11,7 @@ namespace RerunXR.Presentation
         Phase phase;WorkspacePresenter owner;NarrativeScreen narration;ExampleHero hero;ExampleIntroduction profile;Action revealed;float seconds;RerunXRSession sourceOwner,preparingOwner;long sourceGeneration,preparingGeneration,request;Task initialSubjectSeek;RerunXRSession initialSubjectOwner;
         bool menuCovered;
         public bool Standalone{get;private set;}
+        public string StandaloneNarrationScope=>GetInstanceID()+":"+request;
         public float Seconds=>seconds;
         public bool HoldsPanels=>phase==Phase.Preparing||phase==Phase.Hero||phase==Phase.Transition||phase==Phase.Closing;
         public bool Transitioning=>phase==Phase.Transition||phase==Phase.Closing;
@@ -29,8 +30,8 @@ namespace RerunXR.Presentation
         }
         public void CancelImmediately(){phase=Phase.Hidden;menuCovered=false;Standalone=false;revealed=null;hero?.HideImmediately();narration?.HideImmediately();if(owner!=null){owner.motion.OpeningHeld=false;owner.ConnectionWizard.SetNarrativeSuppressed(false);}}
         void LateUpdate(){if(phase==Phase.Hidden||owner==null)return;
-            if(phase!=Phase.Preparing&&owner.ConnectionWizard.PresentationOpen){if(!menuCovered){menuCovered=true;hero.Hide();narration.Hide();}return;}
-            if(menuCovered){menuCovered=false;if(phase==Phase.Hero){narration.ShowAuthored(profile.TitleNarrationId,UiLocalization.Text("Continue"),Continue,withHero:true);hero.Show(profile);}else if(phase==Phase.Transition)narration.ShowAuthored(profile.TransitionNarrationId,null,null);}
+            if(phase!=Phase.Preparing&&owner.ConnectionWizard.PresentationOpen){if(!menuCovered){menuCovered=true;hero.Hide();narration.SuspendForMenu();}return;}
+            if(menuCovered){menuCovered=false;if(phase==Phase.Hero||phase==Phase.Transition)narration.ResumeFromMenu();if(phase==Phase.Hero)hero.Show(profile);}
             if(owner.PresentationError!=null&&(phase!=Phase.Preparing||preparingOwner!=owner.Session||preparingGeneration!=(owner.Session?.SourceGeneration??-1))){CancelImmediately();owner.ConnectionWizard.ShowNormalHome();owner.ConnectionWizard.ReportFailure(UiLocalization.Text("Replay could not open."));return;}
             seconds+=PresentationTime.DeltaTime;
             if((phase==Phase.Preparing||phase==Phase.Transition)&&seconds>90){CancelImmediately();owner.ConnectionWizard.ShowNormalHome();owner.ConnectionWizard.ReportFailure(UiLocalization.Text("Replay could not open."));return;}

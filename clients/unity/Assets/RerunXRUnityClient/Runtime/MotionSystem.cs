@@ -55,6 +55,9 @@ namespace RerunXR.Presentation
         public bool PanelsReady=>!MenuSuspended&&MenuVisibility>=.999f&&!OpeningHeld&&ContentReady&&requested&&(contentReveal<0||panelsReady);
         float contentReveal=-1;
         float revealPhase;
+        public bool UiSurfaceRevealHeld {get;private set;}
+        /// <summary>Reserve an incoming UI surface without interrupting any surface already being shown.</summary>
+        public void SetUiSurfaceRevealReady(bool ready){UiSurfaceRevealHeld=requested&&role!=MotionRole.Workspace&&revealPhase<=0&&!ready;}
         readonly Spring x = new Spring(), y = new Spring(), z = new Spring(), yaw = new Spring(), scale = new Spring(1), fade = new Spring();
         double last, transition;
         bool initialized, observedRequest;
@@ -63,8 +66,9 @@ namespace RerunXR.Presentation
         public void ConfigureChoreography(MotionRole value, int index = 0, int count = 0) { role=value; order=Mathf.Max(0,index); panelCount=Mathf.Max(0,count); }
         public void SetReducedMotion(bool value) { reducedMotion=value; }
         public void SetTargetPose(Vector3 position, float angle, float size) { targetPosition=position; targetYaw=angle; targetScale=size; fullRotation=false; }
-        public void SetFullPose(Vector3 position,Quaternion orientation,float size){targetPosition=position;targetRotation=orientation;targetYaw=orientation.eulerAngles.y;targetScale=size;fullRotation=true;}
-        public void SnapFacing(Quaternion facing){targetRotation=facing;fullRotation=true;rotation.Reset(facing);transform.rotation=facing;}
+        Quaternion SurfaceOrientation(Quaternion value)=>role==MotionRole.Timeline?UiSurfaceOrientation.FacingViewerNoRoll(value*Vector3.forward,value):value;
+        public void SetFullPose(Vector3 position,Quaternion orientation,float size){orientation=SurfaceOrientation(orientation);targetPosition=position;targetRotation=orientation;targetYaw=orientation.eulerAngles.y;targetScale=size;fullRotation=true;}
+        public void SnapFacing(Quaternion facing){facing=SurfaceOrientation(facing);targetRotation=facing;fullRotation=true;rotation.Reset(facing);transform.rotation=facing;}
         public void SetInitialScale(float value)
         {
             targetScale=value;
@@ -91,10 +95,10 @@ namespace RerunXR.Presentation
         public void RestartReveal(){revealPhase=0;}
         void OnEnable() { if(role!=MotionRole.Workspace)revealPhase=0;last=Time.realtimeSinceStartupAsDouble; Application.onBeforeRender+=Advance; }
         void OnDisable() { Application.onBeforeRender-=Advance; }
-        public void HideImmediately(){requestVisibility=0;closingPoseLatched=suspendedPoseLatched=false;contentReveal=-1;panelsReady=false;surfaceRevealAdmitted=false;requested=observedRequest=false;revealPhase=0;fade.Value=fade.Target=fade.Velocity=0;manipulating=false;}
+        public void HideImmediately(){requestVisibility=0;closingPoseLatched=suspendedPoseLatched=false;contentReveal=-1;panelsReady=false;surfaceRevealAdmitted=false;UiSurfaceRevealHeld=false;requested=observedRequest=false;revealPhase=0;fade.Value=fade.Target=fade.Velocity=0;manipulating=false;}
         public void SnapPose(Vector3 position,Quaternion facing,float size,bool preserveClock=false)
         {
-            SetFullPose(position,facing,size);x.Value=x.Target=position.x;y.Value=y.Target=position.y;z.Value=z.Target=position.z;yaw.Value=yaw.Target=targetYaw;scale.Value=scale.Target=size;
+            facing=SurfaceOrientation(facing);SetFullPose(position,facing,size);x.Value=x.Target=position.x;y.Value=y.Target=position.y;z.Value=z.Target=position.z;yaw.Value=yaw.Target=targetYaw;scale.Value=scale.Target=size;
             x.Velocity=y.Velocity=z.Velocity=yaw.Velocity=scale.Velocity=0;rotation.Reset(facing);initialized=true;havePresentedPose=true;if(!preserveClock)last=Time.realtimeSinceStartupAsDouble;
             PresentedPosition=position;PresentedRotation=facing;PresentedScale=size;transform.SetPositionAndRotation(position,facing);transform.localScale=Vector3.one*size;
         }
@@ -139,7 +143,7 @@ namespace RerunXR.Presentation
             }
             if(!initialized){Place(targetPosition,targetYaw);scale.Value=scale.Target=targetScale;scale.Velocity=0;rotation.Reset(targetRotation);}
             if(role==MotionRole.Workspace){MenuVisibility=Mathf.MoveTowards(MenuVisibility,MenuSuspended?0:1,(float)elapsed/.45f);requestVisibility=Mathf.MoveTowards(requestVisibility,requested?1:0,(float)elapsed/.45f);}
-            if(role!=MotionRole.Workspace)revealPhase=Mathf.MoveTowards(revealPhase,requested?1:0,(float)elapsed*TransitionSpeed/RerunTheme.PanelRevealSeconds);
+            if(role!=MotionRole.Workspace)revealPhase=Mathf.MoveTowards(revealPhase,requested&&!UiSurfaceRevealHeld?1:0,(float)elapsed*TransitionSpeed/RerunTheme.PanelRevealSeconds);
             fade.Target=requested?1:0;
             var response=manipulating ? .12f : role==MotionRole.Wrist?theme.motionManipulate:requested?(role==MotionRole.Panel||role==MotionRole.Timeline?theme.panelFollowResponse:theme.settle):theme.exit;
             var f=(float)fade.Value;
@@ -186,6 +190,9 @@ namespace RerunXR.Presentation
                 SpatialPresentation.Evaluate(posePosition,poseRotation,(float)scale.Value,suspendedPoseLatched?0:(float)dt,reducedMotion&&!suspendedPoseLatched,!OpeningHeld&&ContentReady&&Opacity>.001f&&MenuVisibility>.001f&&requestVisibility>.001f,theme.modelGatePreviewRatio,out posePosition,out poseRotation,out presentedSize);
                 LayoutCenter=SpatialPresentation.PresentedClip.Center;HasLayoutCenter=true;PanelDiscRadius=SpatialPresentation.PresentedClip.Radius;
             }
+            // Apply after latched closing/suspended poses too: the rendered and hit-test frame
+            // retains vertical facing while its horizontal baseline stays free of roll.
+            poseRotation=SurfaceOrientation(poseRotation);
             PresentedPosition=posePosition;PresentedRotation=poseRotation;PresentedScale=presentedSize;
             transform.SetPositionAndRotation(posePosition,poseRotation);
             transform.localScale=Vector3.one*PresentedScale;

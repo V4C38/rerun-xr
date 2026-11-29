@@ -15,6 +15,7 @@ static class OpenAiModelChecks
     }
     public static async Task Run()
     {
+        await OpenAiProductionCatalogChecks.Check();
         count=0;string fake=new('k',48);var input=new JArray(new JObject{["role"]="user",["content"]="Where is the robot?"});
         var tools=new JArray(new JObject{["type"]="function",["name"]="xr_catalog",["parameters"]=new JObject{["type"]="object"}});
         var payload=OpenAiAssistantModelClient.BuildRequest("gpt-6.1-sol",input,tools);

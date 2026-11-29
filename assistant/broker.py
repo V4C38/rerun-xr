@@ -16,6 +16,7 @@ from assistant.errors import BrokerError
 from assistant.credentials import load_api_key
 
 MAX_BODY = 2 * 1024 * 1024
+MAX_TOOLS = 64  # Matches the client-owned AssistantToolCatalog bound.
 MODELS = frozenset(('gpt-6.1-sol', 'gpt-6-astra'))
 INSTRUCTIONS = Path(__file__).with_name('system-prompt.txt').read_text(encoding='utf-8')
 
@@ -36,7 +37,7 @@ def validate_request(value):
     inputs, tools = value.get('input'), value.get('tools', [])
     if not isinstance(inputs, list) or not 1 <= len(inputs) <= 128:
         raise BrokerError('invalid_input')
-    if not isinstance(tools, list) or len(tools) > 32:
+    if not isinstance(tools, list) or len(tools) > MAX_TOOLS:
         raise BrokerError('invalid_tools')
     for item in inputs:
         if not isinstance(item, dict) or item.get('role') in ('system', 'developer'):

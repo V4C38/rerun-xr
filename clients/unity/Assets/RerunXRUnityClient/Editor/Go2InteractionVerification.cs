@@ -68,7 +68,7 @@ namespace RerunXR.Presentation.Editor
                     if(p.Loading||p.points.Residency.Count!=tiles)return false;
                     Require(mapBlobs.All(id=>p.Session.Blobs.Get(id)!=null),"map reopen lost content identities");
                     Require(p.WorkspacePanels.RecycledRowCount<=32&&p.WorkspacePanels.VisibleRowCount==Math.Min(p.WorkspacePanels.RowCapacity,p.WorkspacePanels.CatalogEntryCount),"whole-recording catalogue escaped bounded row recycling");
-                    Require(p.WorkspacePanels.CatalogEntryCount>=p.Session.Recording["entities"].Count(),"entity browser omitted recorded catalogue entries");
+                    Require(p.WorkspacePanels.CatalogEntryCount==ActionableEntityDescriptor.Build(p.Session.Scene.Representations,p.Session.Recording).Select(e=>e.Key.EntityIndex).Distinct().Count(),"entity browser includes rows without visibility controls or omits actionable sources");
                     plot=p.PlotPanels.First();originalStart=plot.Window.Start;originalEnd=plot.Window.End;
                     var window=new PlotWindow(originalStart,originalEnd);window.Zoom(.5);window.Pan(.1);start=window.Start;end=window.End;
                     Require(start>originalStart&&end<originalEnd,"plot pan/zoom did not change visible recording window");

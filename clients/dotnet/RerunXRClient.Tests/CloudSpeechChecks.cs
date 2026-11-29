@@ -14,6 +14,23 @@ static class CloudSpeechChecks
         public int Calls;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellation){Calls++;return Reply(request,cancellation);}
     }
+    // Model the shipped Unity/Mono ownership rule: disposing request multipart content
+    // independently before its request owner disposes it is a use-after-dispose error.
+    sealed class RequestOwnedContent:HttpContent
+    {
+        readonly HttpContent inner;public int Disposals;
+        public RequestOwnedContent(HttpContent inner){this.inner=inner;}
+        protected override Task SerializeToStreamAsync(Stream stream,TransportContext? context)=>inner.CopyToAsync(stream);
+        protected override bool TryComputeLength(out long length){length=0;return false;}
+        protected override void Dispose(bool disposing)
+        {
+            if(disposing){Disposals++;if(Disposals!=1)throw new InvalidOperationException("Request content disposed twice");
+                // HttpContent.CheckDisposed rejects this if a separate local form owner
+                // already released it, even on modern .NET where Dispose is idempotent.
+                inner.ReadAsByteArrayAsync().GetAwaiter().GetResult();inner.Dispose();}
+            base.Dispose(disposing);
+        }
+    }
     sealed class WaitingStream:Stream
     {
         public bool ReadStarted;
@@ -60,7 +77,15 @@ static class CloudSpeechChecks
             Need(request.RequestUri?.AbsoluteUri=="https://api.openai.com/v1/audio/transcriptions","transcription origin changed");Need(request.Headers.Authorization?.Parameter==fake,"credential missing");
             string payload=await request.Content!.ReadAsStringAsync(ct);Need(payload.Contains("gpt-transcribe")&&payload.Contains("recording.wav")&&!payload.Contains("gpt-4o-transcribe"),"transcription model or WAV metadata differs");
             return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("{\"text\":\"Where is the robot?\"}")};};
-        Need(await client.TranscribeAsync(Wave(),default)=="Where is the robot?","transcript text lost");int before=handler.Calls;
+        Need(await client.TranscribeAsync(Wave(),default)=="Where is the robot?","transcript text lost");
+        RequestOwnedContent? owned=null;
+        handler.Reply=(_,_)=>throw new InvalidOperationException("Handler not configured");
+        handler.Reply=(request,_)=>{
+            owned=new RequestOwnedContent(request.Content!);request.Content=owned;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("{\"text\":\"A successful captured question.\"}")});};
+        Need(await client.TranscribeAsync(Wave(),default)=="A successful captured question.","HTTP200 transcript failed during request-content disposal");
+        Need(owned?.Disposals==1&&(bool?)client.SafeRequestDiagnostic["failed"]==false,"Multipart content must have one request owner through completed transcription");
+        int before=handler.Calls;
         try{await client.TranscribeAsync(Wave(true),default);throw new Exception("Silent capture sent");}catch(AssistantProviderException error){Need(error.Code=="input_empty"&&handler.Calls==before,"empty audio made an API call");}
         foreach(var bad in new[]{Array.Empty<byte>(),new byte[OpenAiSpeechClient.MaximumCaptureBytes+1]}){try{await client.TranscribeAsync(bad,default);throw new Exception("Invalid capture sent");}catch(AssistantProviderException){Need(handler.Calls==before,"invalid audio made an API call");}}
         byte[] pcm={0,0,255,127,0,128,10,0};

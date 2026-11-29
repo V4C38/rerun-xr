@@ -14,14 +14,14 @@ namespace RerunXR.Presentation
     internal sealed class AssistantAppActions:IAssistantAppActions,IDisposable
     {
         readonly WorkspacePresenter owner;readonly NarratorCoordinator narrator;
-        string utterance="",recommendation,opening;long actionSerial;
+        string utterance="",recommendation,opening;long actionSerial;bool questionFromMenu;
         readonly Queue<JObject> conversation=new Queue<JObject>();JObject lastOpen;
         readonly CancellationTokenSource lifetime=new CancellationTokenSource();
         public void Dispose(){lifetime.Cancel();lifetime.Dispose();}
         public AssistantAppActions(WorkspacePresenter owner,NarratorCoordinator narrator){this.owner=owner;this.narrator=narrator;}
-        public void BeginTurn(string speech){utterance=speech??"";}
+        public void BeginTurn(string speech){utterance=speech??"";questionFromMenu=owner.ConnectionWizard?.PresentationOpen==true;}
         public void RememberTurn(string user,string answer){conversation.Enqueue(new JObject{["user"]=(user??"").Substring(0,Math.Min(1500,user?.Length??0)),["assistant"]=(answer??"").Substring(0,Math.Min(1500,answer?.Length??0))});while(conversation.Count>6)conversation.Dequeue();}
-        public JObject Context()=>new JObject{["response_language"]=UiLocalization.SpeechLanguage,["conversation"] =new JArray(conversation.Select(value=>value.DeepClone())),["recommended_recording_id"]=recommendation,["opening_recording_id"]=opening,["last_open"]=lastOpen?.DeepClone(),["compound_open_policy"]="Opening replaces the active source and retires the old turn. Ask the follow-up question after the new recording opens; old-source visualization actions never continue."};
+        public JObject Context()=>new JObject{["active_ui"]=AssistantUiContext.Create(owner.ConnectionWizard?.PresentationOpen==true,owner.ConnectionWizard?.Page,owner.Ready,Recordings(),owner.ConnectionWizard?.PresentedTitle),["response_language"]=UiLocalization.SpeechLanguage,["conversation"] =new JArray(conversation.Select(value=>value.DeepClone())),["recommended_recording_id"]=recommendation,["opening_recording_id"]=opening,["last_open"]=lastOpen?.DeepClone(),["compound_open_policy"]="Opening replaces the active source and retires the old turn. Ask the follow-up question after the new recording opens; old-source visualization actions never continue."};
         JArray Recordings(){
             var values=new JArray();foreach(var item in owner.BundledRecordings.Take(32))values.Add(new JObject{["id"]=item.Id,["title"]=item.Title,["description"]=item.Description,["local"]=true,["bundled"]=true,["preview"]=item.Preview});
             foreach(var item in owner.LocalRecordingLibrary?.List().Take(32)??Enumerable.Empty<RerunXR.Client.Packages.InstalledRecording>())values.Add(new JObject{["id"]=item.Manifest.Identity,["title"]=item.Manifest.ApplicationId,["local"]=true,["compatible"]=item.Compatible});return values;
@@ -67,7 +67,7 @@ namespace RerunXR.Presentation
             if(target==null)throw new NotSupportedException("Recording is unavailable");
             string id=(string)target["id"],title=(string)target["title"];
             if(action=="recommend"){recommendation=id;return Task.FromResult<JToken>(new JObject{["recommendation"]=target.DeepClone(),["opened"]=false,["reason"]=(string)target["description"]??"Available on this headset"});}
-            if(!AssistantRecordingIntent.CanOpen(utterance,id,title,recommendation,(string)first?["id"]))return Task.FromResult<JToken>(new JObject{["opened"]=false,["needs_explicit_user_request"]=true,["recommendation"]=target.DeepClone()});
+            if(!AssistantRecordingIntent.CanOpen(utterance,id,title,recommendation,(string)first?["id"],questionFromMenu))return Task.FromResult<JToken>(new JObject{["opened"]=false,["needs_explicit_user_request"]=true,["recommendation"]=target.DeepClone()});
             if(opening!=null)return Task.FromResult<JToken>(new JObject{["opening"]=true,["recording_id"]=opening,["presented"]=false});
             if(target["compatible"]?.Type==JTokenType.Boolean&&(bool)target["compatible"]==false)throw new NotSupportedException("Recording needs preparation");
             string actionId=Admit(context,"Open "+title,false);recommendation=null;opening=id;

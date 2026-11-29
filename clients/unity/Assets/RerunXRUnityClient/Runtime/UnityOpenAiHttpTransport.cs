@@ -50,7 +50,9 @@ namespace RerunXR.Spikes
                 {
                     if(message.Content.Headers.ContentLength>MaximumUploadBytes)throw new AssistantProviderException("request_too_large");
                     // Existing producers construct bounded JSON/WAV payloads; also cap unknown-length content while reading.
-                    using(var input=await message.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    // HttpContent owns its serialized stream; consume it without closing the
+                    // borrowed stream before the request/content owner releases it.
+                    var input=await message.Content.ReadAsStreamAsync().ConfigureAwait(false);
                     using(var output=new MemoryStream())
                     {var buffer=new byte[65536];int count;while((count=await input.ReadAsync(buffer,0,buffer.Length,cancellation).ConfigureAwait(false))>0){if(output.Length+count>MaximumUploadBytes)throw new AssistantProviderException("request_too_large");output.Write(buffer,0,count);}payload=output.ToArray();}
                 }

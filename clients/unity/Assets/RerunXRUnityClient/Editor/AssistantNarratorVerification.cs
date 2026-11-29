@@ -42,8 +42,8 @@ namespace RerunXR.Spikes.Editor
                 Need(!pending.IsCompleted,"synthesis acceptance completed narration task");Need(narrator.Coordinator.TrySpeechPlaybackStarted(stamp,cue.Id),"playback receipt fixture rejected");Need(!pending.IsCompleted,"playback start completed narration task");Need(narrator.Coordinator.TryFinishSpeech(stamp,cue.Id),"completion receipt fixture rejected");Need(SpinWait.SpinUntil(()=>pending.IsCompleted,1000)&&pending.GetAwaiter().GetResult(),"exact completed cue did not resolve narration task");
                 Need(narrator.VoicePlaybackStartReceipt==priorStart&&narrator.VoicePlaybackCompletionReceipt==priorCompletion,"coordinator software receipts fabricated audio playback receipts");
                 using var canceled=new CancellationTokenSource();stamp=narrator.Coordinator.Stamp;var old=narrator.SpeakCueAsync(stamp,new NarrationCue("fixture:old-voice",authored.Text,NarrationSource.AgentResponse,authored.Language),canceled.Token);canceled.Cancel();Need(SpinWait.SpinUntil(()=>old.IsCompleted,1000)&&old.IsCanceled,"caller cancellation did not cancel narration task");
-                narrator.UserInteraction();var newerStamp=narrator.Coordinator.Stamp;var newer=narrator.SpeakCueAsync(newerStamp,new NarrationCue("fixture:new-voice",authored.Text,NarrationSource.AgentResponse,authored.Language),CancellationToken.None);typeof(NarratorCoordinator).GetMethod("Update",Fields).Invoke(narrator,null);Need(narrator.Coordinator.State.ActiveSpeech?.Id=="fixture:new-voice","stale cancellation canceled newer cue");
-                var rejected=narrator.SpeakCueAsync(newerStamp,new NarrationCue("fixture:busy-voice",authored.Text,NarrationSource.AgentResponse,authored.Language),CancellationToken.None);Need(rejected.IsCompleted&&!rejected.GetAwaiter().GetResult(),"busy narration queued another cue");narrator.UserInteraction();Need(SpinWait.SpinUntil(()=>newer.IsCompleted,1000)&&newer.IsCanceled,"intent supersession did not cancel narration task");report["exact_narration_completion_software_fixture"]=true;report["receipt_fixture_bundled_pcm"]=new JObject{["id"]=authored.Id,["frames"]=recording.Clip.samples,["pcm_sha256"]=recording.PcmSha256,["network_required"]=false};
+                narrator.InterruptVoice();var newerStamp=narrator.Coordinator.Stamp;var newer=narrator.SpeakCueAsync(newerStamp,new NarrationCue("fixture:new-voice",authored.Text,NarrationSource.AgentResponse,authored.Language),CancellationToken.None);typeof(NarratorCoordinator).GetMethod("Update",Fields).Invoke(narrator,null);Need(narrator.Coordinator.State.ActiveSpeech?.Id=="fixture:new-voice","stale cancellation canceled newer cue");
+                var rejected=narrator.SpeakCueAsync(newerStamp,new NarrationCue("fixture:busy-voice",authored.Text,NarrationSource.AgentResponse,authored.Language),CancellationToken.None);Need(rejected.IsCompleted&&!rejected.GetAwaiter().GetResult(),"busy narration queued another cue");narrator.InterruptVoice();Need(SpinWait.SpinUntil(()=>newer.IsCompleted,1000)&&newer.IsCanceled,"intent supersession did not cancel narration task");report["exact_narration_completion_software_fixture"]=true;report["receipt_fixture_bundled_pcm"]=new JObject{["id"]=authored.Id,["frames"]=recording.Clip.samples,["pcm_sha256"]=recording.PcmSha256,["network_required"]=false};
             }finally{SynchronizationContext.SetSynchronizationContext(previous);}
         }
         static void VerifyActivityContinuity(NarratorCoordinator narrator,Camera camera,JObject report){
@@ -76,9 +76,9 @@ namespace RerunXR.Spikes.Editor
             input.SubmitRay(At(),true,4,13.01);var before=narrator.SpherePosition;
             var moved=new Ray(camera.transform.position+Vector3.right*.25f,(before-camera.transform.position).normalized);
             input.SubmitRay(moved,true,4,13.1);Need(Vector3.Distance(narrator.SpherePosition,before)<.00001f,"sphere drag bypassed presentation smoothing");
-            for(int frame=0;frame<30;frame++)narrator.AdvanceVisuals(1f/60,0);
+            for(int frame=0;frame<300;frame++)narrator.AdvanceVisuals(1f/60,0);
             Need(narrator.SpherePosition.x>before.x+.2f,"three-second hold did not drag the sphere");input.SubmitRay(moved,false,4,13.2);
-            for(int frame=0;frame<30;frame++)narrator.AdvanceVisuals(1f/60,0);var placed=narrator.SpherePosition;
+            for(int frame=0;frame<300;frame++)narrator.AdvanceVisuals(1f/60,0);var placed=narrator.SpherePosition;
             for(int frame=0;frame<120;frame++)narrator.AdvanceVisuals(1f/60,0);
             Need(Vector3.Distance(placed,narrator.SpherePosition)<.00001f&&narrator.Coordinator.Stamp.Equals(stamp),"released drag moved or activated voice");
             input.SubmitRay(At(),true,4,20);input.SubmitRay(At(),true,4,23.01);input.CancelCapturedInput();
@@ -163,8 +163,30 @@ namespace RerunXR.Spikes.Editor
             type.GetProperty("Transcribing").SetValue(client,false);Need(narrator.Coordinator.TryTranscriptReady(stamp),"model progress fixture rejected");narrator.ActivateVoice();Need(narrator.Coordinator.IsCurrent(stamp)&&narrator.Coordinator.State.ModelPending,"late stop tap restarted capture after fast transcription");
             SetField("voiceRequestActive",true);SetField("voiceRequestStamp",stamp);SetField("voiceRequestStage","model");SetField("voiceStageDeadline",Time.realtimeSinceStartupAsDouble-1);typeof(NarratorCoordinator).GetMethod("ObserveVoiceProgress",Fields).Invoke(narrator,null);
             Need(narrator.Coordinator.State.LastError!=null&&narrator.StatusCaptionVisible&&!(bool)typeof(NarratorCoordinator).GetField("voiceRequestActive",Fields).GetValue(narrator),"orphaned model progress timed out without a visible error");
-            narrator.UserInteraction();report["stop_tap_preserves_transcribing_and_model_progress"]=true;report["native_finish_and_orphan_progress_have_bounded_errors"]=true;
+            narrator.InterruptVoice();report["stop_tap_preserves_transcribing_and_model_progress"]=true;report["native_finish_and_orphan_progress_have_bounded_errors"]=true;
             void SetField(string name,object value)=>typeof(NarratorCoordinator).GetField(name,Fields).SetValue(narrator,value);
+        }
+        static void VerifyPassiveVoiceInteraction(NarratorCoordinator narrator,JObject report)
+        {
+            narrator.InterruptVoice(fadeSeconds:0);var type=typeof(NarratorCoordinator);var client=(LocalSpeechClient)type.GetField("speech",Fields).GetValue(narrator);var local=typeof(LocalSpeechClient);
+            var stamp=narrator.Coordinator.BeginListening();local.GetProperty("Transcribing").SetValue(client,true);
+            long generation=(long)local.GetField("generation",Fields).GetValue(client);narrator.UserInteraction();
+            Need(narrator.Coordinator.IsCurrent(stamp)&&client.Transcribing&&(long)local.GetField("generation",Fields).GetValue(client)==generation,"passive panel gesture canceled transcription");
+            local.GetProperty("Transcribing").SetValue(client,false);Need(narrator.Coordinator.TryTranscriptReady(stamp),"passive model fixture admission failed");narrator.ShowTranscript("What am I seeing here?");narrator.UserInteraction(new AssistantFocus("ui-moved","Panel moved",AssistantTargetKind.Ui));
+            Need(narrator.Coordinator.IsCurrent(stamp)&&narrator.Coordinator.State.ModelPending&&narrator.UserTranscriptCaptionVisible,"passive selection, gesture or authored focus retirement revoked frozen model/caption");
+            var router=narrator.gameObject.AddComponent<TimelinePointerInput>();router.enabled=false;router.presenter=narrator.GetComponent<WorkspacePresenter>();
+            try{
+                var emptyRay=new Ray(new Vector3(100,100,100),Vector3.up);router.SubmitRay(emptyRay,false,3);router.SubmitRay(emptyRay,true,3);router.SubmitRay(emptyRay,false,3);
+                Need(narrator.Coordinator.IsCurrent(stamp)&&narrator.Coordinator.State.ModelPending&&narrator.UserTranscriptCaptionVisible,"actual empty hand pinch routing revoked the model/question caption");
+            }finally{UnityEngine.Object.DestroyImmediate(router);}
+            report["actual_empty_hand_pointer_press_release_preserves_question"]=true;
+            long receipt=narrator.ModelResponseReceipt;Need(!narrator.RecordModelResponse(stamp),"pending model was credited as complete");
+            narrator.Coordinator.TrySetPhase(stamp,AssistantPhase.Idle);Need(narrator.RecordModelResponse(stamp)&&narrator.ModelResponseReceipt==receipt+1,"completed model receipt missing");
+            Need(narrator.Coordinator.TryStartSpeech(stamp,new NarrationCue("fixture:passive-answer","Answer",NarrationSource.AgentResponse,"en")),"passive answer fixture admission failed");narrator.UserInteraction();
+            Need(narrator.Coordinator.IsCurrent(stamp)&&narrator.Coordinator.State.ActiveSpeech?.Id=="fixture:passive-answer","ordinary UI canceled pending answer");
+            narrator.InterruptVoice(new AssistantFocus("selected-object","Selected object",AssistantTargetKind.Entity),0,AssistantVoiceInterruption.SelectedFocusChanged);
+            Need(!narrator.Coordinator.IsCurrent(stamp)&&narrator.Coordinator.State.ActiveSpeech==null&&!narrator.RecordModelResponse(stamp),"explicit selected focus did not revoke old model/audio receipt");
+            report["passive_ui_preserves_transcription_model_caption_answer_explicit_focus_revokes"]=true;report["completed_model_receipt_stale_and_pending_rejected"]=true;
         }
         static void VerifyPermissionAndBeforeRender(NarratorCoordinator narrator,Camera camera,GameObject root,JObject report)
         {
@@ -172,12 +194,12 @@ namespace RerunXR.Spikes.Editor
             type.GetField("permissionPending",Fields).SetValue(narrator,true);type.GetField("permissionGranted",Fields).SetValue(narrator,false);type.GetField("permissionStamp",Fields).SetValue(narrator,stamp);type.GetField("permissionDeadline",Fields).SetValue(narrator,Time.realtimeSinceStartupAsDouble+90);
             type.GetMethod("OnApplicationFocus",Fields).Invoke(narrator,new object[]{false});Need(narrator.Coordinator.State.Listening&&!narrator.SphereInteractionAllowed,"OS permission focus loss lost its request or left sphere interactive");
             type.GetMethod("OnApplicationFocus",Fields).Invoke(narrator,new object[]{true});Need(narrator.Coordinator.State.Listening,"permission request resumed without its grant");
-            narrator.UserInteraction();type.GetField("permissionPending",Fields).SetValue(narrator,true);type.GetField("permissionStamp",Fields).SetValue(narrator,stamp);type.GetMethod("TryStartPermissionCapture",Fields).Invoke(narrator,null);Need(!(bool)type.GetField("permissionPending",Fields).GetValue(narrator),"obsolete permission callback survived user cancellation");
-            narrator.UserInteraction();narrator.AdvanceVisuals(.016f,0);var point=narrator.SpherePosition;
+            narrator.InterruptVoice();type.GetField("permissionPending",Fields).SetValue(narrator,true);type.GetField("permissionStamp",Fields).SetValue(narrator,stamp);type.GetMethod("TryStartPermissionCapture",Fields).Invoke(narrator,null);Need(!(bool)type.GetField("permissionPending",Fields).GetValue(narrator),"obsolete permission callback survived user cancellation");
+            narrator.InterruptVoice();narrator.AdvanceVisuals(.016f,0);var point=narrator.SpherePosition;
             var focus=new AssistantFocus("fixture:caption-attachment","Fixture",AssistantTargetKind.Ui);narrator.SetAnchor(focus.Id,()=>point);narrator.Coordinator.TrySetFocus(narrator.Coordinator.Stamp,focus,out _);narrator.AdvanceVisuals(.016f,0);narrator.ShowTranscript("Caption attachment fixture");narrator.AdvanceVisuals(.016f,0);
             var caption=root.GetComponentsInChildren<TMP_Text>(true).Single(text=>text.name=="Assistant caption text").transform.parent;
             point+=Vector3.right*.2f;type.GetMethod("BeforeRender",Fields).Invoke(narrator,null);var captionOwner=(NarratorCaptionPresenter)type.GetField("captions",Fields).GetValue(narrator);Need(Vector3.Distance(caption.position,captionOwner.PresentedAnchor)<.00001f,"before-render attachment left captions one presented frame behind sphere");var actualOrb=(NarratorOrbPresenter)type.GetField("orb",Fields).GetValue(narrator);Need(Vector3.Distance(captionOwner.RequestedAnchor,narrator.SpherePosition-Vector3.up*(actualOrb.VisualRadius+NarratorCaptionPresenter.SphereGap))<.00001f,"caption anchor ignores presented sphere radius");
-            point-=Vector3.right*.2f;type.GetMethod("BeforeRender",Fields).Invoke(narrator,null);narrator.UserInteraction(new AssistantFocus("idle","Narrator",AssistantTargetKind.Idle));
+            point-=Vector3.right*.2f;type.GetMethod("BeforeRender",Fields).Invoke(narrator,null);narrator.InterruptVoice(new AssistantFocus("idle","Narrator",AssistantTargetKind.Idle));
             report["permission_focus_request_preserved_cancel_fenced"]=true;report["caption_before_render_attachment"]=true;
         }
         public static void Run()
@@ -193,7 +215,7 @@ namespace RerunXR.Spikes.Editor
             void Capture(string name){foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=29;foreach(var narrative in root.GetComponentsInChildren<NarrativeScreen>(true))NarrativeBackdropFeature.SetLayer(narrative.transform);foreach(var brush in root.GetComponentsInChildren<NarrativeBrushVolume>(true)){EditModeLifecycle.Invoke(brush,"OnEnable");brush.RefreshVisibility();}Canvas.ForceUpdateCanvases();camera.Render();var before=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,target.width,target.height),0,0);pixels.Apply();RenderTexture.active=before;File.WriteAllBytes(Path.Combine(output,name+".png"),pixels.EncodeToPNG());((JArray)report["captures"]).Add(name);}
             try
             {
-                ButtonActivation3DVerification.Verify();AssistantWorkspaceVerification.Check();VerifyCaptureAdmission(narrator,report);VerifyVoiceStopProgress(narrator,report);VerifyPermissionAndBeforeRender(narrator,camera,root,report);
+                ButtonActivation3DVerification.Verify();AssistantWorkspaceVerification.Check();VerifyCaptureAdmission(narrator,report);VerifyVoiceStopProgress(narrator,report);VerifyPassiveVoiceInteraction(narrator,report);VerifyPermissionAndBeforeRender(narrator,camera,root,report);
                 Need(SpeechLanguagePolicy.Resolve("海马体在这里。","en")=="zh","Mandarin reply selected English voice");Need(SpeechLanguagePolicy.Resolve("海马体 hippocampus","zh")=="zh","mixed anatomy label lost Mandarin preference");Need(SpeechLanguagePolicy.Resolve("The robot is highlighted.","zh")=="en","English reply selected Mandarin voice");narrator.Coordinator.OpenSource(1,null);Advance();Need(narrator.PlacementClear,"idle orb has no legal position");Need(Mathf.Abs(narrator.SphereScale-1)<.001f,"idle scale");Capture("idle");
                 var narratorBody=root.GetComponentsInChildren<MeshRenderer>().Single(r=>r.name=="Assistant narrator");
                 var orbParts=narratorBody.GetComponentsInChildren<MeshRenderer>();Need(orbParts.Length==3&&orbParts.All(part=>part.enabled),"persistent glass/core/wisp renderers are missing");
@@ -233,6 +255,9 @@ namespace RerunXR.Spikes.Editor
                 Need(hoverEnergy>beforeHover*1.02,"hover did not visibly lighten sphere materials and rim");Need(hoverWhite>beforeWhite,"hover produced no additional soft white rim pixels");
                 report["hover_region_energy_ratio"]=hoverEnergy/beforeHover;report["hover_white_rim_pixels_before"]=beforeWhite;report["hover_white_rim_pixels_after"]=hoverWhite;router.CancelCapturedInput();
                 VerifySphereDrag(router,narrator,camera,report);router.CancelCapturedInput();
+                // Manual placement intentionally persists after release. This next set
+                // qualifies automatic semantic placement, so leave the manual fixture explicitly.
+                ((NarratorOrbPresenter)typeof(NarratorCoordinator).GetField("orb",Fields).GetValue(narrator)).UseAutomaticPlacement();
                 narrator.Coordinator.BeginListening();Advance();Need(narrator.SphereScale>1.33f&&narrator.SphereScale<1.37f,"selected135percent baseline pulse escaped its restrained range");Capture("selected-software-state");narrator.Coordinator.Cancel();
                 var cue=new NarrationCue("qualification:audio","Software playback envelope fixture",NarrationSource.AgentResponse);
                 Need(narrator.Coordinator.TryStartSpeech(narrator.Coordinator.Stamp,cue),"speech preparation receipt rejected");Need(narrator.Coordinator.TrySpeechPlaybackStarted(narrator.Coordinator.Stamp,cue.Id),"playback fixture receipt rejected");Advance(.65f);var orb=root.GetComponentsInChildren<MeshRenderer>().Single(r=>r.name=="Assistant narrator");Need(orb.sharedMaterial.GetFloat("_Envelope")>.6f,"speaking envelope was not applied");Capture("speaking-software-envelope");
@@ -256,7 +281,7 @@ namespace RerunXR.Spikes.Editor
                 bool wasCapturing=PresentationTime.Capturing;double savedCaptureSeconds=PresentationTime.CaptureSeconds;PresentationTime.Capturing=true;
                 try{
                     var screenCanvas=screen.GetComponent<Canvas>();var screenGroup=screen.GetComponent<CanvasGroup>();var motion=screen.GetComponent<MotionSystem>();var copy=(TMP_Text)typeof(NarrativeScreen).GetField("copy",Fields).GetValue(screen);
-                    void TickScreen(int count=1){for(int i=0;i<count;i++){screen.SendMessage("LateUpdate");PresentationTime.CaptureSeconds+=1.0/30;}}
+                    void TickScreen(int count=1){for(int i=0;i<count;i++){EditModeLifecycle.Invoke(screen,"LateUpdate");PresentationTime.CaptureSeconds+=1.0/30;}}
                     TickScreen(5);Need(!screen.Visible&&!screenCanvas.enabled&&screenGroup.alpha==0&&spoken.Count==0,"initially hidden screen reappeared before Show");
                     int actionCount=0;screen.Show("Would you like to take a quick tour?","BUTTON MUST NOT BE SPOKEN",()=>actionCount++,body:"SECONDARY COPY MUST NOT BE SPOKEN");long firstRevision=screen.NarrationRevision;TickScreen();
                     Need(spoken.SequenceEqual(new[]{"Would you like to take a quick tour?"}),"primary line was delayed or included buttons/secondary text");
@@ -266,9 +291,9 @@ namespace RerunXR.Spikes.Editor
                     screen.BeginNarrationReveal(firstRevision);TickScreen();var partial=GlyphAlphas(copy);Need(screen.RevealStarted&&partial.Max()>0&&partial.Max()<255,"matching playback-start reveal did not begin a gradual glyph fade");VerifyReadingPreservesReveal(screen,copy);
                     TickScreen(16);Need(GlyphAlphas(copy).All(alpha=>alpha==255),"primary glyph reveal did not finish");
                     for(int i=0;i<100;i++)motion.EvaluateAt(i*.02);Advance();Capture("purple-line-only");Need(NarrativeBrushVolume.RefractionVisible,"narrative renderer lifecycle was not registered");Need(pixels.GetPixels32().Count(c=>c.r>100&&c.b>140&&c.b>c.g+20)>40,"purple primary text produced no visible pixels");var localSpeech=(LocalSpeechClient)typeof(NarratorCoordinator).GetField("speech",Fields).GetValue(narrator);
-                    try{typeof(LocalSpeechClient).GetProperty("Ready").SetValue(localSpeech,true);typeof(NarratorCoordinator).GetMethod("Update",Fields).Invoke(narrator,null);Need(!screen.NarrationComplete,"unplayed screen synthesis was declared complete");narrator.UserInteraction();Need(!screen.NarrationComplete,"interrupted screen was falsely marked complete");narrator.Coordinator.BeginListening();Need(!screen.NarrationComplete,"introduction advanced during user question");narrator.Coordinator.Cancel();Need(!screen.NarrationComplete,"canceled question falsely completed unplayed narration");report["interrupted_screen_policy_software_fixture"]=true;VerifyNarrationReceipts(narrator,report);}
+                    try{typeof(LocalSpeechClient).GetProperty("Ready").SetValue(localSpeech,true);typeof(NarratorCoordinator).GetMethod("Update",Fields).Invoke(narrator,null);Need(!screen.NarrationComplete,"unplayed screen synthesis was declared complete");narrator.InterruptVoice();Need(!screen.NarrationComplete,"interrupted screen was falsely marked complete");narrator.Coordinator.BeginListening();Need(!screen.NarrationComplete,"introduction advanced during user question");narrator.Coordinator.Cancel();Need(!screen.NarrationComplete,"canceled question falsely completed unplayed narration");report["interrupted_screen_policy_software_fixture"]=true;VerifyNarrationReceipts(narrator,report);}
                     finally{typeof(LocalSpeechClient).GetProperty("Ready").SetValue(localSpeech,false);}
-                    var screenCue="screen:"+screen.GetInstanceID()+":"+screen.NarrationRevision;var receiptFocus=new AssistantFocus(screenCue,screen.Text,AssistantTargetKind.Ui);
+                    var screenCue=screen.NarrationCueId(screen.NarrationRevision);var receiptFocus=new AssistantFocus(screenCue,screen.Text,AssistantTargetKind.Ui);
                     Need(narrator.Coordinator.TrySetFocus(narrator.Coordinator.Stamp,receiptFocus,out var screenStamp),"screen receipt focus");
                     Need(narrator.Coordinator.TryStartSpeech(screenStamp,new NarrationCue(screenCue,screen.Text,NarrationSource.PurpleScreenLine,"en",screenCue)),"screen receipt cue");
                     Need(narrator.Coordinator.TrySpeechPlaybackStarted(screenStamp,screenCue),"screen playback receipt");TickScreen();Need(actionCount==0,"playback start executed early primary action");

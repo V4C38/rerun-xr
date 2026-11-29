@@ -29,6 +29,10 @@ namespace RerunXR.Spikes.Editor
                 if(work!=null){if(!work.IsCompleted)return;work.GetAwaiter().GetResult();work=null;}
                 var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();if(p==null||p.BundledRecordings.Count==0)return;
                 if(stage==0){PresentationTime.Capturing=true;PresentationTime.CaptureFrameDeltaTime=1f/60;if(p.Onboarding?.Running==true){p.Onboarding.Skip();return;}if(p.Onboarding?.Closing==true)return;var root=Environment.GetEnvironmentVariable("RERUN_XR_UI_EXAMPLE_ROOT");work=p.OpenLocalPackageAsync(Path.Combine(root,ids[index]),CancellationToken.None,true,p.BundledRecordings.Single(e=>e.Id==ids[index]));stage=1;settled=0;return;}
+                // This proof controls source time. Stop intro autoplay before
+                // waiting for a stable prepared frame, then resume explicitly
+                // at the interpolation trial's requested cursor below.
+                if((stage==1||stage==4)&&p.Ready){p.CancelOpeningAutoplay();p.DiscardMenuPlaybackResume();if(p.TimelinePlayingIntent){work=p.Session.SetPlayingAsync(false,CancellationToken.None);return;}}
                 Need(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"presentation failed");if(!p.Ready||!p.motion.ContentReady||((stage==1||stage==4)&&(p.Loading||!p.OpeningComplete)))return;
                 if(stage==4){if(p.ConnectionWizard.PresentationOpen)return;stage=1;settled=0;return;}
                 if(stage==1){if(++settled<8)return;if(p.ConnectionWizard.PresentationOpen){p.ConnectionWizard.CloseMenu();p.DiscardMenuPlaybackResume();stage=4;return;}SixRecordingProof.RequireBound(p,ids[index]);p.CancelOpeningAutoplay();p.DiscardMenuPlaybackResume();if(p.TimelineLoopEnabled)p.ToggleTimelineLoop();var bounds=p.Session.ActiveTimeline.Bounds;long target=ids[index]=="hocap"?300:bounds.Start+5000000000;until=ids[index]=="hocap"?target+2:target+100000000;work=p.Session.SeekAsync(p.Session.ActiveTimeline.name,target,CancellationToken.None,true);stage=2;start=EditorApplication.timeSinceStartup;uploaded=p.points.Motion.UploadedBytes;first=null;return;}

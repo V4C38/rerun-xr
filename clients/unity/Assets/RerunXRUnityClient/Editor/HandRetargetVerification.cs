@@ -84,83 +84,135 @@ namespace RerunXR.Spikes.Editor
             return rest;
         }
 
+        static readonly XRHandJointID[] RigJoints = {
+            XRHandJointID.Wrist,
+            XRHandJointID.IndexProximal, XRHandJointID.IndexIntermediate, XRHandJointID.IndexDistal,
+            XRHandJointID.MiddleProximal, XRHandJointID.MiddleIntermediate, XRHandJointID.MiddleDistal,
+            XRHandJointID.LittleProximal, XRHandJointID.LittleIntermediate, XRHandJointID.LittleDistal,
+            XRHandJointID.RingProximal, XRHandJointID.RingIntermediate, XRHandJointID.RingDistal,
+            XRHandJointID.ThumbMetacarpal, XRHandJointID.ThumbProximal, XRHandJointID.ThumbDistal };
+        static readonly int[] Parent = { -1,0,1,2,0,4,5,0,7,8,0,10,11,0,13,14 };
+        static void Need(bool condition, string reason) { if (!condition) throw new InvalidOperationException(reason); }
+        static bool Finite(Vector3 point) => !float.IsNaN(point.x) && !float.IsNaN(point.y) && !float.IsNaN(point.z) &&
+            !float.IsInfinity(point.x) && !float.IsInfinity(point.y) && !float.IsInfinity(point.z);
+
         public static void Run()
         {
-            var systems = new List<XRHandSubsystem>();
-            SubsystemManager.GetSubsystems(systems);
-            if (systems.Any(system => system.running)) throw new InvalidOperationException("A hand provider is already running.");
-            var descriptors = new List<XRHandSubsystemDescriptor>();
-            SubsystemManager.GetSubsystemDescriptors(descriptors);
+            var systems = new List<XRHandSubsystem>(); SubsystemManager.GetSubsystems(systems);
+            Need(!systems.Any(system => system.running), "A hand provider is already running.");
+            var descriptors = new List<XRHandSubsystemDescriptor>(); SubsystemManager.GetSubsystemDescriptors(descriptors);
             var descriptor = descriptors.Find(item => item.id == Id);
-            if (descriptor == null)
-            {
+            if (descriptor == null) {
                 XRHandSubsystemDescriptor.Register(new XRHandSubsystemDescriptor.Cinfo { id = Id, providerType = typeof(Provider) });
-                SubsystemManager.GetSubsystemDescriptors(descriptors);
-                descriptor = descriptors.Find(item => item.id == Id);
+                SubsystemManager.GetSubsystemDescriptors(descriptors); descriptor = descriptors.Find(item => item.id == Id);
             }
-            var subsystem = descriptor.Create();
-            var root = new GameObject("Hand retarget test", typeof(Camera));
-            var renderer = root.AddComponent<TrackedHandPresentation>();
-            var first = new Mesh();
-            var second = new Mesh();
-            try
-            {
-                renderer.Bind(root.GetComponent<Camera>());
-                subsystem.Start();
-                foreach (var side in new[] { Handedness.Left, Handedness.Right })
-                {
-                    trackingSide = side;
-                    var rig = renderer.SetVerificationPose(side, true);
-                    var skin = rig.GetComponentInChildren<SkinnedMeshRenderer>();
-                    skin.BakeMesh(first);
-                    var bindVertices = first.vertices.Select(skin.transform.TransformPoint).ToArray();
-                    var rest = ReadRestPose(side);
-                    var bindRotations = Enumerable.Repeat(Quaternion.identity, joints.Length).ToArray();
-                    void PoseHands(Quaternion rotation)
-                    {
-                        var wrist = rest[XRHandJointID.Wrist.ToIndex()];
-                        for (int id = (int)XRHandJointID.Wrist; id < (int)XRHandJointID.EndMarker; id++)
-                        {
-                            var joint = (XRHandJointID)id;
-                            var position = wrist + rotation * (rest[joint.ToIndex()] - wrist);
-                            var pose = new Pose(position, rotation * bindRotations[joint.ToIndex()]);
-                            joints[joint.ToIndex()] = XRHandProviderUtility.CreateJoint(side,
-                                XRHandJointTrackingState.Pose, joint, pose, .008f);
-                            if (joint == XRHandJointID.Wrist) rootPose = pose;
+            var subsystem = descriptor.Create(); var root = new GameObject("Hand retarget test", typeof(Camera));
+            var renderer = root.AddComponent<TrackedHandPresentation>(); var baked = new Mesh();
+            int articulatedSamples = 0, malformedSamples = 0; float largestRotationStep = 0, largestVertexStep = 0, rigidError = 0;
+            try {
+                renderer.Bind(root.GetComponent<Camera>()); subsystem.Start(); double clock = 1;
+                foreach (var side in new[] { Handedness.Left, Handedness.Right }) {
+                    trackingSide = side; var rig = renderer.SetVerificationPose(side, true); var skin = rig.GetComponentInChildren<SkinnedMeshRenderer>();
+                    var rest = ReadRestPose(side); var restRotations = RigJoints.Select(id => rig.Find(id.ToString()).localRotation).ToArray();
+                    var rests = RigJoints.Select(id => rest[id.ToIndex()]).ToArray();
+                    var sourceLengths = RigJoints.Select((id, bone) => bone == 0 ? Vector3.Distance(rests[0],(rests[1]+rests[7])*.5f) : Vector3.Distance(rest[id.ToIndex()],rest[(id+1).ToIndex()])).ToArray();
+                    var rotations = Enumerable.Repeat(Quaternion.identity, joints.Length).ToArray();
+                    var positions = (Vector3[])rest.Clone();
+                    XRHand Hand() => side == Handedness.Left ? subsystem.leftHand : subsystem.rightHand;
+                    bool Publish(double advance, XRHandJointID? missing = null, bool fresh = true) {
+                        clock += advance;
+                        for (int id=(int)XRHandJointID.Wrist; id<(int)XRHandJointID.EndMarker; id++) {
+                            var joint=(XRHandJointID)id; var pose=new Pose(positions[joint.ToIndex()],rotations[joint.ToIndex()]);
+                            joints[joint.ToIndex()] = XRHandProviderUtility.CreateJoint(side,missing==joint?XRHandJointTrackingState.None:XRHandJointTrackingState.Pose,joint,pose,.008f);
+                            if(joint==XRHandJointID.Wrist)rootPose=pose;
                         }
                         subsystem.TryUpdateHands(XRHandSubsystem.UpdateType.Dynamic);
-                        renderer.RefreshTrackingVisibility();
+                        return renderer.ApplyVerificationSample(Hand(),clock,fresh);
                     }
-                    PoseHands(Quaternion.identity);
-                    skin.BakeMesh(first);
-                    var firstVertices = first.vertices.Select(skin.transform.TransformPoint).ToArray();
-                    float bindError = 0;
-                    for (int i = 0; i < firstVertices.Length; i++)
-                        bindError = Mathf.Max(bindError, Vector3.Distance(firstVertices[i], bindVertices[i]));
-                    Debug.Log("HAND_RETARGET_BIND_MAX_ERROR " + side + " " + bindError);
-                    if (bindError > .002f)
-                        throw new InvalidOperationException(side + " tracked rest pose does not preserve the bind mesh: " + bindError);
-                    var turn = Quaternion.Euler(23, 47, -18);
-                    PoseHands(turn);
-                    skin.BakeMesh(second);
-                    var secondVertices = second.vertices.Select(skin.transform.TransformPoint).ToArray();
-                    var pivot = rest[XRHandJointID.Wrist.ToIndex()];
-                    float max = 0;
-                    for (int i = 0; i < firstVertices.Length; i++)
-                        max = Mathf.Max(max, Vector3.Distance(secondVertices[i], pivot + turn * (firstVertices[i] - pivot)));
-                    Debug.Log("HAND_RETARGET_RIGID_ROTATION_MAX_ERROR " + side + " " + max);
-                    if (max > .002f) throw new InvalidOperationException(side + " hand deformation changed under rigid tracked rotation: " + max);
+                    Vector3[] Bake() {
+                        skin.BakeMesh(baked); var points=baked.vertices.Select(skin.transform.TransformPoint).ToArray();
+                        Need(points.All(Finite),side+" baked nonfinite vertices");
+                        Need(points.All(point=>Vector3.Distance(point,positions[XRHandJointID.Wrist.ToIndex()])<.65f),side+" exploded mesh bounds"); return points;
+                    }
+                    void Neutral() { positions=(Vector3[])rest.Clone(); rotations=Enumerable.Repeat(Quaternion.identity,joints.Length).ToArray(); }
+                    void Articulate(float curl,float spread,Quaternion turn) {
+                        Neutral(); var wrist=rest[XRHandJointID.Wrist.ToIndex()];
+                        for(int id=(int)XRHandJointID.Wrist;id<(int)XRHandJointID.EndMarker;id++) { var joint=(XRHandJointID)id; positions[joint.ToIndex()]=wrist+turn*(rest[joint.ToIndex()]-wrist);rotations[joint.ToIndex()]=turn; }
+                        var targetRotations=new Quaternion[RigJoints.Length];targetRotations[0]=turn*restRotations[0];
+                        for(int bone=1;bone<RigJoints.Length;bone++) {
+                            int parent=Parent[bone]; var id=RigJoints[bone];
+                            float bend=curl*((bone-1)%3==2?.6f:1);
+                            float splay=parent==0?spread*(bone==1?-1:bone==7?1:bone==10?.5f:0):0;
+                            targetRotations[bone]=targetRotations[parent]*Quaternion.Inverse(restRotations[parent])*restRotations[bone]*Quaternion.Euler(bend,splay,0);
+                            if(parent!=0)positions[id.ToIndex()]=positions[RigJoints[parent].ToIndex()]+targetRotations[parent]*Vector3.forward*sourceLengths[parent];
+                            positions[(id+1).ToIndex()]=positions[id.ToIndex()]+targetRotations[bone]*Vector3.forward*sourceLengths[bone];
+                            rotations[id.ToIndex()]=targetRotations[bone]*Quaternion.Inverse(restRotations[bone]);
+                        }
+                    }
+                    skin.BakeMesh(baked);var bindVertices=baked.vertices.Select(skin.transform.TransformPoint).ToArray();
+                    var wristRest=rest[XRHandJointID.Wrist.ToIndex()];var wristForward=((rests[1]+rests[7])*.5f-wristRest).normalized;
+                    Need(Mathf.Abs(bindVertices.Min(point=>Vector3.Dot(point-wristRest,wristForward))+.06f)<.002f,side+" 60mm cuff changed");
+                    Neutral();Need(!Publish(.02)&&!Publish(.02)&&Publish(.02),side+" validated three-sample shape calibration failed");
+                    var neutralVertices=Bake();Need(neutralVertices.Zip(bindVertices,(a,b)=>Vector3.Distance(a,b)).Max()<.002f,side+" calibration changed bind skin");
+                    var scales=skin.bones.Select(bone=>bone.localScale).ToArray();
+                    var turn=Quaternion.Euler(23,47,-18);Articulate(0,0,turn);Need(Publish(1),side+" rigid pose rejected");
+                    var rotated=Bake();rigidError=Mathf.Max(rigidError,rotated.Select((point,i)=>Vector3.Distance(point,wristRest+turn*(neutralVertices[i]-wristRest))).Max());
+                    Need(rigidError<.002f,side+" rest rigid rotation is not equivariant");
+                    Articulate(0,0,Quaternion.identity);Need(Publish(1),"Return to neutral failed");
+                    var previous=Bake();var previousBones=skin.bones.Select(bone=>bone.localRotation).ToArray();
+                    var triangles=skin.sharedMesh.triangles;
+                    for(int degrees=1;degrees<=110;degrees++) {
+                        Articulate(degrees,0,Quaternion.identity);Need(Publish(1.0/90),side+" plausible curl rejected at "+degrees);var points=Bake();articulatedSamples++;
+                        for(int bone=0;bone<skin.bones.Length;bone++) {
+                            float step=Quaternion.Angle(previousBones[bone],skin.bones[bone].localRotation);largestRotationStep=Mathf.Max(largestRotationStep,step);
+                            Need(step<12,side+" roll discontinuity at curl "+degrees+": "+step);Need((skin.bones[bone].localScale-scales[bone]).sqrMagnitude<1e-10f,side+" proportions changed during curl");
+                            previousBones[bone]=skin.bones[bone].localRotation;
+                        }
+                        float vertexStep=points.Select((point,i)=>Vector3.Distance(point,previous[i])).Max();largestVertexStep=Mathf.Max(largestVertexStep,vertexStep);
+                        Need(vertexStep<.012f,side+" mesh snapped through flexion at "+degrees);
+                        for(int t=0;t<triangles.Length;t+=3) {
+                            int a=triangles[t],b=triangles[t+1],c=triangles[t+2];var before=Vector3.Cross(previous[b]-previous[a],previous[c]-previous[a]);var after=Vector3.Cross(points[b]-points[a],points[c]-points[a]);
+                            // Discard already degenerate triangles; a continuous one-degree motion must not turn a
+                            // substantial surface inside out. This compares consecutive poses, not fixed world normals.
+                            if(before.sqrMagnitude>1e-16f&&after.sqrMagnitude>1e-16f)Need(Vector3.Dot(before.normalized,after.normalized)>-.5f,side+" abrupt triangle inversion at "+degrees);
+                        }
+                        previous=points;
+                    }
+                    Articulate(90,15,Quaternion.identity);Need(Publish(1),"Spread fist rejected");var fist=Bake();
+                    foreach(var rotation in new[]{Quaternion.Euler(90,0,0),Quaternion.Euler(-38,122,71),Quaternion.Euler(0,180,0)}) {
+                        Articulate(90,15,rotation);Need(Publish(1),"Rotated articulated pose rejected");var points=Bake();
+                        rigidError=Mathf.Max(rigidError,points.Select((point,i)=>Vector3.Distance(point,wristRest+rotation*(fist[i]-wristRest))).Max());
+                        Need(rigidError<.002f,side+" articulated rotation changed the hand shape");
+                    }
+                    Articulate(35,-18,Quaternion.identity);Need(Publish(1),"Spread pose rejected");Bake();
+                    // Missing, corrupt and stale finger data retain one complete visual pose briefly, then fade.
+                    var heldPositions=skin.bones.Select(bone=>bone.localPosition).ToArray();
+                    Need(Publish(.05,XRHandJointID.IndexIntermediate)&&renderer.VerificationOpacity(side)==1,"Missing finger did not retain its valid pose for 100ms");malformedSamples++;
+                    Need(skin.bones.Select((bone,i)=>(bone.localPosition-heldPositions[i]).sqrMagnitude).All(error=>error<1e-10f),"Invalid finger partially mutated the rig");
+                    Need(Publish(.10,XRHandJointID.IndexIntermediate)&&renderer.VerificationOpacity(side)>0&&renderer.VerificationOpacity(side)<1,"Missing finger did not fade after 100ms");
+                    Need(!Publish(.06,XRHandJointID.IndexIntermediate),"Missing finger remained visible indefinitely");
+                    Need(Publish(.02),"Valid hand did not recover after missing finger");
+                    positions[XRHandJointID.IndexIntermediate.ToIndex()]=new Vector3(float.NaN,0,0);Need(Publish(.02),"Corrupt finger did not preserve bounded visual fallback");malformedSamples++;Bake();
+                    Articulate(35,-18,Quaternion.identity);Need(Publish(.02),"Finite data failed to recover");
+                    Need(Publish(.05,fresh:false)&&!Publish(.16,fresh:false),"Unchanged stale provider data kept a hand alive");malformedSamples++;
+                    positions[XRHandJointID.Wrist.ToIndex()]=new Vector3(float.NaN,0,0);Need(!Publish(.001)&&renderer.VerificationOpacity(side)==0,"Invalid wrist did not hide immediately");malformedSamples++;
+                    Neutral();Need(!Publish(.02)&&!Publish(.02)&&Publish(.02),"Reacquisition bypassed shape validation or failed");Bake();
+                    // Independent measured pinch fixture, not a synthetic gesture input fed into the app.
+                    var flags=System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic;
+                    var relaxed=(Vector4[])typeof(ReviewTrackedHandPose).GetField("RelaxedPose",flags).GetValue(null);
+                    var pinch=(Vector4[])typeof(ReviewTrackedHandPose).GetField("PinchPose",flags).GetValue(null);
+                    positions[XRHandJointID.Wrist.ToIndex()]=new Vector3(float.NaN,0,0);Publish(.01);
+                    void Measured(Vector4[] data) { Neutral();for(int id=(int)XRHandJointID.Wrist;id<(int)XRHandJointID.EndMarker;id++){var joint=(XRHandJointID)id;var point=(Vector3)data[joint.ToIndex()-XRHandJointID.Wrist.ToIndex()];point.x*=side==Handedness.Left?1:-1;positions[joint.ToIndex()]=point;} }
+                    Measured(relaxed);Need(!Publish(.02)&&!Publish(.02)&&Publish(.02),"Measured hand proportion calibration failed");
+                    Measured(pinch);Need(Publish(1),side+" measured pinch rejected");Bake();
+                    Need(Vector3.Distance(positions[XRHandJointID.IndexTip.ToIndex()],positions[XRHandJointID.ThumbTip.ToIndex()])<.025f,"Measured pinch fixture is not a pinch");articulatedSamples++;
+                    Debug.Log("HAND_RETARGET_ARTICULATED_PASS "+side+" curls=110 spread=fist=pinch rigid=finite stale=missing=wrist_loss=reacquisition");
                 }
-                Debug.Log("RERUN_XR_HAND_RETARGET_PASS anatomical bind pose and tracked joint rigid rotation");
+                var report=new Newtonsoft.Json.Linq.JObject{["result"]="passed",["hands"]=2,["articulated_samples"]=articulatedSamples,["invalid_or_stale_cases"]=malformedSamples,["maximum_bone_step_degrees"]=largestRotationStep,["maximum_vertex_step_m"]=largestVertexStep,["maximum_rigid_error_m"]=rigidError,["asset_weights_unchanged"]=true,["input_modified"]=false};
+                string output=Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"hand-retarget");Directory.CreateDirectory(output);File.WriteAllText(Path.Combine(output,"verification.json"),report.ToString());
+                Debug.Log("RERUN_XR_HAND_RETARGET_PASS "+report.ToString(Newtonsoft.Json.Formatting.None));
             }
-            finally
-            {
-                subsystem.Stop();
-                subsystem.Destroy();
-                UnityEngine.Object.DestroyImmediate(root);
-                UnityEngine.Object.DestroyImmediate(first);
-                UnityEngine.Object.DestroyImmediate(second);
-            }
+            finally {subsystem.Stop();subsystem.Destroy();UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(baked);}
         }
     }
 }

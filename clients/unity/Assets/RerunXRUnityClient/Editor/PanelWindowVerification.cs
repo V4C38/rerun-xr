@@ -33,6 +33,10 @@ namespace RerunXR.Spikes.Editor
         static void VerifyPointerOwnership(TimelinePointerInput pointer, ConnectWizard wizard)
         {
             const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+            var flatRay=new Ray(Vector3.zero,Vector3.forward);
+            var pitched=TimelinePointerInput.PitchHandRay(flatRay,Vector3.right);
+            Need(Mathf.Abs(Vector3.Angle(flatRay.direction,pitched.direction)-35)<.001f&&pitched.direction.y<0,
+                "flat palm ray was not pitched down 35 degrees");
             void Admit()
             {
                 Canvas.ForceUpdateCanvases();
@@ -49,8 +53,13 @@ namespace RerunXR.Spikes.Editor
             }
             TimelinePointerInput.SimulatedPointer Controller(Ray ray,bool held=false) =>
                 new TimelinePointerInput.SimulatedPointer {Tracked=true,Controller=true,Held=held,Ray=ray,Position=ray.origin};
+            double raySampleTime=0;
             void Frame(TimelinePointerInput.SimulatedPointer left,TimelinePointerInput.SimulatedPointer right,Ray eye)
-                => pointer.SimulatePointerFrame(left,right,true,eye);
+            {
+                pointer.SimulatePointerFrame(left,right,true,eye,raySampleTime+=.15);
+                var eyeCursor=pointer.transform.Find("Eye hover cursor");
+                Need(eyeCursor==null||!eyeCursor.gameObject.activeSelf,"Eye hover semantics showed a visual cursor");
+            }
 
             try
             {
@@ -64,7 +73,7 @@ namespace RerunXR.Spikes.Editor
                 left.Ray=At(wizard.transform,new Vector2(0,140));left.Position=left.Ray.origin;
                 Frame(left,right,eye);
                 var earlyLaser=pointer.transform.Find("Left interaction laser")?.GetComponent<LineRenderer>();
-                Need(earlyLaser==null||!earlyLaser.enabled,"laser appeared before the hover delay");
+                Need(earlyLaser==null||!earlyLaser.enabled,"laser appearance did not start contracted");
                 System.Threading.Thread.Sleep(270);Frame(left,right,eye);
                 void CheckLaser(string name, TimelinePointerInput.SimulatedPointer sample, float offset)
                 {
@@ -76,26 +85,39 @@ namespace RerunXR.Spikes.Editor
                         name+" did not begin in front of the input source");
                     Need(Vector3.Distance(line.GetPosition(1),sample.Ray.GetPoint(hit))<.0001f,
                         name+" did not end at the actual hover target");
-                    Need(line.sharedMaterial.color==Color.white,name+" was not white");
+                    Need(Mathf.Abs(line.sharedMaterial.color.a-.35f)<.001f,name+" did not retain 35% opacity");
+                    Need(line.sharedMaterial.renderQueue>4000,name+" did not render above overlay UI");
                     Need(line.widthCurve.Evaluate(0)<.01f && line.widthCurve.Evaluate(.2f)>.9f &&
                         line.widthMultiplier>=.004f,name+" did not taper from a visible start");
                 }
                 CheckLaser("Left interaction laser",left,TimelinePointerInput.ControllerLaserStartOffset);
                 CheckLaser("Right interaction laser",right,TimelinePointerInput.ControllerLaserStartOffset);
                 var hand=left;hand.Controller=false;hand.Ray=new Ray(left.Ray.origin-left.Ray.direction*.2f,left.Ray.direction);hand.Position=hand.Ray.origin;hand.HasTip=true;hand.Tip=hand.Ray.GetPoint(.1f);
+                // Compensate the simulated raw aim, then verify the production 35-degree pitch.
+                var handAim=hand.Ray;hand.Ray=new Ray(handAim.origin,TimelinePointerInput.PitchHandRay(handAim,Vector3.left).direction);
+                var handHead=pointer.presenter.view.transform;
+                var handForward=Quaternion.Euler(0,handHead.eulerAngles.y,0)*Vector3.forward;
+                hand.Position=handHead.position+handForward*.10f-Vector3.up*.65f;
                 Frame(hand,right,eye);
-                CheckLaser("Left interaction laser",hand,TimelinePointerInput.HandLaserStartOffset);
-                hand.Tip=hand.Ray.GetPoint(.30f);
+                Need(!pointer.transform.Find("Left interaction laser").GetComponent<LineRenderer>().enabled,
+                    "resting lap hand retained its laser while its ray crossed UI");
+                hand.Position=handHead.position+handForward*.35f-Vector3.up*.30f;
+                Frame(hand,right,eye);System.Threading.Thread.Sleep(150);Frame(hand,right,eye);
+                var pitchedHand=hand;pitchedHand.Ray=handAim;
+                CheckLaser("Left interaction laser",pitchedHand,.10f);
+                hand.Tip=handAim.GetPoint(.30f);
                 Frame(hand,right,eye);
-                CheckLaser("Left interaction laser",hand,.30f+TimelinePointerInput.HandLaserClearance);
-                var nearDistance=pointer.NearestUiDistance(hand.Ray);
-                hand.Ray=new Ray(hand.Ray.GetPoint(nearDistance-.20f),hand.Ray.direction);
-                hand.Position=hand.Ray.origin;hand.Tip=hand.Ray.GetPoint(.10f);
+                CheckLaser("Left interaction laser",pitchedHand,.10f);
+                var nearDistance=pointer.NearestUiDistance(handAim);
+                hand.Ray=new Ray(handAim.GetPoint(nearDistance-.07f),hand.Ray.direction);
+                hand.Tip=hand.Ray.GetPoint(.10f); // Wrist stays deliberately extended while aiming at a nearer target.
                 Frame(hand,right,eye);
                 var nearLine=pointer.transform.Find("Left interaction laser").GetComponent<LineRenderer>();
                 var nearCursor=pointer.transform.Find("Left interaction cursor");
-                Need(!nearLine.enabled&&nearCursor.gameObject.activeSelf,
-                    "laser entered the hand when a target was closer than the hand clearance");
+                Need(nearLine.enabled&&nearCursor.gameObject.activeSelf&&Vector3.Distance(nearLine.GetPosition(0),nearLine.GetPosition(1))>.011f,
+                    "near-target change snapped the visual tip to the direct hit");
+                Need(Vector3.Distance(nearCursor.position,nearLine.GetPosition(1))<.00001f,
+                    "visible tip detached from the rendered beam endpoint");
                 Frame(left,right,eye);
                 left.Held=true;Frame(left,right,eye);
                 CheckLaser("Left interaction laser",left,TimelinePointerInput.ControllerLaserStartOffset);
@@ -107,26 +129,27 @@ namespace RerunXR.Spikes.Editor
                 foreach(var name in new[]{"resource-cache","interaction-mode","background"})
                 {
                     var surface=wizard.ContentFrame.Find(name)?.GetComponent<Graphic>();
-                    Need(surface!=null&&surface.color==theme.hover,
-                        "simultaneous eye and hand/controller hover lost the menu highlight for "+name);
+                    var expected=name=="resource-cache"?ControlHover.Blend(theme.title,theme.hover,.5f):theme.hover;
+                    Need(surface!=null&&surface.color==expected,
+                        "simultaneous eye and hand/controller hover has wrong strength for "+name);
                 }
                 left.Held=true;Frame(left,right,eye);
-                Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==InteractionMode.EyePinchOnly,"same-source controller click did not change interaction mode");
+                Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==InteractionMode.HandControllerOnly,"same-source controller click did not cycle interaction mode");
                 Admit();
                 right.Held=true;Frame(left,right,eye);
-                Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==InteractionMode.EyePinchOnly,"competing held controller activated during another capture");
+                Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==InteractionMode.HandControllerOnly,"competing held controller activated during another capture");
                 left.Held=false;Frame(left,right,eye);
                 Frame(left,right,eye);
-                Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==InteractionMode.EyePinchOnly,"competing controller activated after owner release without its own release");
+                Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==InteractionMode.HandControllerOnly,"competing controller activated after owner release without its own release");
                 right.Held=false;Frame(left,right,eye);
                 InteractionModeSettings.Mode=InteractionMode.Both;
                 Admit();Frame(left,right,eye);
                 right.Ray=Control("interaction-mode");right.Position=right.Ray.origin;
                 right.Held=true;Frame(left,right,eye);
-                Need(InteractionModeSettings.Mode==InteractionMode.EyePinchOnly&&wizard.Page=="settings",
+                Need(InteractionModeSettings.Mode==InteractionMode.HandControllerOnly&&wizard.Page=="settings",
                     "fresh competing-controller press failed after release");
                 Admit();Frame(left,right,eye);
-                Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==InteractionMode.EyePinchOnly,
+                Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==InteractionMode.HandControllerOnly,
                     "a held press activated another control after changing modes");
                 right.Held=false;Frame(left,right,eye);
 
@@ -139,6 +162,11 @@ namespace RerunXR.Spikes.Editor
                 Frame(left,right,eye);
                 left.Held=true;Frame(left,right,eye);
                 Need(wizard.Page=="resource-cache","eye fallback did not activate when the pressing source missed");
+                Need(pointer.EyeGestureActive,"eye fallback did not retain its capture provenance");
+                foreach(var name in new[]{"Left interaction laser","Right interaction laser"}) {
+                    var suppressed=pointer.transform.Find(name)?.GetComponent<LineRenderer>();
+                    Need(suppressed==null||!suppressed.enabled,"active eye capture retained a hand laser");
+                }
                 left.Held=false;Frame(left,right,eye);
 
                 wizard.ShowSettings();
@@ -198,10 +226,122 @@ namespace RerunXR.Spikes.Editor
             driver.SetReducedMotion(false);
             HeadDirection(Quaternion.Euler(0,80,0)*Vector3.forward);Tick();Need(Quaternion.Angle(initial,anchor.transform.rotation)<60,"facing snapped");Settle();
             Need(Mathf.Abs(Vector3.Dot(anchor.transform.up,Vector3.up)-1)<.001f,"panel pitched or rolled");
+            var originalHeadRotation=camera.transform.rotation;
+            camera.transform.rotation=Quaternion.Euler(28,42,65);anchor.ResetFacing();Settle();
+            Need(Vector3.Dot(anchor.transform.up,Vector3.up)>.99999f,"head roll tilted the UI surface");
+            var fields=BindingFlags.Instance|BindingFlags.NonPublic;
+            var freeField=typeof(PanelGrabAnchor).GetField("free",fields);var heldField=typeof(PanelGrabAnchor).GetField("heldRotation",fields);
+            var originalFree=freeField.GetValue(anchor);var originalHeld=heldField.GetValue(anchor);
+            try{freeField.SetValue(anchor,true);heldField.SetValue(anchor,Quaternion.Euler(25,47,55));anchor.ResetFacing();Settle();Need(Vector3.Dot(anchor.transform.up,Vector3.up)>.99999f,"restored free panel kept a sideways button baseline");}
+            finally{freeField.SetValue(anchor,originalFree);heldField.SetValue(anchor,originalHeld);camera.transform.rotation=originalHeadRotation;}
             workspace.transform.position=Vector3.zero;camera.transform.position=new Vector3(0,1.65f,0);anchor.ReloadSavedOffset();anchor.ResetFacing();Tick();
         }
 
-        static void VerifySourceVisibility(MotionSystem workspace,TablePanelRenderer table,PanelWindowController window,RerunTheme theme)
+        static void VerifyRoutedSourceClicks(WorkspacePresenter presenter,ReplayWorkspacePanels browser,PanelWindowController window,RerunTheme theme)
+        {
+            const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+            var previous=presenter.WorkspacePanels;var previousNavigation=presenter.NavigationMenu;var previousMode=InteractionModeSettings.Mode;
+            var input=browser.gameObject.AddComponent<TimelinePointerInput>();input.enabled=false;input.presenter=presenter;
+            var frame=browser.Chrome.transform;
+            frame.position=presenter.view.transform.position+new Vector3(-.6f,-.1f,1.2f);
+            frame.rotation=Quaternion.identity;frame.localScale=Vector3.one*.000625f;
+            frame.GetComponent<Canvas>().enabled=true;frame.GetComponent<CanvasGroup>().alpha=1;
+            typeof(PanelWindowController).GetField("standalone",flags).SetValue(browser.Chrome.GetComponent<PanelWindowController>(),true);
+            Set(presenter,"WorkspacePanels",browser);
+            var icons=(List<Image>)typeof(ReplayWorkspacePanels).GetField("visibilityIcons",flags).GetValue(browser);
+            var fills=(List<RoundedPanelGraphic>)typeof(ReplayWorkspacePanels).GetField("rowFills",flags).GetValue(browser);
+            var row=browser.SourceRowRect(0);var label=new Vector2(row.x+180,row.center.y);var icon=new Vector2(row.x+32,row.center.y);
+            var wrist=presenter.view.transform.position+new Vector3(-.15f,-.3f,.35f);
+            double sampledSeconds=0;
+            Ray Aim(Vector2 point)=>new Ray(wrist,(frame.TransformPoint(point)-wrist).normalized);
+            void Frame(Vector2 point,bool held,bool tracked=true)
+            {
+                var aim=Aim(point);
+                // Production pitches in the palm frame. Invert that same local
+                // rotation, including its right axis, for off-axis UI targets.
+                var palm=Quaternion.LookRotation(aim.direction,Vector3.up)*Quaternion.AngleAxis(-TimelinePointerInput.HandLaserPitchDegrees,Vector3.right);
+                var hand=new TimelinePointerInput.SimulatedPointer{Tracked=tracked,Held=held,Position=wrist,Right=palm*Vector3.right,
+                    Ray=new Ray(aim.origin,palm*Vector3.forward)};
+                sampledSeconds+=.15; // Isolate routing geometry from the separately tested temporal filter.
+                input.SimulatePointerFrame(hand,default,true,Aim(browser.SourceRowRect(1).center),sampledSeconds);
+            }
+            void Admit()
+            {
+                Canvas.ForceUpdateCanvases();
+                foreach(var guard in browser.GetComponentsInChildren<ButtonActivationGuard>(true))
+                {
+                    if(!Application.isPlaying)EditModeLifecycle.Invoke(guard,"OnEnable");
+                    Invoke(guard,"LateUpdate");
+                    typeof(ButtonActivationGuard).GetField("appeared",flags).SetValue(guard,Time.realtimeSinceStartupAsDouble-1);
+                }
+            }
+            void Visible(bool visible,string message)
+            {
+                Need(browser.SourceVisible(1)==visible&&!browser.SourceVisible(2),message+" source membership");
+                Need(window.SourceContentVisible==visible,message+" rendered table admission");
+                Need(visible||!window.GetComponent<MotionSystem>().requested,message+" hidden table retained render request");
+                Need(icons[0].sprite==theme.Icon(visible?PanelIcon.Visible:PanelIcon.Hidden),message+" rendered eye icon");
+            }
+            try
+            {
+                InteractionModeSettings.Mode=InteractionMode.Both;
+                Frame(label,false);Admit();
+                Need(input.LastSource==3&&input.LastTargetKind==3,"hand source did not route to the recorded-entity browser");
+                Need(browser.RaycastDistance(input.LastRay,out var labelDistance)&&
+                    browser.SourceRowRect(0).Contains((Vector2)frame.InverseTransformPoint(input.LastRay.GetPoint(labelDistance))),
+                    "production palm ray did not intersect the expected source row before pinch");
+                // Real routed hand frames include pinch jitter; eye hover stays on another row.
+                foreach(float jitter in new[]{-25f,25f})
+                {
+                    Frame(label,true);Need(browser.Captured&&input.LastTargetKind==3&&!input.EyeGestureActive,"source row did not capture its hand pinch");
+                    Frame(label+Vector2.up*jitter,true);Frame(label,false);
+                    Visible(jitter>0,"label pinch with sub-drag jitter");
+                }
+                Frame(icon,true);Frame(icon,false);Visible(false,"eye-icon pinch");
+                Frame(icon,true);Frame(icon,false);Visible(true,"eye-icon restore");
+                // Introduce the real wrist navigation surface across an existing
+                // source capture. The original owner must receive its release.
+                var navigation=browser.gameObject.AddComponent<AppNavigationPanel>();
+                navigation.Initialize(theme,presenter.view,()=>false,()=>{throw new InvalidOperationException("Captured source pinch activated wrist navigation");});
+                Set(presenter,"NavigationMenu",navigation);
+                Frame(label,true);
+                var surface=typeof(AppNavigationPanel).GetField("left",flags).GetValue(navigation);
+                var surfaceFlags=flags|BindingFlags.Public;var surfaceType=surface.GetType();
+                surfaceType.GetField("Visible",surfaceFlags).SetValue(surface,true);
+                var navigationRoot=(Transform)surfaceType.GetField("Root",surfaceFlags).GetValue(surface);
+                navigationRoot.position=Aim(label).GetPoint(.3f);navigationRoot.rotation=Quaternion.identity;
+                var reveal=(PanelReveal)surfaceType.GetField("Reveal",surfaceFlags).GetValue(surface);
+                reveal.SetVisible(true);reveal.Apply(90,1);navigationRoot.localScale=Vector3.one*(.024f/90);
+                // Reveal is top anchored; place it after applying its geometry.
+                navigationRoot.position=Aim(label).GetPoint(.3f);
+                Need(navigation.RaycastDistance(Aim(label),out _),"navigation-overlap fixture missed its real surface");
+                Frame(label,true);Frame(label,false);
+                Need(!browser.Captured,"overlapping navigation swallowed the source release");Visible(false,"source release through navigation overlap");
+                Set(presenter,"NavigationMenu",previousNavigation);UnityEngine.Object.DestroyImmediate(navigation);
+                Frame(icon,true);Frame(icon,false);Visible(true,"restore after navigation overlap");
+                foreach(float drag in new[]{-80f,80f})
+                {
+                    Frame(label,true);Frame(label+Vector2.up*drag,true);Frame(label,false);
+                    Visible(true,"deliberate scroll at list boundary must cancel click");
+                }
+                ButtonActivationGuard.Rearm(fills[0]);
+                var rowGuard=fills[0].GetComponent<ButtonActivationGuard>();
+                Need(!rowGuard.Admitted,"rearmed row was already admitted");
+                Need(ButtonActivationGuard.Blocks(Aim(label),input.NearestUiDistance(Aim(label))),"unadmitted row did not block its actual hand ray");
+                Frame(label,true);Need(input.WaitingForInputRelease&&!browser.Captured,"early row pinch bypassed admission or captured");Frame(label,false);
+                Visible(true,"newly visible row rejects early press");Admit();
+                Frame(label,true);Frame(label,false);Visible(false,"fresh press after admission");
+                Frame(label,true);Frame(label,true,false);Frame(label,false);Visible(false,"tracking loss cancels pending toggle");
+                Frame(label,true);Frame(label,false);Visible(true,"fresh pinch after tracking recovery");
+                Debug.Log("RERUN_XR_ROUTED_SOURCE_CLICK_PASS hand label and eye icon, +/- pinch jitter, bounded scroll, admission, tracking cancellation, actual table and icon visibility");
+            }
+            finally
+            {
+                input.EndSimulatedPointerFrames();UnityEngine.Object.DestroyImmediate(input);
+                Set(presenter,"WorkspacePanels",previous);Set(presenter,"NavigationMenu",previousNavigation);InteractionModeSettings.Mode=previousMode;
+            }
+        }
+        static void VerifySourceVisibility(WorkspacePresenter presenter,MotionSystem workspace,TablePanelRenderer table,PanelWindowController window,RerunTheme theme)
         {
             var node=new GameObject("Source and view visibility regression");node.transform.SetParent(workspace.transform);
             var browser=node.AddComponent<ReplayWorkspacePanels>();browser.Initialize(theme);browser.SetAnchor(workspace.transform);
@@ -215,6 +355,7 @@ namespace RerunXR.Spikes.Editor
             Need(!window.Closed&&!window.SourceContentVisible&&browser.HiddenViewCount==0,"source hide became a persistent window close");
             browser.SetSourceVisible(1,true);
             Need(window.SourceContentVisible&&browser.SourceVisible(1)&&browser.HiddenViewCount==0,"source restore retained a hidden view");
+            VerifyRoutedSourceClicks(presenter,browser,window,theme);
             window.Close();Need(browser.HiddenViewCount==1,"explicit close did not hide its own view");
             browser.SetSourceVisible(1,false);browser.SetSourceVisible(1,true);
             Need(window.Closed&&browser.HiddenViewCount==1,"source restore reopened an explicitly closed view");
@@ -320,6 +461,17 @@ namespace RerunXR.Spikes.Editor
                 PanelWindowController.UpdateHover(chromePointers);
                 Need(dragGraphic.color==theme.hover&&leftGraphic.color==theme.hover,
                     "different pointers did not simultaneously highlight the move and resize handles");
+                PanelWindowController.UpdateHover(new[]{
+                    new ControlHover.Pointer(At(table.transform,window.MoveRect.center),false,float.PositiveInfinity,.5f),
+                    new ControlHover.Pointer(At(table.transform,window.LeftResizeRect.center),false,float.PositiveInfinity,1)
+                });
+                Need(dragGraphic.color==ControlHover.Blend(theme.textSubdued,theme.hover,.5f)&&leftGraphic.color==theme.hover,
+                    "eye chrome hover was not half strength beside a full hand hover");
+                PanelWindowController.UpdateHover(new[]{
+                    new ControlHover.Pointer(At(table.transform,window.MoveRect.center),false,float.PositiveInfinity,.5f),
+                    new ControlHover.Pointer(At(table.transform,window.MoveRect.center),false,float.PositiveInfinity,1)
+                });
+                Need(dragGraphic.color==theme.hover,"same-target hand hover was weakened by eye hover");
                 PanelWindowController.UpdateHover(At(table.transform,window.MoveRect.center),float.PositiveInfinity);
                 Need(dragGraphic.color==theme.hover&&leftGraphic.color!=theme.hover,
                     "single-pointer chrome update retained a stale handle highlight");
@@ -352,7 +504,7 @@ namespace RerunXR.Spikes.Editor
                 Need(window.Hit(At(window.ControlFrame,window.RestoreRect.center),out kind,out _)&&kind==PanelWindowController.Handle.Restore,"collapsed strip cannot restore");
                 window.Pointer(At(window.ControlFrame,window.RestoreRect.center),true,true);Need(!window.Minimized&&tableObject.GetComponent<Canvas>().enabled,"restore left content hidden");
                 window.Close();Need(window.Closed&&!window.ContentInteractive,"close retained interactive content");window.Open();Need(!window.Closed&&tableObject.GetComponent<Canvas>().enabled,"registry reopen failed");
-                VerifyClosingReveal(window,driver);VerifySourceVisibility(workspace,table,window,theme);VerifySourceResetOwnership(window,driver);
+                VerifyClosingReveal(window,driver);VerifySourceVisibility(presenter,workspace,table,window,theme);VerifySourceResetOwnership(window,driver);
                 VerifyFacing(anchor,driver,workspace,camera,window);
                 driver.SetReducedMotion(true);camera.transform.position=new Vector3(0,1.65f,0);
                 var tables=(Dictionary<uint,TablePanelRenderer>)typeof(WorkspacePresenter).GetField("tablePanels",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(presenter);tables.Add(0,table);
@@ -380,13 +532,16 @@ namespace RerunXR.Spikes.Editor
                 try
                 {
                     InteractionModeSettings.Mode=InteractionMode.Both;
-                    foreach(var mode in new[]{InteractionMode.EyePinchOnly,InteractionMode.HandControllerOnly,InteractionMode.Both})
+                    foreach(var mode in new[]{InteractionMode.HandControllerOnly,InteractionMode.EyePinchOnly,InteractionMode.Both})
                     {
                         wizard.ShowSettings();
                         Need(wizard.TryControlRect("interaction-mode",out var selector),"interaction selector missing");
                         var selectorRay=At(wizard.transform,selector.center);
-                        Need(wizard.Pointer(selectorRay,true,true),"interaction toggle failed");
-                        Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==mode,"interaction toggle did not cycle on settings page");
+                        int navigationDepth=((System.Collections.ICollection)typeof(ConnectWizard).GetField("navigation",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(wizard)).Count;
+                        Need(wizard.Pointer(selectorRay,true,true),"interaction cycle failed");
+                        Need(wizard.Page=="settings"&&InteractionModeSettings.Mode==mode,"interaction button cycle order or persistence differs");
+                        Need(((System.Collections.ICollection)typeof(ConnectWizard).GetField("navigation",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(wizard)).Count==navigationDepth,"interaction cycle changed navigation history");
+                        foreach(var choice in new[]{InteractionMode.Both,InteractionMode.HandControllerOnly,InteractionMode.EyePinchOnly})Need(!wizard.TryControlRect("interaction-mode-"+(int)choice,out _),"interaction submenu remains");
                         wizard.Release();
                     }
                 }

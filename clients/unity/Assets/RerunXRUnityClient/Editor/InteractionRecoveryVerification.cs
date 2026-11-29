@@ -94,8 +94,8 @@ namespace RerunXR.Spikes.Editor
                 spatial.Initialize(center,0,.3f,Vector3.zero,1);manip.ApplyTrackedHands(l,false,r,false);
                 var observe=typeof(WorkspaceManipulator).GetMethod("ObserveGripRelease",BindingFlags.Instance|BindingFlags.NonPublic);
                 var apply=typeof(WorkspaceManipulator).GetMethod("ApplyAcceptedHands",BindingFlags.Instance|BindingFlags.NonPublic);
-                observe.Invoke(manip,new object[]{true,true,true,true});apply.Invoke(manip,new object[]{l,true,r,false,null,null});
-                observe.Invoke(manip,new object[]{true,true,true,true});apply.Invoke(manip,new object[]{l,true,r,true,null,null});
+                observe.Invoke(manip,new object[]{true,true,true,true});apply.Invoke(manip,new object[]{l,true,r,false,null,null,false});
+                observe.Invoke(manip,new object[]{true,true,true,true});apply.Invoke(manip,new object[]{l,true,r,true,null,null,false});
                 Need(!manip.Scaling&&manip.HandCaptured(true)&&!manip.HandCaptured(false),"Pre-held unadmitted partner entered gesture");
                 manip.ApplyTrackedHands(l,true,r,false);manip.ApplyTrackedHands(l,true,r,true);
                 Need(manip.Scaling&&manip.HandCaptured(false),"Fresh second press after rejection did not join");manip.Release();

@@ -34,6 +34,7 @@ namespace RerunXR.Client.Assistant
             switch(operation)
             {
                 case "catalog":Arguments(args);value=(JObject)source["catalog"]!;break;
+                case "overview":Arguments(args);value=Overview();break;
                 case "coverage":Arguments(args);value=(JObject)source["coverage"]!;break;
                 case "exploration_guide":Arguments(args);value=AssistantRecordingGuide.Build(source,registration.Resource);break;
                 case "preparation_status":Arguments(args);value=new JObject{["status"]="available",["semantic_status"]=source["catalog"]!["semantic_status"]?.DeepClone()};break;
@@ -48,6 +49,32 @@ namespace RerunXR.Client.Assistant
                 default:throw new NotSupportedException("Unsupported local recording operation");
             }
             cancellation.ThrowIfCancellationRequested();return Bind(value);
+        }
+        // Built from the already verified immutable companion, not an authored answer.
+        // This evidence is supplied before the first model request so an ordinary overview
+        // does not need serial guide/catalog/inspect round trips.
+        JObject Overview()
+        {
+            var result=new JObject{["format"]="rerun-xr-recording-overview/1",["ok"]=true,
+                ["scope"]="Source metadata and semantic evidence, not proof that any entity is currently visible. Use current presentation receipts for visibility claims.",
+                ["entities"]=new JArray(),["source_evidence"]=new JArray(),["background_evidence"]=new JArray(),
+                ["coverage"]=source["catalog"]!["coverage"]?.DeepClone()};
+            var entities=(JArray)result["entities"]!;var evidence=(JArray)result["source_evidence"]!;
+            bool Fits(JArray target,JToken value){target.Add(value.DeepClone());if(Encoding.UTF8.GetByteCount(result.ToString(Formatting.None))<=23552)return true;target.RemoveAt(target.Count-1);return false;}
+            var background=(JArray)result["background_evidence"]!;
+            foreach(var row in ((JArray)source["knowledge"]!).OfType<JObject>().Where(row=>(string?)row["scope"]!="deterministic_motion_interval").Take(8))Fits(background,row);
+            foreach(var row in ((JArray)source["catalog"]!["entities"]!).OfType<JObject>().Take(16))
+            {
+                string? reference=(string?)row["ref"];
+                var item=(JObject)row.DeepClone();
+                var inspection=reference==null?null:source["inspect"]![reference] as JObject;
+                if(inspection?["aliases"] is JArray aliases)item["aliases"]=new JArray(aliases.Take(12).Select(value=>value.DeepClone()));
+                if(!Fits(entities,item))break;
+                // Entity object metadata contains provenance and interpretation limits;
+                // omit potentially large relations, payloads and numerical histories.
+                if(inspection?["object"] is JObject metadata)Fits(evidence,new JObject{["ref"]=reference,["object"]=metadata.DeepClone()});
+            }
+            return result;
         }
         internal static string Text(JObject args,string key,int maximum)
         {if(args[key]?.Type!=JTokenType.String)throw new ArgumentException("Missing query text: "+key);var value=(string)args[key]!;if(string.IsNullOrWhiteSpace(value)||Encoding.UTF8.GetByteCount(value)>maximum)throw new ArgumentException("Query text exceeds bound");return value;}

@@ -10,6 +10,28 @@ Private user-review builds with live voice use `scripts/dev run -- python3
 scripts/verify-ui.py --android --private-voice`. This mode requires the configured
 local credential, verifies its packaged resource and runs an uncached live voice
 chain; public CI and public APKs remain credential-free.
+
+For a private HMD review, always pass `--private-voice` explicitly when producing
+its final APK. A later public package can replace the APK at the same path;
+old private-voice receipts do not qualify that replacement. Match each receipt's
+APK SHA256 to the artifact being installed.
+
+The physical headset voice gate accepts a separate ADB server, including the
+isolated server used when another Android app holds the default connection:
+
+```sh
+scripts/dev run -- python3 scripts/verify-private-voice-device.py \
+  --serial PB3310PGL7221010G --adb-port 5038 \
+  --apk /path/to/qualified-private.apk --existing-install \
+  --normal-flow --output /path/to/normal-voice-observation.json
+```
+
+The gate verifies the exact installed APK and observes normal sphere activation,
+actual speech, transcription, model response, captions and completed playback.
+It requires the wearer to speak; the default automated microphone/provider smoke
+alone does not qualify normal spoken interaction. Omit `--existing-install` to
+install the selected APK using the same ADB server before qualification.
+
 For a separately materialized recording selection, pass `--selection-root`
 with the same output directory used by the preparation pipeline, or set
 `RERUN_XR_SELECTION_ROOT`. The replay suites and APK inspection use that one
@@ -69,11 +91,11 @@ Playback loop is one app-session setting shared by both timelines, initially
 off; it repeats the full finite recording and preserves speed. Source/timeline
 changes, pending seeks, pause and ineligible sources reset its restart latch.
 
-Recorded entities uses the complete catalogue plus current contributors, retaining
-original IDs. Inactive rows show “No current presentation” and no eye toggle.
+Recorded entities displays only current contributors with a visibility eye toggle,
+retaining original IDs. Catalogue-only rows without a current presentation are omitted.
 Available panel height determines row count (normally eight with three/four
 windows, at most 32 recycled rows). Contextual Page up/down buttons and range text
-reach the remaining entries. Tests cover complete catalogue coverage, page bounds,
+reach the remaining entries. Tests cover actionable-only counts and paging, page bounds,
 resize, source switching and visibility actions. Optional controls occupy space
 only while shown. This is separate from the five-recordings-per-page host browser.
 

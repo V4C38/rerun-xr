@@ -15,7 +15,10 @@ class FakeNarrator {public void UserInteraction(){}}
 class FakePresenter {public FakeOnboarding Onboarding;public bool Ready=true;public FakeSession Session;public long SourcePresentationRequest;public FakeNarrator AssistantNarrator;}
 class FakeMap {public float ScaleGatePreview;public void SetInteraction(bool a,bool b){}}
 class GrabActor {
+ public bool EyeGestureCaptured=>one&&handCaptureUsesEye;
+ public void EyeHands(Vector3 l,bool a,Vector3 r,bool b,Vector3 point){ObserveGripRelease(true,a,true,b);ApplyAcceptedHands(l,a,r,b,false,point,true);}
  public MotionSystem motion;FakePresenter presenter;FakeMap mapBase=new();public bool Hovered;
+ bool handCaptureUsesEye;
  bool one,two,activeLeft,activeRight,primaryLeft,rejectedHeldLeft,rejectedHeldRight;
  bool previousHeldLeft,previousHeldRight,freshLeft,freshRight,scaleSoundPlayed,scaleUnlocked,detentReady;
  Vector3 anchor,rootStart,pairStart,grabRelative,grabWorld,lastGrabWorld,platformGrabRelative,contentOffsetStart;
@@ -27,7 +30,7 @@ class GrabActor {
  WorkspaceGrabRegion RegionAt(Vector3 point,bool? selected)=>selected==true?WorkspaceGrabRegion.Edge:WorkspaceGrabRegion.Center;
  public event Action Released,GrabStarted,ScaleStarted;
  public GrabActor(WorkspaceSpatialPresentation owner){motion=new MotionSystem{SpatialPresentation=owner};}
- public void Release(){one=two=activeLeft=activeRight=motion.manipulating=false;scaleSoundPlayed=false;Released?.Invoke();}
+ public void Release(){handCaptureUsesEye=false;one=two=activeLeft=activeRight=motion.manipulating=false;scaleSoundPlayed=false;Released?.Invoke();}
  void InvalidateSourceCapture()=>Release();
  static bool Finite(float v)=>!float.IsNaN(v)&&!float.IsInfinity(v);
  static bool Finite(Vector3 v)=>Finite(v.x)&&Finite(v.y)&&Finite(v.z);
@@ -93,6 +96,10 @@ class Program {
   tinyActor.ApplyTrackedHands(new Vector3(.1f,0,0),true,new Vector3(.4f,0,0),true,false,new Vector3(.1f,0,0));
   tinyActor.ApplyTrackedHands(new Vector3(-.075f,0,0),true,new Vector3(.575f,0,0),true,false);
   Need(tiny.ContentScale==float.Epsilon*2&&!float.IsNaN(tiny.ContentOffset.x),"smallest-positive relative scale lost finite grab state");
+  var eyeOwner=new WorkspaceSpatialPresentation();eyeOwner.Initialize(c,0,.3f,pivot,4);Frame(eyeOwner,4,0,true,out origin,out rotation,out size);
+  var eyeActor=new GrabActor(eyeOwner);eyeActor.EyeHands(p,true,p+Vector3.right*.3f,false,p);Need(eyeActor.EyeGestureCaptured,"eye admission lost provenance");
+  eyeActor.ApplyTrackedHands(p,true,p+Vector3.right*.3f,true,false);Need(eyeActor.EyeGestureCaptured,"joining second hand lost eye provenance");
+  eyeActor.ApplyTrackedHands(p,false,p+Vector3.right*.3f,false);Need(!eyeActor.EyeGestureCaptured,"released eye gesture retained provenance");
   Console.WriteLine("PASS actual hand+spatial owners: off-center yaw/scale, PIN admission, join/leave anchor, presented interpolation, consecutive4→8→16→32→64, shown-scale acquisition, circle rim pivot, tiny positive scale");
  }
 }

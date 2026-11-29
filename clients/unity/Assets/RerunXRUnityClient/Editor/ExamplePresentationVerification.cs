@@ -20,6 +20,7 @@ namespace RerunXR.Spikes.Editor
                 foreach(var id in new[]{"go2-moving","ur5-hanoi","nuscenes","hocap","openneuro-mri","mast3r-slam","go2-moving","hocap","openneuro-mri"}){var profile=ExampleIntroduction.For(id);screen.Show(profile.Title,"Continue",()=>{},withHero:true);hero.Show(profile);var permittedTextBackdrop=screen.GetComponentsInChildren<NarrativeBrushVolume>(true);Need(permittedTextBackdrop.Length==1&&hero.GetComponentsInChildren<NarrativeBrushVolume>(true).All(brush=>brush==permittedTextBackdrop[0]),id+" hero or feature labels gained a decorative swoosh outside the floating text backdrop");Need(hero.GetComponentsInChildren<MeshRenderer>().Length>0,id+" has no hero");Need(hero.GetComponentsInChildren<FeatureAnnotation>().Length==profile.Features.Count,id+" retained another example's features");var model=hero.GetComponentsInChildren<MeshFilter>().First().sharedMesh;Need(model.bounds.size.sqrMagnitude>0,id+" has empty model bounds");}
                 bool failed=false;try{ExampleIntroduction.For("missing-example");}catch(ArgumentException){failed=true;}Need(failed,"unknown bundled example silently selected a hero");
                 VerifySourcePresentationMetadata();
+                VerifyExcerptInteraction(head,root.transform);
                 NarratorMotionVerification.VerifyLabelAttachment(head);
                 var target=new Vector3(0,0,1);var node=new GameObject("Moving annotation proof");node.transform.SetParent(root.transform,false);var annotation=node.AddComponent<FeatureAnnotation>();annotation.Initialize(head,theme,"Target",null,()=>target,.02f,()=>Vector3.right*.1f);annotation.Show();annotation.Advance(2);annotation.Hide();target+=Vector3.right*.2f;annotation.Advance(.1f);var leader=annotation.GetComponentsInChildren<LineRenderer>().Single(line=>line.positionCount==2);Need(Vector3.Distance(leader.GetPosition(0),target)<.00001f,"exit detached the leader from its moving target");
                 annotation.gameObject.SetActive(false);typeof(FeatureAnnotation).GetMethod("OnDisable",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(annotation,null); // This suite runs outside Play Mode; invoke the lifecycle callback explicitly.
@@ -29,6 +30,41 @@ namespace RerunXR.Spikes.Editor
                 VerifyCarousel(head,theme,root.transform);
                 Debug.Log("RERUN_XR_EXAMPLE_PRESENTATION_PASS unique heroes, explicit profiles, stationary labels, no roll, live exit anchors and routed carousel");
             }finally{UnityEngine.Object.DestroyImmediate(root);}
+        }
+        public static void RunExcerptInteraction(){
+            var root=new GameObject("Excerpt interaction regression");var camera=root.AddComponent<Camera>();
+            try{VerifyExcerptInteraction(camera,root.transform);Debug.Log("RERUN_XR_EXCERPT_INTERACTION_PASS empty-space admission, visible world-size discs, near/far yaw capture and release");UnityEditor.EditorApplication.Exit(0);}
+            catch(Exception error){Debug.LogException(error);UnityEditor.EditorApplication.Exit(1);}
+            finally{UnityEngine.Object.DestroyImmediate(root);}
+        }
+        static void VerifyExcerptInteraction(Camera head,Transform parent){
+            var host=new GameObject("Actual excerpt point interaction proof");host.transform.SetParent(parent,false);var excerpt=host.AddComponent<StartupArtwork>();
+            var model=new GameObject("Sparse source points",typeof(MeshFilter),typeof(MeshRenderer));model.transform.SetParent(host.transform,false);var mesh=new Mesh();
+            var points=new[]{new Vector3(-1,-1,1),new Vector3(1,1,3)};mesh.vertices=points;mesh.RecalculateBounds();model.GetComponent<MeshFilter>().sharedMesh=mesh;
+            var positions=new Vector3[8];var colors=Enumerable.Repeat(new Color32(255,255,255,255),8).ToArray();var reveal=new Vector2[8];for(int i=0;i<8;i++)positions[i]=points[i/4];
+            void Set(string name,object value)=>typeof(StartupArtwork).GetField(name,Private).SetValue(excerpt,value);
+            try{
+                Set("examplesRoot",model);Set("excerptModel",model.transform);Set("exampleView",head.transform);Set("exampleOpacity",1f);Set("exampleBuild",1f);Set("excerptPointCount",2);Set("positions",positions);Set("pointColors",colors);Set("pointReveal",reveal);
+                var empty=new Ray(new Vector3(0,0,2),Vector3.forward);
+                Need(!excerpt.Raycast(empty,out _),"empty interior of excerpt bounds stole a UI ray");
+                Need(!excerpt.TryNear(empty.origin,head.transform,out _,out _),"empty interior of excerpt bounds became a near-touch surface");
+                Need(!excerpt.Pointer(empty,true,head.transform)&&!excerpt.Captured,"empty interior captured an intro grab");excerpt.CancelInteraction();
+                var ray=new Ray(new Vector3(-1,-1,0),Vector3.forward);Need(excerpt.Raycast(ray,out var hit)&&Mathf.Abs(hit-1)<.0001f,"visible source disc did not expose its actual hit distance");
+                var preview=(PreviewRotation)typeof(StartupArtwork).GetField("interaction",Private).GetValue(excerpt);
+                excerpt.UpdateHover(new[]{new ControlHover.Pointer(ray,false,1,.5f)});preview.Advance(1);Need(Mathf.Abs(preview.HoverScale-1.015f)<.00001f,"excerpt eye hover did not consume half strength");
+                excerpt.UpdateHover(new[]{new ControlHover.Pointer(ray,false,1,.5f),new ControlHover.Pointer(ray,false,1,1)});preview.Advance(1);Need(Mathf.Abs(preview.HoverScale-1.03f)<.00001f,"excerpt hand hover did not retain full strength");
+                excerpt.UpdateHover(Array.Empty<ControlHover.Pointer>());preview.Advance(1);Need(Mathf.Abs(preview.HoverScale-1)<.00001f,"excerpt retained a stale eye/hand hover");
+                Need(excerpt.TryNear(points[0],head.transform,out var near,out _),"visible source point did not admit near interaction");
+                Need(excerpt.Pointer(near,true,head.transform)&&excerpt.Captured,"near source grab was not captured");excerpt.CancelInteraction();
+                Need(excerpt.Pointer(ray,true,head.transform)&&excerpt.Captured,"far source grab was not captured");var moved=ray;moved.origin+=Vector3.right*.2f;
+                Need(excerpt.Pointer(moved,true,head.transform)&&excerpt.Captured,"grab lost capture when the ray left source points");
+                var rotation=(PreviewRotation)typeof(StartupArtwork).GetField("interaction",Private).GetValue(excerpt);float before=rotation.Yaw;rotation.Advance(.5f);Need(Mathf.Abs(Mathf.DeltaAngle(before,rotation.Yaw))>1,"captured source drag did not change horizontal yaw");excerpt.Pointer(empty,false,head.transform);Need(!excerpt.Captured,"source grab did not release over empty space");
+                model.transform.localScale=Vector3.one*3;
+                Need(excerpt.Raycast(new Ray(new Vector3(-3+.007f,-3,0),Vector3.forward),out _)&&excerpt.Raycast(new Ray(new Vector3(-3-.007f,-3,0),Vector3.forward),out _),"scaled source lost its world-radius point disc at a bounds edge");
+                Need(!excerpt.Raycast(new Ray(new Vector3(-3+.009f,-3,0),Vector3.forward),out _),"point hit radius incorrectly scaled with source geometry");
+                Set("exampleBuild",.5f);for(int i=0;i<8;i++)reveal[i]=new Vector2(.9f,0);
+                Need(!excerpt.Raycast(new Ray(new Vector3(-3,-3,0),Vector3.forward),out _)&&!excerpt.TryNear(new Vector3(-3,-3,3),head.transform,out _,out _),"unrevealed source points became interactive");
+            }finally{Set("examplesRoot",null);Set("excerptModel",null);UnityEngine.Object.DestroyImmediate(host);UnityEngine.Object.DestroyImmediate(mesh);}
         }
         static void VerifySourcePresentationMetadata(){
             var parse=typeof(RecordingPresentationProfile).GetMethod("Read",BindingFlags.Static|BindingFlags.NonPublic);

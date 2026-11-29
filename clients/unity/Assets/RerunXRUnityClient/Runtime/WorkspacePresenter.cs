@@ -576,12 +576,21 @@ namespace RerunXR.Presentation
             CancelObsoleteTensors(); splats?.CancelObsoletePlayback(); volumes?.CancelObsoletePlayback(); depths.CancelObsoletePlayback();grids.CancelObsoletePlayback();voxels.CancelObsoletePlayback();
             SendReplayControl(LiveSourceCatalog.FollowRequest(Session.Hello,Session.Timeline.Current.mode!="follow_live"));
         }
-        long automaticPlaybackSource=-1;RerunXRSession automaticPlaybackOwner;float automaticPlaybackReadyAt=-1;bool automaticPlaybackIssued;
-        void ObserveOpeningPlayback(){if(Session!=automaticPlaybackOwner||Session?.SourceGeneration!=automaticPlaybackSource){automaticPlaybackOwner=Session;automaticPlaybackSource=Session?.SourceGeneration??-1;automaticPlaybackReadyAt=-1;automaticPlaybackIssued=false;}if(motion.MenuSuspended||Session==null||automaticPlaybackIssued||ActiveExampleId=="openneuro-mri"||Session.ActiveTimeline?.IsNavigation==true||Session.ActiveTimeline==null||Session.ActiveTimeline.Bounds.Start>=Session.ActiveTimeline.Bounds.End||Session.LiveSources.Sources.Count>0)return;if(Onboarding?.Running==true&&!Onboarding.SampleIntroductionOnly)return;if(!OpeningComplete||Onboarding?.Running==true){automaticPlaybackReadyAt=-1;return;}if(automaticPlaybackReadyAt<0)automaticPlaybackReadyAt=PresentationTime.Now;if(PresentationTime.Now-automaticPlaybackReadyAt<1)return;automaticPlaybackIssued=true;if(!TimelinePlayingIntent)TogglePlayback();}
+        long automaticPlaybackSource=-1;RerunXRSession automaticPlaybackOwner;bool automaticPlaybackIssued;
+        void ObserveOpeningPlayback(){
+            if(Session!=automaticPlaybackOwner||Session?.SourceGeneration!=automaticPlaybackSource){automaticPlaybackOwner=Session;automaticPlaybackSource=Session?.SourceGeneration??-1;automaticPlaybackIssued=false;}
+            // The initial source/subject must be prepared, but authored narration
+            // and the opening animation never hold the recording clock.
+            if(Session==null||automaticPlaybackIssued||!Ready||!motion.ContentReady||Loading||motion.MenuSuspended||
+                Session.ActiveTimeline==null||Session.ActiveTimeline.IsNavigation||Session.ActiveTimeline.Bounds.Start>=Session.ActiveTimeline.Bounds.End||
+                Session.LiveSources.Sources.Count>0||Onboarding?.InitialPlaybackReady==false)return;
+            automaticPlaybackIssued=true;if(!TimelinePlayingIntent)TogglePlayback();
+        }
         public void CancelOpeningAutoplay(){automaticPlaybackIssued=true;}
         public void TogglePlayback()
         {
             if (!Ready || Session == null || Session.ActiveTimeline?.IsNavigation==true) return;
+            CancelOpeningAutoplay();
             bool atEnd=Session.ActiveTimeline!=null&&Session.Timeline.Current.mode!="follow_live"&&Session.Timeline.Current.t>=Session.ActiveTimeline.Bounds.End;var playing=!TimelinePlayingIntent;loopPauseRequested=!playing;AudioRenderer?.MuteImmediately();
             if(atEnd&&playing){ResetTimelineSeek();QueueTime(Session.ActiveTimeline.name,Session.ActiveTimeline.Bounds.Start,true,true);FinishTimelineGesture();return;}
             if(seekRequests.PlayingIntent.HasValue){seekRequests.SetPlayingIntent(playing);return;}
@@ -859,7 +868,7 @@ namespace RerunXR.Presentation
                 // independently sized platform retains its fitted footprint.
                 radius=Mathf.Max(.01f,Mathf.Max(local.size.x,local.size.z)*.55f*(motion.targetScale/InitialExampleScale));
             }
-            ResetRecordedSubjectPinInitialization();spatial.Initialize(circle,yaw,radius,pivot,motion.targetScale);UpdateRecordedSubjectPin();spatial.ApplyRequested(motion);
+            ResetRecordedSubjectPinInitialization();spatial.Initialize(circle,yaw,radius,pivot,motion.targetScale,ActivePresentationProfile.SourceFloorPlane!=null);UpdateRecordedSubjectPin();spatial.ApplyRequested(motion);
             Manipulator?.SetScaleLimits(minimumScale,theme.grabMaxScale);
         }
         bool TryWorkspaceWorldBounds(out Bounds world)
@@ -891,8 +900,8 @@ namespace RerunXR.Presentation
             if(panelMotion==null||!Ready||!fitted)return;
             baseCenter=MapBase!=null?MapBase.transform.position:baseCenter;
             var heading=WorkspacePanelLayout.Heading(motion);var toward=-(heading*Vector3.forward);
-            var orientation=heading*Quaternion.Euler(45,0,0);
             var top=baseCenter+toward*((MapBase!=null?MapBase.WorldRadius:.3f)+.01f)-Vector3.up*.03f;
+            var orientation=UiSurfaceOrientation.FacingViewerNoRoll(top-(view!=null?view.transform.position:top-heading*Vector3.forward),panelMotion.targetRotation);
             var half=TimelinePanel.PanelSize.y*.000625f*theme.xrScale*.375f*PanelGrabAnchor.RecordingPanelSize*(timelineGrab?.UniformScale??1)*.5f;
             var position=top-orientation*Vector3.up*(half+Mathf.Max(.048f,180*(Timeline!=null?Timeline.transform.lossyScale.x:.000234375f)));
             panelMotion.SetFullPose(position,orientation,1);

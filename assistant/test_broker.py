@@ -60,6 +60,12 @@ class BrokerTests(unittest.TestCase):
                 process.wait(timeout=5)
             process.stderr.close()
 
+    def test_accepts_complete_client_catalog_bound(self):
+        tools = [dict(type='function', name='xr_tool_' + str(i), parameters={}) for i in range(64)]
+        self.assertEqual(len(validate_request(dict(self.request, tools=tools))['tools']), 64)
+        with self.assertRaises(BrokerError):
+            validate_request(dict(self.request, tools=tools + [dict(type='function', name='xr_excess')]))
+
     def test_model_type_and_service_output_are_bounded(self):
         for model in ([], {}, True, None, 12):
             with self.subTest(model=model), self.assertRaises(BrokerError):

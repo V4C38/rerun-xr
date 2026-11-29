@@ -17,12 +17,15 @@ namespace RerunXR.Presentation
         readonly Vector3[] corners=new Vector3[4];
         static readonly Camera.MonoOrStereoscopicEye[] MonoEye={Camera.MonoOrStereoscopicEye.Mono},StereoEyes={Camera.MonoOrStereoscopicEye.Left,Camera.MonoOrStereoscopicEye.Right};
         string measuredStatus,measuredCopy,laidOutStatus,laidOutCopy;float preferredWidth,laidOutWidth=-1;
+        public RectTransform VisibleFrame=>root!=null&&root.gameObject.activeInHierarchy?root:null;
         public bool TranscriptVisible=>root!=null&&root.gameObject.activeInHierarchy&&copy.isActiveAndEnabled&&!string.IsNullOrWhiteSpace(copy.text);
         public bool StatusVisible=>root!=null&&root.gameObject.activeInHierarchy&&status.isActiveAndEnabled&&!string.IsNullOrWhiteSpace(status.text);
         public int TranscriptLineLimit=>copy.maxVisibleLines;
         public Vector3 RequestedAnchor{get;private set;}
         public Vector3 PresentedAnchor=>root!=null?root.position:RequestedAnchor;
         public bool ViewportConstrained{get;private set;}
+        public bool ReserveSkipSlot{get;set;}
+        public Vector2 ReservedWorldSize=>new Vector2(MaximumWidth*UnitsToMetres,(PaddingY*2+MaximumTextHeight(status)+RowGap+MaximumTextHeight(copy))*UnitsToMetres);
         public Vector2 WorldSize=>root!=null?Vector2.Scale(root.rect.size,new Vector2(Mathf.Abs(root.lossyScale.x),Mathf.Abs(root.lossyScale.y))):Vector2.zero;
         float statusUntil,until,worldUnit=UnitsToMetres,currentSphereRadius;Vector3 sphereCentre;
         public NarratorCaptionPresenter(Transform parent)
@@ -68,18 +71,16 @@ namespace RerunXR.Presentation
             if(string.IsNullOrEmpty(status.text)&&string.IsNullOrEmpty(copy.text)){root.gameObject.SetActive(false);return;}
             var head=camera.transform;var sphere=spherePosition??head.position+head.forward*ReferenceDistance;
             sphereCentre=sphere;currentSphereRadius=Mathf.Max(0,sphereRadius);
-            RequestedAnchor=sphere-Vector3.up*(currentSphereRadius+SphereGap);ViewportConstrained=false;
-            worldUnit=UnitsToMetres*Mathf.Clamp(Vector3.Distance(head.position,sphere)/ReferenceDistance,.25f,2);
+            RequestedAnchor=sphere-Vector3.up*(ReserveSkipSlot?OnboardingController.SkipCaptionTopOffset:currentSphereRadius+SphereGap);ViewportConstrained=false;
+            worldUnit=UnitsToMetres;
             Face(camera,RequestedAnchor);SetWorldScale();
             if(measuredStatus!=status.text||measuredCopy!=copy.text){measuredStatus=status.text;measuredCopy=copy.text;preferredWidth=Mathf.Clamp(Mathf.Max(PreferredWidth(status),PreferredWidth(copy))+PaddingX*2,MinimumWidth,MaximumWidth);}
             float width=preferredWidth;
             Layout(width);
-            // Keep the stack centred below its source whenever there is room.
-            // At a view edge first wrap into a narrower column, then minimally
-            // constrain the caption alone. Released sphere placement is untouched.
+            // Wrap within the visible width where possible, but never translate
+            // this world attachment in response to head pose or viewport edges.
             float fitted=WidthWithinFrame(camera,width);
             if(fitted<width-.1f){Layout(fitted);ViewportConstrained=true;}
-            ConstrainToFrame(camera);
         }
         void Layout(float width)
         {
@@ -94,6 +95,12 @@ namespace RerunXR.Presentation
             if(haveCopy)SetRect(copy.rectTransform,contentWidth,copyHeight,-PaddingY-statusHeight-gap);
         }
         static float PreferredWidth(TMP_Text text)=>string.IsNullOrEmpty(text.text)?0:text.GetPreferredValues(text.text,100000,100000).x;
+        static float MaximumTextHeight(TMP_Text text)
+        {
+            float line=text.fontSize*1.45f;
+            if(text.font!=null&&text.font.faceInfo.pointSize>0)line=Mathf.Max(line,text.font.faceInfo.lineHeight/text.font.faceInfo.pointSize*text.fontSize);
+            return line*2+4;
+        }
         static float TextHeight(TMP_Text text,float width)
         {
             float line=text.fontSize*1.24f;
@@ -106,8 +113,8 @@ namespace RerunXR.Presentation
         }
         void Face(Camera camera,Vector3 position)
         {
-            var forward=Vector3.ProjectOnPlane(position-camera.transform.position,Vector3.up);if(forward.sqrMagnitude<.00001f)forward=Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up);if(forward.sqrMagnitude<.00001f)forward=Vector3.forward;
-            root.SetPositionAndRotation(position,Quaternion.LookRotation(forward,Vector3.up));
+            if(ReserveSkipSlot)position.y=Mathf.Min(position.y,sphereCentre.y-OnboardingController.SkipCaptionTopOffset);
+            root.SetPositionAndRotation(position,UiSurfaceOrientation.Facing(position-camera.transform.position,root.rotation));
         }
         void SetWorldScale()
         {
@@ -124,33 +131,6 @@ namespace RerunXR.Presentation
                 if(half>0&&room<half)result=Mathf.Min(result,width*Mathf.Max(0,room)/half);
             }
             return Mathf.Clamp(result,Mathf.Min(width,MinimumFrameWidth),width);
-        }
-        void ConstrainToFrame(Camera camera)
-        {
-            // A sphere deliberately placed outside the view stays there; do not
-            // summon a detached caption from behind or far beyond the camera.
-            var source=camera.WorldToViewportPoint(RequestedAnchor);
-            if(source.z<=camera.nearClipPlane||source.x<-.1f||source.x>1.1f||source.y<-.1f||source.y>1.1f)return;
-            // When the sphere is at the bottom edge there is no readable room
-            // below it. Use the immediately adjacent space above it instead of
-            // overlapping the sphere or reducing text to an unreadable size.
-            root.GetWorldCorners(corners);float bottom=1;
-            foreach(var corner in corners)bottom=Mathf.Min(bottom,camera.WorldToViewportPoint(corner).y);
-            if(bottom<ViewportMargin){Face(camera,sphereCentre+Vector3.up*(currentSphereRadius+SphereGap+WorldSize.y));SetWorldScale();ViewportConstrained=true;}
-            for(int pass=0;pass<3;pass++){
-                bool moved=false;
-                foreach(var eye in Eyes(camera)){
-                    root.GetWorldCorners(corners);Vector2 min=Vector2.one*float.PositiveInfinity,max=Vector2.one*float.NegativeInfinity;bool valid=true;
-                    foreach(var corner in corners){var point=camera.WorldToViewportPoint(corner,eye);if(point.z<=camera.nearClipPlane){valid=false;break;}min=Vector2.Min(min,new Vector2(point.x,point.y));max=Vector2.Max(max,new Vector2(point.x,point.y));}
-                    if(!valid)continue;
-                    float dx=min.x<ViewportMargin?ViewportMargin-min.x:max.x>1-ViewportMargin?1-ViewportMargin-max.x:0;
-                    float dy=min.y<ViewportMargin?ViewportMargin-min.y:max.y>1-ViewportMargin?1-ViewportMargin-max.y:0;
-                    if(Mathf.Abs(dx)+Mathf.Abs(dy)<.00001f)continue;
-                    var anchor=camera.WorldToViewportPoint(root.position,eye);var shifted=camera.ViewportToWorldPoint(new Vector3(anchor.x+dx,anchor.y+dy,anchor.z),eye);
-                    Face(camera,shifted);SetWorldScale();moved=true;ViewportConstrained=true;
-                }
-                if(!moved)break;
-            }
         }
         static Camera.MonoOrStereoscopicEye[] Eyes(Camera camera)=>camera.stereoEnabled?StereoEyes:MonoEye;
         public void Dispose(){if(root==null)return;if(Application.isPlaying)UnityEngine.Object.Destroy(root.gameObject);else UnityEngine.Object.DestroyImmediate(root.gameObject);}

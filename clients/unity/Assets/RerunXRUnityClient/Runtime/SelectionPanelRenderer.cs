@@ -43,15 +43,15 @@ namespace RerunXR.Presentation
             hovered = false;
             foreach (var control in controls)
             {
-                bool hit = false;
+                float hit = 0;
                 foreach (var pointer in pointers)
                 {
                     if (!RaycastDistance(pointer.Ray, out var distance) || distance > pointer.Nearest + .002f) continue;
                     hovered = true;
                     var point = (Vector2)transform.InverseTransformPoint(pointer.Ray.GetPoint(distance));
-                    if (control.Key.Contains(point)) hit = true;
+                    if (control.Key.Contains(point)) hit = Mathf.Max(hit, pointer.Strength);
                 }
-                control.Value.color = hit ? theme.hover : theme.title;
+                ControlHover.Apply(control.Value, theme, theme.title, hit);
             }
         }
         public void Release(){Captured=false;hovered=false;}

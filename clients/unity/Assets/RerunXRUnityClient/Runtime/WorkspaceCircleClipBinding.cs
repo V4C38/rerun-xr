@@ -8,12 +8,12 @@ namespace RerunXR.Presentation
         public static void Bind(MaterialPropertyBlock block,WorkspaceCircleClipSnapshot clip)
         {
             block.SetVector(Circle,new Vector4(clip.Center.x,clip.Center.y,clip.Center.z,clip.Radius*clip.Radius));
-            block.SetVector(Axis,new Vector4(clip.Normal.x,clip.Normal.y,clip.Normal.z,clip.Enabled?1:0));
+            block.SetVector(Axis,new Vector4(clip.Normal.x,clip.Normal.y,clip.Normal.z,clip.Enabled?(clip.FloorEnabled?2:1):0));
         }
         public static void Bind(ComputeShader shader,WorkspaceCircleClipSnapshot clip)
         {
             shader.SetVector(Circle,new Vector4(clip.Center.x,clip.Center.y,clip.Center.z,clip.Radius*clip.Radius));
-            shader.SetVector(Axis,new Vector4(clip.Normal.x,clip.Normal.y,clip.Normal.z,clip.Enabled?1:0));
+            shader.SetVector(Axis,new Vector4(clip.Normal.x,clip.Normal.y,clip.Normal.z,clip.Enabled?(clip.FloorEnabled?2:1):0));
         }
     }
 }

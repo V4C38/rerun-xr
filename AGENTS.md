@@ -184,3 +184,49 @@ For a milestone or large change, follow this order:
   Hiding and showing a button, or returning from application focus/pause loss,
   restarts admission. A rejected early press must be released before a new press
   can activate the button; holding through the delay must never activate it.
+
+# Spatial UI orientation and narrator controls
+
+- Keep application text and button surfaces gravity-upright through the shared UI
+  orientation policy. Head roll must never rotate their baselines sideways. Apply
+  the policy at pose owners so content, chrome and hit tests use the same frame.
+  The anatomical wrist menu is the explicit exception: preserve its wrist plane.
+- Wrist and bottom-circle timelines must billboard toward the viewer in both yaw
+  and vertical pitch. Pitch is allowed; sideways roll is forbidden. Use the shared
+  viewer-facing no-roll policy for their rendered and interactive surface frame,
+  including filtered motion and freely placed timelines.
+- Keep Skip at a fixed world size of 180 x 56 mm and its centre exactly 180 mm
+  below the rendered narrator sphere along world up. Head pose, distance,
+  narration/caption changes and sphere breathing must not reposition or scale it.
+  Reserve its slot and place captions below it rather than moving Skip. Caption
+  wrapping may change its bounded footprint, but head pose and viewport edges
+  must not translate the sphere-relative caption anchor.
+- Narrator placement has one owner, selected in this priority order:
+
+  | Priority | Placement context | World-space seat |
+  | --- | --- | --- |
+  | 1 | Tutorial or recording-introduction text | Authored reading position when present; otherwise beside the active text bounds. |
+  | 2 | Main menu | Established upper-left seat outside the actual menu left edge. |
+  | 3 | Recording | Immediately outside the right-hand panel column right edge, vertically centered on the column. |
+  | 4 | Startup before UI | One initial world-space position until a UI context exists. |
+
+- Derive seats from presented text/panel bounds, including chrome. Reserve the
+  recording column slot while panels load or temporarily hide. Reserve the whole
+  companion group (sphere, fixed Skip slot and captions) with a 25 mm gap from
+  adjacent UI. Recording placement must never derive from camera heading.
+- Store placement context kind, logical owner identity, world anchor and local
+  drag offset together. Dragging follows that anchor within the current view;
+  view changes reset the offset and destination/path caches while preserving
+  movement velocity and the existing speed/acceleration limits. Collision
+  adjustments stay local to the selected seat, without previous-view fallbacks.
+- Tutorial/intro text keeps priority over an open menu until the text disappears.
+  Closing the menu returns to recording; ending an intro returns to the current
+  menu or recording seat. Preserve intentional sphere-over-text choreography
+  while protecting Skip, captions and controls during travel and reveal.
+- Placement and narration ownership are independent. Ordinary answer captions,
+  eye hover, selection, LLM focus and metadata enrichment cannot change placement
+  context. Placement changes cannot restart VO or change stable narration IDs;
+  deliberate recording reopenings still create fresh narration identities.
+- Preserve the shared 0.5-second button admission rule. Verify orientation,
+  placement and matching hit geometry in production rendering fixtures; report
+  physical-headset observations separately from software evidence.

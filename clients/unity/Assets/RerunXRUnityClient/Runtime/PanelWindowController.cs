@@ -10,6 +10,7 @@ namespace RerunXR.Presentation
     public sealed class PanelWindowController : MonoBehaviour
     {
         public enum Handle {None,Move,ResizeLeft,ResizeRight,Minimize,Close,Restore,Primary,Pin,Back}
+        readonly float[] hoverStrengths = new float[(int)Handle.Back + 1];
         static readonly List<PanelWindowController> windows=new List<PanelWindowController>();
         public static IReadOnlyList<PanelWindowController> Windows=>windows;
         public enum WindowChange { Closed,Opened,Minimized,Removed }
@@ -260,7 +261,7 @@ namespace RerunXR.Presentation
             foreach (var window in windows)
             {
                 if (window == null || window.widgets == null) continue;
-                int hoveredHandles = 0;
+                Array.Clear(window.hoverStrengths, 0, window.hoverStrengths.Length);
                 for (int index = 0; index < pointers.Count; index++)
                 {
                     var pointer = pointers[index];
@@ -291,18 +292,18 @@ namespace RerunXR.Presentation
                     if (window == nearestWindows[index] &&
                         nearestDistances[index] <= front + .0001f &&
                         window.Hit(ray, out var handle, out _))
-                        hoveredHandles |= 1 << (int)handle;
+                        window.hoverStrengths[(int)handle] = Mathf.Max(window.hoverStrengths[(int)handle], pointer.Strength);
                 }
 
-                bool Hovered(Handle handle) => (hoveredHandles & (1 << (int)handle)) != 0;
-                window.drag.color = Hovered(Handle.Move) ? window.theme.hover : window.theme.textSubdued;
-                window.left.color = Hovered(Handle.ResizeLeft) ? window.theme.hover : window.theme.textSubdued;
-                window.right.color = Hovered(Handle.ResizeRight) ? window.theme.hover : window.theme.textSubdued;
-                window.back.color = Hovered(Handle.Back) ? window.theme.hover : window.theme.title;
-                window.pin.color = Hovered(Handle.Pin) ? window.theme.hover : window.theme.title;
-                window.close.color = Hovered(Handle.Close) ? window.theme.hover : window.theme.title;
-                window.minimize.color = Hovered(Handle.Minimize) ? window.theme.hover : window.theme.title;
-                window.primary.color = Hovered(Handle.Primary) ? window.theme.hover : window.theme.title;
+                float Hovered(Handle handle) => window.hoverStrengths[(int)handle];
+                ControlHover.Apply(window.drag, window.theme, window.theme.textSubdued, Hovered(Handle.Move));
+                ControlHover.Apply(window.left, window.theme, window.theme.textSubdued, Hovered(Handle.ResizeLeft));
+                ControlHover.Apply(window.right, window.theme, window.theme.textSubdued, Hovered(Handle.ResizeRight));
+                ControlHover.Apply(window.back, window.theme, window.theme.title, Hovered(Handle.Back));
+                ControlHover.Apply(window.pin, window.theme, window.theme.title, Hovered(Handle.Pin));
+                ControlHover.Apply(window.close, window.theme, window.theme.title, Hovered(Handle.Close));
+                ControlHover.Apply(window.minimize, window.theme, window.theme.title, Hovered(Handle.Minimize));
+                ControlHover.Apply(window.primary, window.theme, window.theme.title, Hovered(Handle.Primary));
             }
         }
         public static bool TryHit(Ray ray,out PanelWindowController window,out float distance)

@@ -85,7 +85,7 @@ namespace RerunXR.Presentation
             position=origin+Quaternion.Euler(0,angle,0)*(facing*Vector3.forward*radius)+Vector3.up*offset.y;
             var head=Camera.main;
             var direction=position-(head!=null?head.transform.position:origin);
-            rotation=direction.sqrMagnitude>.000001f?Quaternion.LookRotation(direction,Vector3.up):facing;
+            rotation=UiSurfaceOrientation.Facing(direction,facing);
         }
 
         public static void SetPersistenceKey(Transform panel,string key,PanelSeat seat=PanelSeat.Auxiliary){var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();anchor.Seat=seat;anchor.SetPersistenceIdentity(PersistenceScope,key);}
@@ -107,16 +107,31 @@ namespace RerunXR.Presentation
             if(fresh)motion=panel.gameObject.AddComponent<MotionSystem>();
             motion.theme=workspace.theme;motion.SetReducedMotion(workspace.reducedMotion);motion.manipulating=workspace.manipulating || (panel.GetComponent<PanelGrabAnchor>()?.Grabbed??false);
             motion.ConfigureChoreography(MotionRole.Panel,order);
-            motion.SetFullPose(target,rotation,scale);
+            motion.SetFullPose(target,UiSurfaceOrientation.Upright(rotation),scale);
             if(fresh){motion.Place(target,rotation.eulerAngles.y);motion.SetInitialScale(scale);}
             if(workspace.MenuSuspended||motion.MenuSuspended)motion.TransitionSpeed=2;else if(motion.Visibility==WorkspaceVisibility.Shown)motion.TransitionSpeed=1;
             motion.MenuSuspended=workspace.MenuSuspended;
-            motion.requested=visible && (panel.GetComponent<PanelWindowController>()?.SourceContentVisible??true) && workspace.SurfaceRevealReady && workspace.ContentReady && workspace.requested && !(panel.GetComponent<PanelWindowController>()?.Closed??false) && !(panel.GetComponent<PanelWindowController>()?.Minimized??false);
+            var window=panel.GetComponent<PanelWindowController>();
+            bool intendedVisible=visible&&(window?.SourceContentVisible??true)&&workspace.ContentReady&&workspace.requested&&!workspace.MenuSuspended&&!(window?.Closed??false)&&!(window?.Minimized??false);
+            motion.requested=intendedVisible&&workspace.SurfaceRevealReady;
             var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
-            anchor.Configure(workspace,motion);if(motion.requested&&!anchor.TargetVisible&&motion.Visibility==WorkspaceVisibility.Hidden)anchor.ResetFacing();anchor.TargetVisible=motion.requested;anchor.SetSlot(target,rotation,scale);
+            anchor.Configure(workspace,motion);if(intendedVisible&&!anchor.TargetVisible&&motion.Visibility==WorkspaceVisibility.Hidden)anchor.ResetFacing();anchor.TargetVisible=intendedVisible;anchor.SetSlot(target,rotation,scale);
             panel.GetComponent<PanelWindowController>()?.SetSourceVisible(visible&&workspace.ContentReady&&workspace.requested);anchor.ExplicitOrder=order;
             Rank(workspace);
             return motion;
+        }
+        internal static void ReserveUiSurface(PanelGrabAnchor anchor,MotionSystem motion)
+        {
+            if(anchor.Workspace==null||motion.role!=MotionRole.Panel)return;
+            // The anchor publishes after resolving its complete slot, including
+            // before-render layout changes, while playback continues normally.
+            var panel=anchor.transform;var narrator=NarratorCoordinator.Active;var frame=panel as RectTransform;
+            if(narrator!=null&&frame!=null){
+                var bounds=frame.rect;var window=panel.GetComponent<PanelWindowController>();
+                if(window!=null&&motion.targetScale>0){float unit=motion.targetScale;bounds.xMin-=.03f/unit;bounds.xMax+=.03f/unit;bounds.yMin-=anchor.DockBottomOutset/unit;bounds.yMax+=(.0375f*anchor.Workspace.theme.controlDistanceMaximum+.006f)/unit;}
+                narrator.ReserveUiSurface(panel,bounds,Matrix4x4.TRS(motion.targetPosition,motion.targetRotation,Vector3.one*motion.targetScale),anchor.TargetVisible);
+                motion.SetUiSurfaceRevealReady(!anchor.TargetVisible||narrator.UiSurfaceRevealReady(panel));
+            }else motion.SetUiSurfaceRevealReady(true);
         }
     }
 }

@@ -8,15 +8,19 @@ namespace RerunXR.Presentation
     {
         public RerunTheme Theme;
         RoundedPanelGraphic graphic;Material owned;Color idle,hoverTint;float amount;bool overlay,initialized;int overlayQueue=4000;
+        int strengthFrame = -1; float strength;
+        public void SetHoverStrength(float value, Color baseline){strength=Mathf.Clamp01(value);idle=baseline;strengthFrame=Time.frameCount;}
         public void Initialize(RerunTheme theme,Color baseColor,Color? tint=null){Theme=theme;hoverTint=tint??theme.hover;idle=baseColor;initialized=true;}
         public void UseOverlay(int queue=4000){overlay=true;overlayQueue=queue;if(owned!=null){owned.renderQueue=queue;owned.SetInt("unity_GUIZTestMode",8);}}
         void OnEnable(){ButtonActivationGuard.Bind(GetComponent<Graphic>());ResetFeedback();}
         void Start(){graphic=GetComponent<RoundedPanelGraphic>();if(Theme==null||graphic==null){enabled=false;return;}if(!initialized)idle=graphic.color==Theme.hover?Theme.title:graphic.color;owned=new Material(Resources.Load<Shader>("RadialHover"));graphic.material=owned;if(overlay)UseOverlay(overlayQueue);}
         void LateUpdate(){
             if(graphic==null||owned==null)return;
+            bool explicitStrength=strengthFrame==Time.frameCount;
             bool hover=graphic.color==Theme.hover;
-            if(!hover&&graphic.color!=idle)idle=graphic.color;
-            amount=Mathf.MoveTowards(amount,hover?1:0,PresentationTime.DeltaTime/Mathf.Max(.001f,hover?Theme.hoverIn:Theme.hoverOut));
+            if(!explicitStrength&&!hover&&graphic.color!=idle)idle=graphic.color;
+            float target=explicitStrength?strength:hover?1:0;
+            amount=Mathf.MoveTowards(amount,target,PresentationTime.DeltaTime/Mathf.Max(.001f,target>amount?Theme.hoverIn:Theme.hoverOut));
             owned.SetColor("_HoverColor",hoverTint);owned.SetFloat("_Reveal",amount);
             graphic.color=idle;
         }

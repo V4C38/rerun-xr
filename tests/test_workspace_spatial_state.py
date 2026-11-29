@@ -164,10 +164,11 @@ class Program {
   var floorOwner=new RerunXR.Presentation.WorkspaceSpatialPresentation();var circle=new Vector3(1,1.2f,2);var rootPoint=new Vector3(-3,13,-.1f);
   var localFloor=rfu.MultiplyPoint3x4(rootPoint)-rfu.MultiplyPoint3x4(recordingCenter);
   foreach(float contentScale in new[]{.6f/30.1f*4,.6f/30.1f*8,.001f,1f,100f}){
-   floorOwner.Initialize(circle,35,.33f,new Vector3(0,floor,0),contentScale);floorOwner.SetSubjectAnchor(new Vector3(.1f,.65f,.2f),true);
+   floorOwner.Initialize(circle,35,.33f,new Vector3(0,floor,0),contentScale,true);floorOwner.SetSubjectAnchor(new Vector3(.1f,.65f,.2f),true);
    floorOwner.Evaluate(circle,rotation,contentScale,.1f,true,true,0,out pos,out yaw,out size);
    var worldFloor=pos+yaw*(localFloor*size);
    Need(MathF.Abs(worldFloor.y-circle.y)<.0001f&&floorOwner.PresentedClip.Radius==.33f,"pinned/scaled Go2 floor lifted off unchanged circle");
+   Need(floorOwner.PresentedClip.FloorEnabled&&floorOwner.PresentedClip.ContainsWorldPoint(circle+Vector3.up*.01f)&&!floorOwner.PresentedClip.ContainsWorldPoint(circle-Vector3.up*.01f),"source floor picking leaked below the presented platform after scaling");
   }
   s.Reset();Need(!s.Initialized&&!s.PresentedClip.Enabled,"source reset retained spatial state");
   Console.WriteLine("PASS actual workspace spatial owner: independent scales, cap, stable clip revision, bottom anchor, planar data, previews, reset");
@@ -185,7 +186,7 @@ class WorkspaceSpatialStateTests(unittest.TestCase):
         from test_connection_dialog_completion import method
         release_method=method(Path(__file__).resolve().parents[1]/'clients/unity/Assets/RerunXRUnityClient/Runtime/WorkspaceManipulator.cs','public void Release(')
         release_accessor='''class ReleaseAccessor {
- RerunXR.Presentation.MotionSystem motion;bool one=true,two=true,activeLeft=true,activeRight=true,scaleSoundPlayed;
+ RerunXR.Presentation.MotionSystem motion;bool handCaptureUsesEye;bool one=true,two=true,activeLeft=true,activeRight=true,scaleSoundPlayed;
  class Map{public float ScaleGatePreview;}class Panel{public void EndGrab(){}}
  Map mapBase;Panel grabbedPanel;RerunXR.Presentation.WorkspaceGrabRegion capturedRegion;
  public event Action Released;public ReleaseAccessor(RerunXR.Presentation.MotionSystem m){motion=m;}

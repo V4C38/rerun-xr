@@ -20,7 +20,7 @@ namespace RerunXR.Presentation
             if(!canvas.enabled)return;
             var message=GetComponent<WorkspaceManipulator>()?.GestureHint;hint.text=message??"";hint.gameObject.SetActive(message!=null);background.rectTransform.sizeDelta=message!=null?new Vector2(264,40):new Vector2(64,32);background.rectTransform.anchoredPosition=message!=null?new Vector2(100,0):Vector2.zero;
             icon.sprite=RerunPanelIcons.Get(Time.unscaledTime<scaleUntil?PanelIcon.ZoomIn:PanelIcon.Spatial);
-            var head=Camera.main;if(head==null)return;canvas.transform.SetPositionAndRotation(motion.targetPosition,Quaternion.LookRotation(motion.targetPosition-head.transform.position,Vector3.up));
+            var head=Camera.main;if(head==null)return;canvas.transform.SetPositionAndRotation(motion.targetPosition,UiSurfaceOrientation.Facing(motion.targetPosition-head.transform.position,canvas.transform.rotation));
             var scale=transform.lossyScale;canvas.transform.localScale=new Vector3(.001f/Mathf.Max(.000001f,scale.x),.001f/Mathf.Max(.000001f,scale.y),.001f/Mathf.Max(.000001f,scale.z));
         }
     }

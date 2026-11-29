@@ -14,6 +14,6 @@ namespace RerunXR.Presentation
             viewport.z=Mathf.Clamp(viewport.z,camera.nearClipPlane+.08f,LabelDepth(camera,highlight));
             return camera.ViewportToWorldPoint(viewport);
         }
-        public static Quaternion Facing(Camera camera,Vector3 position){var direction=position-camera.transform.position;return direction.sqrMagnitude>.000001f?Quaternion.LookRotation(direction,Vector3.up):Quaternion.identity;}
+        public static Quaternion Facing(Camera camera,Vector3 position)=>UiSurfaceOrientation.Facing(position-camera.transform.position,camera.transform.rotation);
     }
 }

@@ -45,7 +45,7 @@ namespace RerunXR.Client.Assistant
         static string ValidateModel(string value)=>value=="gpt-6.1-sol"||value=="gpt-6-astra"?value:throw new ArgumentException("Unsupported assistant model");
         public async Task<JObject> CompleteAsync(AssistantStamp context,JArray input,JArray tools,CancellationToken cancellation)
         {
-            if(input==null||input.Count<1||input.Count>128||tools==null||tools.Count>32)throw new ArgumentException("Assistant model request exceeds bounds");
+            if(input==null||input.Count<1||input.Count>128||tools==null||tools.Count>AssistantToolCatalog.MaximumTools)throw new ArgumentException("Assistant model request exceeds bounds");
             var envelope=await SendAsync("v1/assistant/responses",new JObject{["context"]=context.ToJson(),["model"]=Model,["input"]=input.DeepClone(),["tools"]=tools.DeepClone()},context,cancellation);
             if(envelope["response"] is not JObject response||response["output"] is not JArray output||output.Count>64)throw new InvalidDataException("Invalid assistant model response");
             return (JObject)response.DeepClone();

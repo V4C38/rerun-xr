@@ -22,6 +22,34 @@ static class AssistantLocalQueryChecks
         if(actual is JArray aa&&expected is JArray bb)return aa.Count==bb.Count&&aa.Zip(bb).All(pair=>Equivalent(pair.First,pair.Second));
         return JToken.DeepEquals(actual,expected);
     }
+    public static async Task OverviewOnly(string resources)
+    {
+        checks=0;int reads=0;
+        var registry=JObject.Parse(File.ReadAllText(Path.Combine(resources,"Registry.json")));
+        var local=new AssistantLocalQueryClient(registry,(resource,ct)=>{ct.ThrowIfCancellationRequested();reads++;return Task.FromResult(File.ReadAllBytes(Path.Combine(resources,resource.Split('/').Last()+".json")));});
+        foreach(var entry in local.Recordings)
+        {
+            var original=JObject.Parse(File.ReadAllText(Path.Combine(resources,entry.Resource.Split('/').Last()+".json")));
+            var clock=(JObject)original["catalog"]!["timelines"]![0]!;
+            var facts=new AssistantRecordingFacts(entry.StoreId,(string)clock["name"]!,long.Parse((string)clock["range"]![0]!,CultureInfo.InvariantCulture),entry.SourceSha256,entry.PlaybackSha256,entry.SemanticSha256);
+            var stamp=new AssistantStamp(1,1,1,0);
+            await local.QueryAsync(stamp,entry.RecordingId,"catalog",new JObject(),facts,CancellationToken.None);int before=reads;
+            var overview=(JObject)await local.QueryAsync(stamp,entry.RecordingId,"overview",new JObject(),facts,CancellationToken.None);
+            facts.ValidateResultBinding(overview);
+            Need(reads==before,"overview reloads the admitted source");
+            int bytes=System.Text.Encoding.UTF8.GetByteCount(overview.ToString(Formatting.None));Need(bytes<=24576,"bound overview exceeds24KiB");
+            Need(((JArray)overview["entities"]!).Count>0,"overview has no entities");
+            foreach(var entity in ((JArray)overview["entities"]!).OfType<JObject>())Need(((JArray)original["catalog"]!["entities"]!).Any(row=>(string?)row["ref"]==(string?)entity["ref"]&&(string?)row["path"]==(string?)entity["path"]),"overview invents entities");
+            foreach(var evidence in ((JArray)overview["source_evidence"]!).OfType<JObject>())Need(JToken.DeepEquals(evidence["object"],original["inspect"]![(string)evidence["ref"]!]!["object"]),"overview changes inspected source evidence");
+            foreach(var evidence in (JArray)overview["background_evidence"]!)Need(((JArray)original["knowledge"]!).Any(row=>JToken.DeepEquals(row,evidence)),"overview invents background evidence");
+            if(entry.Resource.EndsWith("openneuro-mri",StringComparison.Ordinal))Need(overview.ToString().Contains("Defaced T1 MRI"),"MRI identity lost");
+            overview["entities"]![0]!["label"]="poisoned";
+            var again=await local.QueryAsync(stamp,entry.RecordingId,"overview",new JObject(),facts,CancellationToken.None);Need((string?)again["entities"]![0]!["label"]!="poisoned","overview mutates source cache");
+            await Reject(()=>local.QueryAsync(stamp,entry.RecordingId,"overview",new JObject(),new AssistantRecordingFacts("other",facts.Timeline,0,entry.SourceSha256,entry.PlaybackSha256),CancellationToken.None),"foreign source overview");
+            Console.WriteLine("OVERVIEW_SOURCE_PASS source="+entry.Resource.Split('/').Last()+" bytes="+bytes+" reused_verified_cache=true");
+        }
+        Need(local.Recordings.Count==6,"six production recordings required");Console.WriteLine("ASSISTANT_OVERVIEW_PASS checks="+checks+" sources="+local.Recordings.Count+" network_calls=0");
+    }
     public static async Task Run(string resources,string oracles)
     {
         checks=0;int reads=0;var registry=JObject.Parse(File.ReadAllText(Path.Combine(resources,"Registry.json")));
@@ -44,6 +72,17 @@ static class AssistantLocalQueryChecks
                 if(operation=="region_geometry")regions++;
                 if(operation=="trajectory"&&args["start"]==null)poses+=((JArray)actual["vertices"]!).Count;
             }
+            int overviewReads=reads;
+            var overview=(JObject)await local.QueryAsync(stamp,entry.RecordingId,"overview",new JObject(),facts,CancellationToken.None);
+            facts.ValidateResultBinding(overview);
+            Need(reads==overviewReads,"overview reloads the already verified recording");
+            Need(System.Text.Encoding.UTF8.GetByteCount(overview.ToString(Formatting.None))<=24*1024,"overview exceeds its prompt byte bound");
+            Need(((JArray)overview["entities"]!).Count>0,"overview has no original entity evidence");
+            foreach(var entity in ((JArray)overview["entities"]!).OfType<JObject>())Need(((JArray)original["catalog"]!["entities"]!).Any(row=>(string?)row["ref"]==(string?)entity["ref"]&&(string?)row["path"]==(string?)entity["path"]),"overview invents entity evidence");
+            if(entry.Resource.EndsWith("openneuro-mri",StringComparison.Ordinal))Need(overview.ToString().Contains("Defaced T1 MRI"),"MRI overview loses verified identity");
+            overview["entities"]![0]!["label"]="poisoned";
+            var overviewAgain=await local.QueryAsync(stamp,entry.RecordingId,"overview",new JObject(),facts,CancellationToken.None);
+            Need((string?)overviewAgain["entities"]![0]!["label"]!="poisoned","mutable overview poisons cached evidence");
             var first=(JObject)await local.QueryAsync(stamp,entry.RecordingId,"catalog",new JObject(),facts,CancellationToken.None);first["entities"]![0]!["label"]="poisoned";
             var second=await local.QueryAsync(stamp,entry.RecordingId,"catalog",new JObject(),facts,CancellationToken.None);Need((string?)second["entities"]![0]!["label"]!="poisoned","mutable result poisoned source cache");
             foreach(var stream in ((JArray)original["streams"]!).OfType<JObject>())

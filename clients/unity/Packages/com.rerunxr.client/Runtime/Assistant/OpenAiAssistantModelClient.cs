@@ -45,7 +45,7 @@ namespace RerunXR.Client.Assistant
         public static JObject BuildRequest(string model,JArray input,JArray tools)
         {
             ValidateModel(model);
-            if(input==null||input.Count<1||input.Count>128||tools==null||tools.Count>32)throw new ArgumentException("Assistant model request exceeds bounds");
+            if(input==null||input.Count<1||input.Count>128||tools==null||tools.Count>AssistantToolCatalog.MaximumTools)throw new ArgumentException("Assistant model request exceeds bounds");
             foreach(var token in input)
             {
                 if(token is not JObject item||(string?)item["role"]=="system"||(string?)item["role"]=="developer")throw new ArgumentException("Invalid assistant input item");

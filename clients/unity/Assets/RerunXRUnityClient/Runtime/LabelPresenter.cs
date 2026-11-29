@@ -157,7 +157,7 @@ namespace RerunXR.Presentation
                 var height = label.height_world.HasValue ? label.height_world.Value * sourceScale : .016f;
                 item.Root.localScale = Vector3.one * (height / 32 / parentScale);
                 var forward = item.Root.position - cameraPosition;
-                if (forward.sqrMagnitude > .000001f) item.Root.rotation = Quaternion.LookRotation(forward, view.transform.up);
+                if (forward.sqrMagnitude > .000001f) item.Root.rotation = UiSurfaceOrientation.Facing(forward, item.Root.rotation);
                 item.Root.gameObject.SetActive(true);
             }
             VisibleCount = count;

@@ -1,7 +1,7 @@
 {
   "format": "rerun-xr-authored-audio/1",
   "synthesis_normalization_policy": "rerun-xr-openai-text/1",
-  "catalogue_sha256": "9656a60c5bc0012bf32f5e09c192506b39c10d8f1977b7746c1421edc2939027",
+  "catalogue_sha256": "67e9315869e2e6feaf66410df303b442c2a81c9f0dc815f5479466acc0bc1bd5",
   "voice_identity": {
     "format": "rerun-xr-openai-voice/1",
     "id": "openai-alloy-round2-v2",
@@ -27,7 +27,7 @@
     "instructions": "Read the text naturally in English. Rerun XR is pronounced ree-run ex ar; Go2 is pronounced go two."
   },
   "generation": {
-    "completed_at": "2026-11-16T12:14:22.360430+00:00",
+    "completed_at": "2026-11-29T17:17:45.514977+00:00",
     "provider": "OpenAI",
     "endpoint": "https://api.openai.com/v1/audio/speech",
     "reference_audio_conditioning": false
@@ -80,30 +80,6 @@
       "pcm_sha256": "0a7615e7cb84ae38569a758e0d9f95fc7274c118fb49af4817e75ecb84db86ba",
       "wav_sha256": "864311490943cee1e06bcf6e545720e7b970434785a9edcd655401c9e8ea99ca",
       "rms": 0.10906434683077881
-    },
-    {
-      "id": "tour.explore",
-      "language": "en",
-      "text_sha256": "c24a74e8dc6da791a0db37db189ac46dd2d909fc6514151f7139fa9ac3915535",
-      "spoken_text": "You can now explore freely.",
-      "spoken_text_sha256": "c24a74e8dc6da791a0db37db189ac46dd2d909fc6514151f7139fa9ac3915535",
-      "synthesis_text": "You can now explore freely.",
-      "synthesis_text_sha256": "c24a74e8dc6da791a0db37db189ac46dd2d909fc6514151f7139fa9ac3915535",
-      "resource": "RerunXR/Narration/Clips/tour.explore",
-      "generation": {
-        "created_at": "2026-11-15T09:57:39.254631+00:00",
-        "provider": "OpenAI",
-        "endpoint": "https://api.openai.com/v1/audio/speech",
-        "request_sha256": "e8692ff4bacdfbd9d0d9af58489e135ca729128c4963ec0c6ae88118ec28656b",
-        "reference_audio_conditioning": false
-      },
-      "sample_rate": 24000,
-      "channels": 1,
-      "frames": 64800,
-      "seconds": 2.7,
-      "pcm_sha256": "d0708d74e7d5f4f1a2fc35cb618020117aaa22744e6e7fb6a1a647a0e5b26bc3",
-      "wav_sha256": "e780afce4fc98297aab170347b326f74cc54c01451c5ca9bbb8fb074316c5e9d",
-      "rms": 0.09175434414966606
     },
     {
       "id": "example.go2-moving.title",
@@ -444,26 +420,26 @@
     {
       "id": "guidance.play",
       "language": "en",
-      "text_sha256": "91c388002a1de41854f90fd0ec9b3e494d404803695771235c056888a0ce153b",
-      "spoken_text": "Press play to start.",
-      "spoken_text_sha256": "91c388002a1de41854f90fd0ec9b3e494d404803695771235c056888a0ce153b",
-      "synthesis_text": "Press play to start.",
-      "synthesis_text_sha256": "91c388002a1de41854f90fd0ec9b3e494d404803695771235c056888a0ce153b",
+      "text_sha256": "5bd65dfb6ba87a41f2821db5f5ef46aaf2d44519c9a450ecf134a5d7f07cee7f",
+      "spoken_text": "Pause the recording, then press play to resume.",
+      "spoken_text_sha256": "5bd65dfb6ba87a41f2821db5f5ef46aaf2d44519c9a450ecf134a5d7f07cee7f",
+      "synthesis_text": "Pause the recording, then press play to resume.",
+      "synthesis_text_sha256": "5bd65dfb6ba87a41f2821db5f5ef46aaf2d44519c9a450ecf134a5d7f07cee7f",
       "resource": "RerunXR/Narration/Clips/guidance.play",
       "generation": {
-        "created_at": "2026-11-15T09:57:46.276207+00:00",
+        "created_at": "2026-11-28T15:50:17.954103+00:00",
         "provider": "OpenAI",
         "endpoint": "https://api.openai.com/v1/audio/speech",
-        "request_sha256": "e24c45f50212179534ffc03b4b3ee325660ebb48bccb43fa6f2a1cb94ef2c2a7",
+        "request_sha256": "8bd8713d1eaa29c590252a99eb95cbcd30e6dfb24977d1d880b011810263cdeb",
         "reference_audio_conditioning": false
       },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 44400,
-      "seconds": 1.85,
-      "pcm_sha256": "9151dd556e26aacfa55aa7d34864a6d157797d602079c0d52bbb50da98e69398",
-      "wav_sha256": "7412433e1d05f7ca5ed1a557f8ade9e8e2ee2d38ea1c0a9c127f99e54cecda35",
-      "rms": 0.07987413953406867
+      "frames": 87600,
+      "seconds": 3.65,
+      "pcm_sha256": "59708b8b01e75c54c3bdda080c1b4ffe072b47ad8befa9321f4b255b13990e9f",
+      "wav_sha256": "6a8699b12aa9cdd050e1ffe30ae98d26fd6989057580edf3fb64a4b3efa83e98",
+      "rms": 0.11943621157034101
     },
     {
       "id": "guidance.camera",
@@ -564,26 +540,26 @@
     {
       "id": "guidance.finish",
       "language": "en",
-      "text_sha256": "e1f9a4bf1afe2affb45dd189794e3d773bdb9e0cf4e010911645392fda5c427d",
-      "spoken_text": "Close the menu and explore freely.",
-      "spoken_text_sha256": "e1f9a4bf1afe2affb45dd189794e3d773bdb9e0cf4e010911645392fda5c427d",
-      "synthesis_text": "Close the menu and explore freely.",
-      "synthesis_text_sha256": "e1f9a4bf1afe2affb45dd189794e3d773bdb9e0cf4e010911645392fda5c427d",
+      "text_sha256": "c0d0cc86adb96da97f1fe198086822a12b146c77d713e7a42d4d023c50e710aa",
+      "spoken_text": "Close the menu.",
+      "spoken_text_sha256": "c0d0cc86adb96da97f1fe198086822a12b146c77d713e7a42d4d023c50e710aa",
+      "synthesis_text": "Close the menu.",
+      "synthesis_text_sha256": "c0d0cc86adb96da97f1fe198086822a12b146c77d713e7a42d4d023c50e710aa",
       "resource": "RerunXR/Narration/Clips/guidance.finish",
       "generation": {
-        "created_at": "2026-11-15T09:57:48.803086+00:00",
+        "created_at": "2026-11-29T17:17:44.730806+00:00",
         "provider": "OpenAI",
         "endpoint": "https://api.openai.com/v1/audio/speech",
-        "request_sha256": "7ba2d4cfeabe4c313cefb9d3f0973cd5600e304cebb1568fbf18769a17f32efb",
+        "request_sha256": "af336a4a274d808f1939f0526c45ab7033824de35c0d5c3e57453b37ed973f2e",
         "reference_audio_conditioning": false
       },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 68400,
-      "seconds": 2.85,
-      "pcm_sha256": "3ad5439e7e1d6502eb4a572166b4d86923d1505c7483dbe453c4ca7f66e80a71",
-      "wav_sha256": "e7294d074cb8347dedf2b34813ad19171195aeb2a244308f256fde9d4c8225d4",
-      "rms": 0.11600662154808368
+      "frames": 34800,
+      "seconds": 1.45,
+      "pcm_sha256": "0cfc862dd15b17278b2a66669f28d92fb196df175e4c114209679895480802e8",
+      "wav_sha256": "1cdaaaabf025252b3b2331268f381ee9b0e73e2dd1aad1f9ebf29436202c27cc",
+      "rms": 0.11988566251786426
     },
     {
       "id": "tour.assistant",
@@ -704,30 +680,6 @@
       "pcm_sha256": "21c766240e9f89adb7d5febc7d0a4c44286ca7ac8ff4e1c1b7fa60544571b177",
       "wav_sha256": "a281b534c5cba5fe85c98595b580b49321731633c3d466536ff41d5b73210654",
       "rms": 0.11609973570685185
-    },
-    {
-      "id": "tour.explore.zh",
-      "language": "zh",
-      "text_sha256": "a20bafbc5f72116db9aa51e8a781e1acbc609740f44928f09b114c3e91471f55",
-      "spoken_text": "现在您可以自由探索了。",
-      "spoken_text_sha256": "a20bafbc5f72116db9aa51e8a781e1acbc609740f44928f09b114c3e91471f55",
-      "synthesis_text": "现在您可以自由探索了。",
-      "synthesis_text_sha256": "a20bafbc5f72116db9aa51e8a781e1acbc609740f44928f09b114c3e91471f55",
-      "resource": "RerunXR/Narration/Clips/tour.explore.zh",
-      "generation": {
-        "created_at": "2026-11-15T09:57:51.424522+00:00",
-        "provider": "OpenAI",
-        "endpoint": "https://api.openai.com/v1/audio/speech",
-        "request_sha256": "fb08360604b0de3d2eef24540d12afb6083ec11e292523439e94a12602cec532",
-        "reference_audio_conditioning": false
-      },
-      "sample_rate": 24000,
-      "channels": 1,
-      "frames": 78000,
-      "seconds": 3.25,
-      "pcm_sha256": "3d0760933c0d5535898053da6d6569e053c5b9b4bd9b2edbb0d1914ebd35fd27",
-      "wav_sha256": "74c11d1018b8ed05154a2b9a218e6ba54c89348fa3710249cc6505c0d6d04801",
-      "rms": 0.10948878414927042
     },
     {
       "id": "example.go2-moving.title.zh",
@@ -1068,26 +1020,26 @@
     {
       "id": "guidance.play.zh",
       "language": "zh",
-      "text_sha256": "0402a5149e110031bf5e00ad2f0e63d15d9328ae581692d5f173109753195c4d",
-      "spoken_text": "按下播放按钮开始。",
-      "spoken_text_sha256": "0402a5149e110031bf5e00ad2f0e63d15d9328ae581692d5f173109753195c4d",
-      "synthesis_text": "按下播放按钮开始。",
-      "synthesis_text_sha256": "0402a5149e110031bf5e00ad2f0e63d15d9328ae581692d5f173109753195c4d",
+      "text_sha256": "a1cab22df3ecaac8f20900580a5557fe4573a35fff01fd67a9c9dd35c160c19b",
+      "spoken_text": "暂停录制，然后按下播放按钮继续。",
+      "spoken_text_sha256": "a1cab22df3ecaac8f20900580a5557fe4573a35fff01fd67a9c9dd35c160c19b",
+      "synthesis_text": "暂停录制，然后按下播放按钮继续。",
+      "synthesis_text_sha256": "a1cab22df3ecaac8f20900580a5557fe4573a35fff01fd67a9c9dd35c160c19b",
       "resource": "RerunXR/Narration/Clips/guidance.play.zh",
       "generation": {
-        "created_at": "2026-11-15T09:57:59.510190+00:00",
+        "created_at": "2026-11-28T15:50:18.397917+00:00",
         "provider": "OpenAI",
         "endpoint": "https://api.openai.com/v1/audio/speech",
-        "request_sha256": "eea5656fa6204a98a3be9f331478a0e72cbdd8a5a71fd24dd6f761a5cc00b2c9",
+        "request_sha256": "36b39a2e710bc773d4145babecd359fcec8b0574d6325a2425857109ef9647ed",
         "reference_audio_conditioning": false
       },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 64800,
-      "seconds": 2.7,
-      "pcm_sha256": "0e377deedc70ed9e0e78cbfa0ce9943517cecf1f1af58620564d74a8bf12fbfe",
-      "wav_sha256": "36df1f4dc54485e9e12c11844c52095593acd91d690d787a012e43223605c410",
-      "rms": 0.11368843252890297
+      "frames": 112800,
+      "seconds": 4.7,
+      "pcm_sha256": "d0829879b4f343b34085cf230800191147179a8c837ae9eaaf0bee040d58fa66",
+      "wav_sha256": "8772ce2d0f5908422750f5d511c7d766a936d0f8f80023cade70a5ad21cb1fb1",
+      "rms": 0.11969971419051886
     },
     {
       "id": "guidance.camera.zh",
@@ -1188,26 +1140,26 @@
     {
       "id": "guidance.finish.zh",
       "language": "zh",
-      "text_sha256": "368509c9fe8d91a7bb3603d8ffb1b6a83ddca99107a6167e3bede5c58046e7db",
-      "spoken_text": "关闭菜单，自由探索。",
-      "spoken_text_sha256": "368509c9fe8d91a7bb3603d8ffb1b6a83ddca99107a6167e3bede5c58046e7db",
-      "synthesis_text": "关闭菜单，自由探索。",
-      "synthesis_text_sha256": "368509c9fe8d91a7bb3603d8ffb1b6a83ddca99107a6167e3bede5c58046e7db",
+      "text_sha256": "ac389e0d747267b717b1c1beaa81de89b90365ec88d510d37eab184ad9b8b4ce",
+      "spoken_text": "关闭菜单。",
+      "spoken_text_sha256": "ac389e0d747267b717b1c1beaa81de89b90365ec88d510d37eab184ad9b8b4ce",
+      "synthesis_text": "关闭菜单。",
+      "synthesis_text_sha256": "ac389e0d747267b717b1c1beaa81de89b90365ec88d510d37eab184ad9b8b4ce",
       "resource": "RerunXR/Narration/Clips/guidance.finish.zh",
       "generation": {
-        "created_at": "2026-11-15T09:58:02.669378+00:00",
+        "created_at": "2026-11-29T17:17:44.853734+00:00",
         "provider": "OpenAI",
         "endpoint": "https://api.openai.com/v1/audio/speech",
-        "request_sha256": "f3ccb87c69808c021da164cef87db6a009d423aa14b6f33db2d1c56740516995",
+        "request_sha256": "0513a0f20de837a44e0b6d3a22a2d2b14d50461d0daaa1fd0a42d9b06e4c9b03",
         "reference_audio_conditioning": false
       },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 72000,
-      "seconds": 3.0,
-      "pcm_sha256": "6f96d2a58e87dbaf0294d2fde6c44de0f85369d73cffad351b7637d07c5e219a",
-      "wav_sha256": "e4424e88ec1743db138db75e32a6ae9b56854450e306faa9a584515d34047014",
-      "rms": 0.10903531005774449
+      "frames": 36000,
+      "seconds": 1.5,
+      "pcm_sha256": "f84c992671de73420a91d3661196f1bf62f5649526a3016dfa1b7698e8a533a6",
+      "wav_sha256": "72541f25eb12b685a77ea7f3b6ba72d892f10c071e3e178936c0c710d875577e",
+      "rms": 0.11892200200829184
     },
     {
       "id": "tour.assistant.zh",

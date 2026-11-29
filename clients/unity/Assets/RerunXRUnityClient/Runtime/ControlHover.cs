@@ -21,13 +21,24 @@ namespace RerunXR.Presentation
             public readonly Ray Ray;
             public readonly bool Held;
             public readonly float Nearest;
+            public readonly float Strength;
 
-            public Pointer(Ray ray, bool held, float nearest)
+            public Pointer(Ray ray, bool held, float nearest, float strength = 1)
             {
                 Ray = ray;
                 Held = held;
                 Nearest = nearest;
+                Strength = Mathf.Clamp01(strength);
             }
+        }
+
+        public static float EyeStrength(bool handHovered) => handHovered ? .5f : 1;
+        public static Color Blend(Color idle, Color hover, float strength) => Color.Lerp(idle, hover, Mathf.Clamp01(strength));
+        public static void Apply(Graphic graphic, RerunTheme theme, Color idle, float strength, bool pressed = false)
+        {
+            graphic.color = pressed ? theme.selection : Blend(idle, theme.hover, strength);
+            var feedback = graphic.GetComponent<RadialHoverFeedback>();
+            if (feedback != null) feedback.SetHoverStrength(pressed ? 0 : strength, pressed ? theme.selection : idle);
         }
 
         public static void UpdateAll(Ray ray, bool held, float nearest)
@@ -44,7 +55,7 @@ namespace RerunXR.Presentation
                 var canvas = item.graphic.canvas;
                 var group = item.GetComponentInParent<CanvasGroup>();
                 bool visible = canvas != null && canvas.enabled && (group == null || group.alpha > .05f);
-                bool hovered = false;
+                float hovered = 0;
                 bool pressed = false;
                 if (visible)
                 {
@@ -54,11 +65,11 @@ namespace RerunXR.Presentation
                             distance < 0 || distance > pointer.Nearest + .002f ||
                             !rect.rect.Contains((Vector2)rect.InverseTransformPoint(pointer.Ray.GetPoint(distance))))
                             continue;
-                        hovered = true;
+                        hovered = Mathf.Max(hovered, pointer.Strength);
                         pressed |= pointer.Held;
                     }
                 }
-                item.graphic.color = pressed ? item.theme.selection : hovered ? item.theme.hover : item.idle;
+                Apply(item.graphic, item.theme, item.idle, hovered, pressed);
             }
         }
     }

@@ -54,7 +54,7 @@ namespace RerunXR.Spikes.Editor
             NarrativeScreen.Retired+=Retired;
             StateChanged(narrator.Coordinator.State);
         }
-        static string ScreenCue(NarrativeScreen screen,long revision)=>"screen:"+screen.GetInstanceID()+":"+revision;
+        static string ScreenCue(NarrativeScreen screen,long revision)=>screen.NarrationCueId(revision);
         void PrimaryPresented(NarrativeScreen screen,long revision,string text)
         {
             if(screen.View!=owner.view)return;

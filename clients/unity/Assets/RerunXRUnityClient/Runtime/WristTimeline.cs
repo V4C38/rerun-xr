@@ -38,7 +38,7 @@ namespace RerunXR.Presentation
             if(!visible){Panel.transform.SetPositionAndRotation(fullPosition,fullRotation);Panel.transform.localScale=Vector3.one*(.24f/1000);reveal.Apply(Panel.EffectiveRect.height,Time.unscaledDeltaTime);if(reveal.Progress<=0)havePlacement=false;return;}
             float scale=.24f/1000;
             var target=origin.TransformPoint(pose.position)+Vector3.up*(.06f+Panel.EffectiveRect.height*scale*.5f);
-            var forward=target-owner.view.transform.position;var rotation=Quaternion.LookRotation(Vector3.ProjectOnPlane(forward,Vector3.up),Vector3.up);
+            var forward=target-owner.view.transform.position;var rotation=UiSurfaceOrientation.FacingViewerNoRoll(forward,fullRotation);
             FollowPose(target,rotation,Time.unscaledDeltaTime);
             Panel.transform.localScale=Vector3.one*scale;reveal.Apply(Panel.EffectiveRect.height,Time.unscaledDeltaTime);Panel.Refresh();
         }
@@ -46,6 +46,7 @@ namespace RerunXR.Presentation
         {
             fullPosition=owner.ReducedMotion||!havePlacement?target:Vector3.SmoothDamp(fullPosition,target,ref velocity,.3f,Mathf.Infinity,deltaTime);
             fullRotation=owner.ReducedMotion||!havePlacement?rotation:Quaternion.Slerp(fullRotation,rotation,1-Mathf.Exp(-deltaTime/.4f));
+            fullRotation=UiSurfaceOrientation.FacingViewerNoRoll(fullRotation*Vector3.forward,fullRotation);
             Panel.transform.SetPositionAndRotation(fullPosition,fullRotation);
             havePlacement=true;
         }

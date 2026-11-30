@@ -20,7 +20,7 @@ namespace RerunXR.Presentation
     /// platform pose and content scale; every consumer shares the resulting snapshot.</summary>
     public sealed class WorkspaceSpatialPresentation
     {
-        bool floorOcclusion;
+        bool floorOcclusion,frozenPreserveHeight,presentedPreserveHeight;
         public bool Initialized {get;private set;}
         public bool HasAcceptedInteraction {get;private set;}
         public Vector3 PlatformCenter {get;private set;}
@@ -41,12 +41,29 @@ namespace RerunXR.Presentation
         Vector3 presentedSubjectAnchor,frozenSubjectAnchor,frozenContentOffset,frozenCenter;
         Quaternion frozenPlatformRotation=Quaternion.identity;
         float frozenContentYaw,frozenContentSize,frozenRadius;
-        bool contentGrabActive,platformGrabActive;
+        bool contentGrabActive,platformGrabActive,preserveContentHeight,contentGrabFull3D;
         Vector3 contentGrabRelative,contentGrabTarget,presentedContentGrabTarget,platformGrabRelative,platformGrabTarget,presentedPlatformGrabTarget;
         float contentGrabReferenceScale,platformGrabReferenceRadius;
         public float PresentedContentScale=>havePresentation?lastContentSize:ContentScale;
         public float PresentedContentYaw=>havePresentation?presentedContentYaw:ContentYaw;
         public float PresentedPlatformYaw=>havePresentation?Vector3.SignedAngle(Vector3.forward,presentedPlatformRotation*Vector3.forward,Vector3.up):PlatformYaw;
+        /// <summary>Acquire the rendered frame; outstanding automatic targets never enter a new grab.</summary>
+        public void AcquirePresentedPose(bool full3D)
+        {
+            if(havePresentation){PlatformCenter=PresentedClip.Center;PlatformYaw=PresentedPlatformYaw;ContentOffset=presentedContentOffset;ContentYaw=presentedContentYaw;ContentScale=lastContentSize;SubjectPinned=presentedPinned;subjectAnchor=presentedSubjectAnchor;preserveContentHeight=presentedPreserveHeight;RadiusMultiplier=PresentedClip.Radius/DefaultRadius;presentedRadius=PresentedClip.Radius;}
+            if(full3D){preserveContentHeight=true;SubjectPinned=presentedPinned=false;}
+            contentGrabActive=platformGrabActive=false;preview=shownPreview=0;
+        }
+        public bool TryCurrentContentGrabPoint(out Vector3 point){
+            point=presentedPlatformGrabTarget;
+            if(contentGrabActive){
+                double ratio=(double)lastContentSize/contentGrabReferenceScale;
+                double x=contentGrabRelative.x*ratio,y=contentGrabRelative.y*ratio,z=contentGrabRelative.z*ratio;
+                if(!Representable(x)||!Representable(y)||!Representable(z))return false;
+                point=lastContentOrigin+lastContentRotation*(BottomPivot*lastContentSize+new Vector3((float)x,(float)y,(float)z));
+            }
+            return (contentGrabActive||platformGrabActive)&&Finite(point);
+        }
         public bool TryCaptureContentGrab(Vector3 worldPoint,out Vector3 relative,out float referenceScale)
         {
             var platform=havePresentation?presentedPlatformRotation:Quaternion.Euler(0,PlatformYaw,0);
@@ -59,11 +76,11 @@ namespace RerunXR.Presentation
             point=contentGrabActive?presentedContentGrabTarget:presentedPlatformGrabTarget;
             return contentGrabActive||platformGrabActive;
         }
-        public void SetContentGrabAnchor(Vector3 relative,float referenceScale,Vector3 worldPoint)
+        public void SetContentGrabAnchor(Vector3 relative,float referenceScale,Vector3 worldPoint,bool full3D=false)
         {
             if(!Finite(relative)||!Finite(referenceScale)||referenceScale<=0||!Finite(worldPoint))return;
             if(!contentGrabActive)presentedContentGrabTarget=worldPoint;
-            contentGrabActive=true;platformGrabActive=false;contentGrabRelative=relative;contentGrabReferenceScale=referenceScale;contentGrabTarget=worldPoint;
+            contentGrabActive=true;platformGrabActive=false;contentGrabFull3D=full3D;if(full3D)preserveContentHeight=true;contentGrabRelative=relative;contentGrabReferenceScale=referenceScale;contentGrabTarget=worldPoint;
         }
         public void SetPlatformGrabAnchor(Vector3 relative,float referenceRadius,Vector3 worldPoint)
         {
@@ -72,12 +89,12 @@ namespace RerunXR.Presentation
             platformGrabActive=true;contentGrabActive=false;platformGrabRelative=relative;platformGrabReferenceRadius=referenceRadius;platformGrabTarget=worldPoint;
         }
         /// <summary>Horizontal grab compensation; base height remains independently anchored.</summary>
-        public static bool TryGrabContentOffset(Vector3 point,Vector3 relative,float yaw,float referenceScale,float scale,out Vector3 offset)
+        public static bool TryGrabContentOffset(Vector3 point,Vector3 relative,float yaw,float referenceScale,float scale,out Vector3 offset,bool full3D=false)
         {
             offset=Vector3.zero;if(!Finite(point)||!Finite(relative)||!Finite(yaw)||!Finite(referenceScale)||referenceScale<=0||!Finite(scale)||scale<=0)return false;
             var rotated=Quaternion.Euler(0,yaw,0)*relative;double ratio=(double)scale/referenceScale;
-            double x=(double)point.x-rotated.x*ratio,z=(double)point.z-rotated.z*ratio;
-            if(!Representable(x)||!Representable(z))return false;offset=new Vector3((float)x,0,(float)z);return true;
+            double x=(double)point.x-rotated.x*ratio,y=full3D?(double)point.y-rotated.y*ratio:0,z=(double)point.z-rotated.z*ratio;
+            if(!Representable(x)||!Representable(y)||!Representable(z))return false;offset=new Vector3((float)x,(float)y,(float)z);return true;
         }
         public static bool TryGrabPlatformCenter(Vector3 point,Vector3 relative,float yaw,float referenceRadius,float radius,float height,out Vector3 center)
         {
@@ -98,7 +115,7 @@ namespace RerunXR.Presentation
             frozen=value;
             if(!value)return;
             frozenSubjectAnchor=presentedSubjectAnchor;frozenPinned=presentedPinned;
-            frozenContentOffset=presentedContentOffset;frozenContentYaw=presentedContentYaw;
+            frozenContentOffset=presentedContentOffset;frozenContentYaw=presentedContentYaw;frozenPreserveHeight=presentedPreserveHeight;
             frozenCenter=PresentedClip.Center;frozenPlatformRotation=presentedPlatformRotation;
             frozenContentSize=lastContentSize;frozenRadius=PresentedClip.Radius;
         }
@@ -118,6 +135,7 @@ namespace RerunXR.Presentation
         public void Reset()
         {
             Initialized=HasAcceptedInteraction=SubjectPinned=frozen=freezeRequested=havePresentation=presentedPinned=frozenPinned=contentGrabActive=platformGrabActive=false;
+            preserveContentHeight=contentGrabFull3D=presentedPreserveHeight=frozenPreserveHeight=false;
             PlatformCenter=ContentOffset=BottomPivot=subjectAnchor=presentedSubjectAnchor=presentedContentOffset=lastContentOrigin=Vector3.zero;
             PlatformYaw=ContentYaw=presentedContentYaw=preview=shownPreview=0;ContentScale=defaultContentScale=lastContentSize=RadiusMultiplier=1;
             DefaultRadius=presentedRadius=.3f;lastContentRotation=presentedPlatformRotation=Quaternion.identity;
@@ -143,14 +161,14 @@ namespace RerunXR.Presentation
             if(!TryTransform(PlatformCenter,PlatformYaw,offset,yaw,scale,subjectAnchor,pinned,out var accepted,out _))return false;
             ContentOffset=accepted;ContentYaw=yaw;ContentScale=scale;SubjectPinned=pinned;if(pinned||!preserveGrabAnchor)contentGrabActive=false;platformGrabActive=false;return true;
         }
-        public void SetSubjectAnchor(Vector3 localAnchor,bool pinned){if(!TryTransform(PlatformCenter,PlatformYaw,ContentOffset,ContentYaw,ContentScale,localAnchor,pinned,out var accepted,out _))return;subjectAnchor=localAnchor;SubjectPinned=pinned;ContentOffset=accepted;if(pinned)contentGrabActive=false;}
+        public void SetSubjectAnchor(Vector3 localAnchor,bool pinned){if(!TryTransform(PlatformCenter,PlatformYaw,ContentOffset,ContentYaw,ContentScale,localAnchor,pinned,out var accepted,out _,pinned?false:(bool?)null))return;if(pinned)preserveContentHeight=false;subjectAnchor=localAnchor;SubjectPinned=pinned;ContentOffset=accepted;if(pinned)contentGrabActive=false;}
         public void SetSubjectPin(bool pinned){SetSubjectAnchor(subjectAnchor,pinned);}
-        bool TryTransform(Vector3 center,float platformYaw,Vector3 offset,float yaw,float size,Vector3 subject,bool pinned,out Vector3 acceptedOffset,out Vector3 origin)
+        bool TryTransform(Vector3 center,float platformYaw,Vector3 offset,float yaw,float size,Vector3 subject,bool pinned,out Vector3 acceptedOffset,out Vector3 origin,bool? keepHeight=null)
         {
             if(!Finite(platformYaw)){acceptedOffset=offset;origin=Vector3.zero;return false;}
-            return TryTransform(center,Quaternion.Euler(0,platformYaw,0),offset,yaw,size,subject,pinned,out acceptedOffset,out origin);
+            return TryTransform(center,Quaternion.Euler(0,platformYaw,0),offset,yaw,size,subject,pinned,out acceptedOffset,out origin,keepHeight);
         }
-        bool TryTransform(Vector3 center,Quaternion platform,Vector3 offset,float yaw,float size,Vector3 subject,bool pinned,out Vector3 acceptedOffset,out Vector3 origin)
+        bool TryTransform(Vector3 center,Quaternion platform,Vector3 offset,float yaw,float size,Vector3 subject,bool pinned,out Vector3 acceptedOffset,out Vector3 origin,bool? keepHeight=null)
         {
             acceptedOffset=offset;origin=Vector3.zero;
             if(!Finite(center)||!Finite(offset)||!Finite(yaw)||!Finite(size)||size<=0||!Finite(subject))return false;
@@ -158,7 +176,7 @@ namespace RerunXR.Presentation
             var bottom=BottomPivot*size;var relative=(subject-BottomPivot)*size;
             if(!Finite(bottom)||!Finite(relative))return false;
             if(pinned){acceptedOffset=-(Quaternion.Euler(0,yaw,0)*relative);if(!Finite(acceptedOffset))return false;}
-            acceptedOffset.y=0;
+            if(!(keepHeight??preserveContentHeight)||pinned)acceptedOffset.y=0;
             var worldOffset=platform*acceptedOffset;var worldBottom=rotation*bottom;
             if(!Finite(worldOffset)||!Finite(worldBottom)||!Finite(center+worldOffset))return false;
             origin=center+worldOffset-worldBottom;return Finite(origin);
@@ -179,7 +197,7 @@ namespace RerunXR.Presentation
             var platform=presentedPlatformRotation;
             var pinned=frozen&&havePresentation?frozenPinned:presentedPinned;var subject=frozen&&havePresentation?frozenSubjectAnchor:presentedSubjectAnchor;
             var offset=pinned?-(Quaternion.Inverse(platform)*contentRotation*((subject-BottomPivot)*scale)):(frozen&&havePresentation?frozenContentOffset:presentedContentOffset);
-            offset.y=0;
+            if(!(frozen&&havePresentation?frozenPreserveHeight:preserveContentHeight)||pinned)offset.y=0;
             var result=PresentedClip.Center+platform*offset-contentRotation*(BottomPivot*scale);
             return Finite(result)&&Finite(scale)&&scale>0?result:lastContentOrigin;
         }
@@ -188,7 +206,7 @@ namespace RerunXR.Presentation
             if(frozen&&havePresentation){
                 center=frozenCenter;platformRotation=frozenPlatformRotation;presentedPlatformRotation=platformRotation;
                 contentRotation=platformRotation*Quaternion.Euler(0,frozenContentYaw,0);contentSize=frozenContentSize;
-                if(!TryTransform(center,platformRotation,frozenContentOffset,frozenContentYaw,contentSize,frozenSubjectAnchor,frozenPinned,out _,out contentPosition))contentPosition=lastContentOrigin;
+                if(!TryTransform(center,platformRotation,frozenContentOffset,frozenContentYaw,contentSize,frozenSubjectAnchor,frozenPinned,out _,out contentPosition,frozenPreserveHeight))contentPosition=lastContentOrigin;
                 if(PresentedClip.Enabled!=visible)PresentedClip=new WorkspaceCircleClipSnapshot(center,Vector3.up,frozenRadius,visible,++revision,floorOcclusion);
                 return;
             }
@@ -211,7 +229,7 @@ namespace RerunXR.Presentation
             if(contentGrabActive&&!SubjectPinned){
                 presentedContentGrabTarget=presentedContentGrabTarget*(1-blend)+contentGrabTarget*blend;
                 var local=Quaternion.Inverse(platformRotation)*(presentedContentGrabTarget-center);
-                if(!TryGrabContentOffset(local,contentGrabRelative,nextYaw,contentGrabReferenceScale,contentSize,out nextOffset)){
+                if(!TryGrabContentOffset(local,contentGrabRelative,nextYaw,contentGrabReferenceScale,contentSize,out nextOffset,contentGrabFull3D)){
                     contentPosition=lastContentOrigin;contentRotation=lastContentRotation;contentSize=lastContentSize;return;
                 }
             }
@@ -223,7 +241,7 @@ namespace RerunXR.Presentation
                 }
             }
             presentedPlatformRotation=platformRotation;presentedContentOffset=SubjectPinned?offset:nextOffset;presentedContentYaw=nextYaw;
-            presentedSubjectAnchor=subjectAnchor;presentedPinned=SubjectPinned;shownPreview=nextPreview;presentedRadius=nextRadius;
+            presentedSubjectAnchor=subjectAnchor;presentedPinned=SubjectPinned;presentedPreserveHeight=preserveContentHeight;shownPreview=nextPreview;presentedRadius=nextRadius;
             if(PresentedClip.Center!=center||Mathf.Abs(PresentedClip.Radius-radius)>.000001f||PresentedClip.Enabled!=visible)
                 PresentedClip=new WorkspaceCircleClipSnapshot(center,Vector3.up,radius,visible,++revision,floorOcclusion);
             lastContentOrigin=contentPosition;lastContentRotation=contentRotation;lastContentSize=contentSize;havePresentation=true;if(freezeRequested)FreezePresentation(true);

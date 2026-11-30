@@ -12,6 +12,7 @@ Shader "RerunXR/TrackedHand"
         float _TrackedHandOpacity;
         float3 _TrackedWristPosition;
         float3 _TrackedWristForward;
+        float _TrackedCuffEnd;
 
         struct Attributes
         {
@@ -39,10 +40,23 @@ Shader "RerunXR/TrackedHand"
             return output;
         }
 
+        float CuffCoverage(Varyings input)
+        {
+            float distance=dot(input.positionWS-_TrackedWristPosition,_TrackedWristForward);
+            return smoothstep(_TrackedCuffEnd,_TrackedCuffEnd+min(.025,-_TrackedCuffEnd*.5),distance);
+        }
+        // The depth silhouette and color silhouette use exactly the same cuff
+        // coverage. Invisible terminal cap pixels must not occlude other UI.
+        void ClipCuff(Varyings input)
+        {
+            float2 pixel=floor(input.position.xy);
+            float threshold=frac(dot(pixel,float2(.754877666,.569840296)));
+            clip(CuffCoverage(input)-max(.001,threshold));
+        }
         half4 Clear(Varyings input) : SV_Target
         {
-            float wristDistance = dot(input.positionWS - _TrackedWristPosition, _TrackedWristForward);
-            clip(wristDistance + .06);
+            UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+            ClipCuff(input);
             return 0;
         }
 
@@ -52,9 +66,8 @@ Shader "RerunXR/TrackedHand"
             // Matches the WebXR reference's soft rims and almost-clear centers.
             float facing = abs(dot(normalize(input.normalWS), GetWorldSpaceNormalizeViewDir(input.positionWS)));
             float edge = pow(1 - saturate(facing), 3.2);
-            float wristDistance = dot(input.positionWS - _TrackedWristPosition, _TrackedWristForward);
-            float wristFade = smoothstep(-.06, -.035, wristDistance);
-            return half4(1, 1, 1, _TrackedHandOpacity * wristFade * .85 * (.012 + edge * .988));
+            ClipCuff(input);
+            return half4(1, 1, 1, _TrackedHandOpacity * .85 * (.012 + edge * .988));
         }
         ENDHLSL
 

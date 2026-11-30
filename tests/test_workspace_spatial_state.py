@@ -10,7 +10,7 @@ namespace UnityEngine {
   public static Vector3 zero=>new(0,0,0);public static Vector3 up=>new(0,1,0);public static Vector3 forward=>new(0,0,1);public static Vector3 right=>new(1,0,0);public static Vector3 left=>new(-1,0,0);
   public float sqrMagnitude=>x*x+y*y+z*z;
   public float magnitude=>MathF.Sqrt(sqrMagnitude);
-  public static float Distance(Vector3 a,Vector3 b)=>(a-b).magnitude;
+  public static float Distance(Vector3 a,Vector3 b)=>(a-b).magnitude;public static Vector3 MoveTowards(Vector3 a,Vector3 b,float d){var v=b-a;return v.magnitude<=d?b:a+v.normalized*d;}
   public static float SignedAngle(Vector3 a,Vector3 b,Vector3 axis){var cross=new Vector3(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x);return MathF.Atan2(Dot(cross,axis),Dot(a,b))*180/MathF.PI;}
   public Vector3 normalized {get{var n=MathF.Sqrt(sqrMagnitude);return n>1e-10f?new(x/n,y/n,z/n):zero;}}
   public static float Dot(Vector3 a,Vector3 b)=>a.x*b.x+a.y*b.y+a.z*b.z;
@@ -51,7 +51,7 @@ namespace UnityEngine {
   public static float MoveTowards(float v,float goal,float step)=>Abs(goal-v)<=step?goal:v+MathF.Sign(goal-v)*step;
  }
 }
-namespace RerunXR.Presentation { public sealed class RecordingSourceFloorPlane {public float NormalX,NormalY,NormalZ,Height;} public class MotionSystem {public UnityEngine.Vector3 targetPosition;public float targetYaw,targetScale;public bool manipulating,ContentReady=true,requested=true,MenuSuspended;public WorkspaceSpatialPresentation SpatialPresentation;} }
+namespace RerunXR.Presentation { public sealed class RecordingSourceFloorPlane {public float NormalX,NormalY,NormalZ,Height;} public class MotionSystem {public UnityEngine.Vector3 targetPosition;public float targetYaw,targetScale;public bool manipulating,ContentReady=true,requested=true,MenuSuspended;public WorkspaceSpatialPresentation SpatialPresentation;public void AcquirePresentedWorkspacePose(){} } }
 '''
 CHECKS = r'''
 class Program {
@@ -186,7 +186,7 @@ class WorkspaceSpatialStateTests(unittest.TestCase):
         from test_connection_dialog_completion import method
         release_method=method(Path(__file__).resolve().parents[1]/'clients/unity/Assets/RerunXRUnityClient/Runtime/WorkspaceManipulator.cs','public void Release(')
         release_accessor='''class ReleaseAccessor {
- RerunXR.Presentation.MotionSystem motion;bool handCaptureUsesEye;bool one=true,two=true,activeLeft=true,activeRight=true,scaleSoundPlayed;
+ RerunXR.Presentation.MotionSystem motion;bool handCaptureUsesEye,handContentFull3D,handLaser;bool one=true,two=true,activeLeft=true,activeRight=true,scaleSoundPlayed;
  class Map{public float ScaleGatePreview;}class Panel{public void EndGrab(){}}
  Map mapBase;Panel grabbedPanel;RerunXR.Presentation.WorkspaceGrabRegion capturedRegion;
  public event Action Released;public ReleaseAccessor(RerunXR.Presentation.MotionSystem m){motion=m;}

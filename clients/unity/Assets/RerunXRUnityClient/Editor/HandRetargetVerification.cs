@@ -132,7 +132,8 @@ namespace RerunXR.Spikes.Editor
                     Vector3[] Bake() {
                         skin.BakeMesh(baked); var points=baked.vertices.Select(skin.transform.TransformPoint).ToArray();
                         Need(points.All(Finite),side+" baked nonfinite vertices");
-                        Need(points.All(point=>Vector3.Distance(point,positions[XRHandJointID.Wrist.ToIndex()])<.65f),side+" exploded mesh bounds"); return points;
+                        var worldWrist=rig.parent!=null?rig.parent.TransformPoint(positions[XRHandJointID.Wrist.ToIndex()]):positions[XRHandJointID.Wrist.ToIndex()];
+                        Need(points.All(point=>Vector3.Distance(point,worldWrist)<.65f),side+" exploded mesh bounds"); return points;
                     }
                     void Neutral() { positions=(Vector3[])rest.Clone(); rotations=Enumerable.Repeat(Quaternion.identity,joints.Length).ToArray(); }
                     void Articulate(float curl,float spread,Quaternion turn) {
@@ -152,7 +153,17 @@ namespace RerunXR.Spikes.Editor
                     skin.BakeMesh(baked);var bindVertices=baked.vertices.Select(skin.transform.TransformPoint).ToArray();
                     var wristRest=rest[XRHandJointID.Wrist.ToIndex()];var wristForward=((rests[1]+rests[7])*.5f-wristRest).normalized;
                     Need(Mathf.Abs(bindVertices.Min(point=>Vector3.Dot(point-wristRest,wristForward))+.06f)<.002f,side+" 60mm cuff changed");
-                    Neutral();Need(!Publish(.02)&&!Publish(.02)&&Publish(.02),side+" validated three-sample shape calibration failed");
+                    // Validate the generated closed cuff after positional welding;
+                    // imported UV seams intentionally keep split shading vertices.
+                    var cuffMesh=skin.sharedMesh;var vertexPoints=cuffMesh.vertices;var weld=new Dictionary<Vector3,int>();var welded=new int[vertexPoints.Length];
+                    for(int i=0;i<vertexPoints.Length;i++){var v=vertexPoints[i];var key=new Vector3(Mathf.Round(v.x*100000),Mathf.Round(v.y*100000),Mathf.Round(v.z*100000));if(!weld.TryGetValue(key,out var id)){id=weld.Count;weld[key]=id;}welded[i]=id;}
+                    var topology=new Dictionary<(int,int),int>();var meshTriangles=cuffMesh.triangles;
+                    for(int i=0;i<meshTriangles.Length;i+=3)for(int e=0;e<3;e++){int a=welded[meshTriangles[i+e]],b=welded[meshTriangles[i+(e+1)%3]];if(a==b)continue;var key=a<b?(a,b):(b,a);topology[key]=topology.TryGetValue(key,out var count)?count+1:1;}
+                    Need(topology.Values.All(count=>count==2),side+" cuff introduced a hole or nonmanifold edge");
+                    Need(cuffMesh.normals.All(n=>Finite(n)&&Mathf.Abs(n.magnitude-1)<.001f),side+" cuff normals are not smooth finite unit vectors");
+                    Need(vertexPoints.All(v=>Vector3.Dot(v-wristRest,wristForward)>=-.06001f),side+" cuff exceeds 60mm termination");
+                    for(int row=1;row<=16;row++){float depth=.02f-.08f*row/16;Need(vertexPoints.Any(v=>Mathf.Abs(Vector3.Dot(v-wristRest,wristForward)-depth)<.00001f),side+" missing regularly tessellated cuff row "+row);}
+                    Neutral();Need(!Publish(.02)&&!Publish(.02)&&!Publish(.02)&&!Publish(.02)&&Publish(.02),side+" validated five-sample shape calibration failed");
                     var neutralVertices=Bake();Need(neutralVertices.Zip(bindVertices,(a,b)=>Vector3.Distance(a,b)).Max()<.002f,side+" calibration changed bind skin");
                     var scales=skin.bones.Select(bone=>bone.localScale).ToArray();
                     var turn=Quaternion.Euler(23,47,-18);Articulate(0,0,turn);Need(Publish(1),side+" rigid pose rejected");
@@ -187,8 +198,17 @@ namespace RerunXR.Spikes.Editor
                     Articulate(35,-18,Quaternion.identity);Need(Publish(1),"Spread pose rejected");Bake();
                     // Missing, corrupt and stale finger data retain one complete visual pose briefly, then fade.
                     var heldPositions=skin.bones.Select(bone=>bone.localPosition).ToArray();
+                    string sideKey=side==Handedness.Left?"left":"right";var shapeBefore=(int)renderer.AlignmentDiagnostics()[sideKey]["calibration_samples"];
+                    var savedTip=positions[XRHandJointID.ThumbTip.ToIndex()];var distal=positions[XRHandJointID.ThumbDistal.ToIndex()];
+                    var lateReference=skin.bones[14].localRotation*Quaternion.Inverse(restRotations[14])*restRotations[15];
+                    positions[XRHandJointID.ThumbTip.ToIndex()]=distal-lateReference*Vector3.forward*Vector3.Distance(savedTip,distal);
+                    var shapeScales=skin.bones.Select(bone=>bone.localScale).ToArray();
+                    Need(Publish(.01),"late orientation rejection lost bounded previous pose");
+                    Need((int)renderer.AlignmentDiagnostics()[sideKey]["calibration_samples"]==shapeBefore&&skin.bones.Select((bone,i)=>(bone.localScale-shapeScales[i]).sqrMagnitude).All(error=>error<1e-10f)&&skin.bones.Select((bone,i)=>(bone.localPosition-heldPositions[i]).sqrMagnitude).All(error=>error<1e-10f),"late orientation rejection partially mutated calibration or shape");
+                    positions[XRHandJointID.ThumbTip.ToIndex()]=savedTip;
                     Need(Publish(.05,XRHandJointID.IndexIntermediate)&&renderer.VerificationOpacity(side)==1,"Missing finger did not retain its valid pose for 100ms");malformedSamples++;
                     Need(skin.bones.Select((bone,i)=>(bone.localPosition-heldPositions[i]).sqrMagnitude).All(error=>error<1e-10f),"Invalid finger partially mutated the rig");
+                    Need((int)renderer.AlignmentDiagnostics()[sideKey]["calibration_samples"]==shapeBefore,"Rejected sample mutated rolling calibration");
                     Need(Publish(.10,XRHandJointID.IndexIntermediate)&&renderer.VerificationOpacity(side)>0&&renderer.VerificationOpacity(side)<1,"Missing finger did not fade after 100ms");
                     Need(!Publish(.06,XRHandJointID.IndexIntermediate),"Missing finger remained visible indefinitely");
                     Need(Publish(.02),"Valid hand did not recover after missing finger");
@@ -196,19 +216,50 @@ namespace RerunXR.Spikes.Editor
                     Articulate(35,-18,Quaternion.identity);Need(Publish(.02),"Finite data failed to recover");
                     Need(Publish(.05,fresh:false)&&!Publish(.16,fresh:false),"Unchanged stale provider data kept a hand alive");malformedSamples++;
                     positions[XRHandJointID.Wrist.ToIndex()]=new Vector3(float.NaN,0,0);Need(!Publish(.001)&&renderer.VerificationOpacity(side)==0,"Invalid wrist did not hide immediately");malformedSamples++;
-                    Neutral();Need(!Publish(.02)&&!Publish(.02)&&Publish(.02),"Reacquisition bypassed shape validation or failed");Bake();
+                    Neutral();Need(!Publish(.02)&&!Publish(.02)&&!Publish(.02)&&!Publish(.02)&&Publish(.02),"Reacquisition bypassed shape validation or failed");Bake();
                     // Independent measured pinch fixture, not a synthetic gesture input fed into the app.
                     var flags=System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic;
                     var relaxed=(Vector4[])typeof(ReviewTrackedHandPose).GetField("RelaxedPose",flags).GetValue(null);
                     var pinch=(Vector4[])typeof(ReviewTrackedHandPose).GetField("PinchPose",flags).GetValue(null);
                     positions[XRHandJointID.Wrist.ToIndex()]=new Vector3(float.NaN,0,0);Publish(.01);
                     void Measured(Vector4[] data) { Neutral();for(int id=(int)XRHandJointID.Wrist;id<(int)XRHandJointID.EndMarker;id++){var joint=(XRHandJointID)id;var point=(Vector3)data[joint.ToIndex()-XRHandJointID.Wrist.ToIndex()];point.x*=side==Handedness.Left?1:-1;positions[joint.ToIndex()]=point;} }
-                    Measured(relaxed);Need(!Publish(.02)&&!Publish(.02)&&Publish(.02),"Measured hand proportion calibration failed");
+                    Measured(relaxed);Need(!Publish(.02)&&!Publish(.02)&&!Publish(.02)&&!Publish(.02)&&Publish(.02),"Measured hand proportion calibration failed");
                     Measured(pinch);Need(Publish(1),side+" measured pinch rejected");Bake();
+                    // Independent anatomy, transformed origin and moving root. Do
+                    // not derive expected tracked landmarks from the source mesh.
+                    var origin=new GameObject("Nonidentity hand tracking origin").transform;
+                    origin.SetPositionAndRotation(new Vector3(.4f,1.1f,-.7f),Quaternion.Euler(14,73,-11));
+                    rig.SetParent(origin,false);root.transform.SetParent(origin,false);
+                    void CheckCurrentAnchors(string label){
+                        foreach(int bone in new[]{0,1,4,7,10,13})Need(Vector3.Distance(skin.bones[bone].position,origin.TransformPoint(positions[RigJoints[bone].ToIndex()]))<.00001f,side+" raw wrist/MCP root lag or origin error: "+label);
+                    }
+                    for(int roll=-150;roll<=150;roll+=15){
+                        Measured(relaxed);var wrist=positions[XRHandJointID.Wrist.ToIndex()];var measuredTurn=Quaternion.Euler(21,38,roll);
+                        for(int id=(int)XRHandJointID.Wrist;id<(int)XRHandJointID.EndMarker;id++){var joint=(XRHandJointID)id;positions[joint.ToIndex()]=wrist+measuredTurn*(positions[joint.ToIndex()]-wrist);rotations[joint.ToIndex()]=measuredTurn;}
+                        Need(Publish(1.0/90),side+" independent rotated anatomy rejected");CheckCurrentAnchors("roll "+roll);Bake();
+                    }
+                    for(int frame=0;frame<90;frame++){
+                        Measured(relaxed);var wrist=positions[XRHandJointID.Wrist.ToIndex()];var measuredTurn=Quaternion.Euler(frame*.4f,frame*2,frame);var shift=new Vector3(frame*.002f,Mathf.Sin(frame*.1f)*.03f,0);
+                        for(int id=(int)XRHandJointID.Wrist;id<(int)XRHandJointID.EndMarker;id++){var joint=(XRHandJointID)id;positions[joint.ToIndex()]=wrist+measuredTurn*(positions[joint.ToIndex()]-wrist)+shift;rotations[joint.ToIndex()]=measuredTurn;}
+                        Need(Publish(1.0/90),side+" independent moving anatomy rejected");CheckCurrentAnchors("motion "+frame);
+                    }
+                    var diagnostic=renderer.AlignmentDiagnostics();
+                    Need(diagnostic[side==Handedness.Left?"left":"right"]["landmarks"].Count()==16,"development alignment diagnostic lost landmarks");
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"hand-alignment-"+side+".json"),diagnostic.ToString());
+                    rig.SetParent(null,false);root.transform.SetParent(null,false);UnityEngine.Object.DestroyImmediate(origin.gameObject);
+                    Measured(pinch);Need(Publish(1),side+" measured pinch restoration rejected");Bake();
                     Need(Vector3.Distance(positions[XRHandJointID.IndexTip.ToIndex()],positions[XRHandJointID.ThumbTip.ToIndex()])<.025f,"Measured pinch fixture is not a pinch");articulatedSamples++;
                     Debug.Log("HAND_RETARGET_ARTICULATED_PASS "+side+" curls=110 spread=fist=pinch rigid=finite stale=missing=wrist_loss=reacquisition");
                 }
-                var report=new Newtonsoft.Json.Linq.JObject{["result"]="passed",["hands"]=2,["articulated_samples"]=articulatedSamples,["invalid_or_stale_cases"]=malformedSamples,["maximum_bone_step_degrees"]=largestRotationStep,["maximum_vertex_step_m"]=largestVertexStep,["maximum_rigid_error_m"]=rigidError,["asset_weights_unchanged"]=true,["input_modified"]=false};
+                // Consume actual synthetic provider BeforeRender callbacks. A
+                // subsequent application callback must not count this sample twice.
+                renderer.RefreshTrackingVisibility();
+                for(int sample=0;sample<6;sample++)subsystem.TryUpdateHands(XRHandSubsystem.UpdateType.BeforeRender);
+                var late=renderer.AlignmentDiagnostics();int accepted=(int)late["right"]["calibration_samples"];
+                Need((string)late["provider_phase"]=="BeforeRender"&&(ulong)late["right_revision"]==(ulong)late["right_applied_revision"],"late provider sample was not consumed in its own phase");
+                renderer.RefreshTrackingVisibility();
+                Need((int)renderer.AlignmentDiagnostics()["right"]["calibration_samples"]==accepted,"repeated application callback advanced shape calibration twice");
+                var report=new Newtonsoft.Json.Linq.JObject{["result"]="passed",["hands"]=2,["articulated_samples"]=articulatedSamples,["invalid_or_stale_cases"]=malformedSamples,["maximum_bone_step_degrees"]=largestRotationStep,["maximum_vertex_step_m"]=largestVertexStep,["maximum_rigid_error_m"]=rigidError,["source_upper_anatomy_preserved"]=true,["raw_root_and_mcp_motion_alignment"]=true,["nonidentity_tracking_origin"]=true,["physical_alignment_verified"]=false,["input_modified"]=false};
                 string output=Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"hand-retarget");Directory.CreateDirectory(output);File.WriteAllText(Path.Combine(output,"verification.json"),report.ToString());
                 Debug.Log("RERUN_XR_HAND_RETARGET_PASS "+report.ToString(Newtonsoft.Json.Formatting.None));
             }

@@ -23,6 +23,7 @@ namespace RerunXR.Presentation
             public bool Complete { get; internal set; }
             internal int Uploaded;
             internal ulong LastUsed;
+            internal int QueryLeases;internal bool RetireWhenReleased;
             internal readonly int UploadKernel;
             internal Resource(VolumeTile tile, RenderTexture texture, long bytes,int uploadKernel)
             { Tile=tile; Texture=texture; Bytes=bytes; UploadKernel=uploadKernel;
@@ -47,7 +48,7 @@ namespace RerunXR.Presentation
         bool disposed;
         long budgetBytes=128L*1024*1024;
         public bool AllowLargeF16 {get;set;}
-        public long BudgetBytes {get=>budgetBytes;set{if(value<MaximumChunkBytes+4||value>(AllowLargeF16?256L:128L)*1024*1024)throw new ArgumentOutOfRangeException(nameof(value));long protectedBytes=0;foreach(var pair in resources)if(retained.Contains(pair.Key))protectedBytes+=pair.Value.Bytes;if(protectedBytes+StagingBytes>value)throw new InvalidOperationException("Required volume epochs exceed new GPU budget");budgetBytes=value;Trim(0);}}
+        public long BudgetBytes {get=>budgetBytes;set{if(value<MaximumChunkBytes+4||value>(AllowLargeF16?256L:128L)*1024*1024)throw new ArgumentOutOfRangeException(nameof(value));long protectedBytes=0;foreach(var pair in resources)if(retained.Contains(pair.Key)||pair.Value.QueryLeases>0)protectedBytes+=pair.Value.Bytes;if(protectedBytes+StagingBytes>value)throw new InvalidOperationException("Required volume epochs exceed new GPU budget");budgetBytes=value;Trim(0);}}
         public long ResidentBytes { get; private set; }
         public long StagingBytes=>disposed?0:MaximumChunkBytes;
         public int ResourceCount=>resources.Count;
@@ -78,19 +79,20 @@ namespace RerunXR.Presentation
         { var format=StorageFormat(encoding);return format==GraphicsFormat.None?0:format==GraphicsFormat.R32_SFloat?4:2; }
         public void Retain(IEnumerable<ulong> ids)
         {
-            retained.Clear();foreach(var id in ids)retained.Add(id);
+            if(disposed)return;
+            retained.Clear();foreach(var id in ids){retained.Add(id);if(resources.TryGetValue(id,out var resource))resource.RetireWhenReleased=false;}
             removeWork.Clear();foreach(var pair in resources)if(!retained.Contains(pair.Key)&&!pair.Value.Complete)removeWork.Add(pair.Key);
             foreach(var id in removeWork)Remove(id);removeWork.Clear();Trim(0);
         }
         public Resource? Get(ulong id)
-        { if(!resources.TryGetValue(id,out var resource)||!resource.Complete)return null;resource.LastUsed=++clock;return resource; }
+        { if(!resources.TryGetValue(id,out var resource)||!resource.Complete||resource.RetireWhenReleased)return null;resource.LastUsed=++clock;return resource; }
         void Trim(long incoming)
         {
             while(ResidentBytes+StagingBytes+incoming>BudgetBytes)
             {
                 ulong oldest=0;Resource? candidate=null;
                 foreach(var pair in resources)
-                    if(!retained.Contains(pair.Key)&&pair.Value.Complete&&(candidate==null||pair.Value.LastUsed<candidate.LastUsed))
+                    if(!retained.Contains(pair.Key)&&pair.Value.QueryLeases==0&&pair.Value.Complete&&(candidate==null||pair.Value.LastUsed<candidate.LastUsed))
                     { oldest=pair.Key;candidate=pair.Value; }
                 if(candidate==null)return;Remove(oldest);
             }
@@ -155,9 +157,16 @@ namespace RerunXR.Presentation
             next=(next+Math.Max(1,visited))%pending.Count;pending.Clear();return UploadBytesLastFrame;
         }
         public void Cancel(ulong id){Remove(id);retained.Remove(id);}
+        sealed class QueryLease : IDisposable {
+            VolumeResidency owner;readonly ulong id;readonly Resource resource;
+            public QueryLease(VolumeResidency owner,ulong id,Resource resource){this.owner=owner;this.id=id;this.resource=resource;}
+            public void Dispose(){if(owner==null)return;var value=owner;owner=null;if(--resource.QueryLeases==0&&resource.RetireWhenReleased)value.Remove(id);}
+        }
+        public IDisposable AcquireQueryLease(ulong id){var resource=Get(id);if(resource==null)throw new InvalidOperationException("Volume query requires completed residency");resource.QueryLeases++;return new QueryLease(this,id,resource);}
         void Remove(ulong id)
         {
             if(!resources.TryGetValue(id,out var r))return;
+            if(r.QueryLeases>0){r.RetireWhenReleased=true;return;}
             resources.Remove(id);ResidentBytes-=r.Bytes;r.Texture.Release();DestroyOwned(r.Texture);r.Tile.ReleaseEncodedInput();
         }
         static void DestroyOwned(UnityEngine.Object resource)

@@ -46,15 +46,15 @@ namespace RerunXR.Spikes.Editor
                 int accepted=0;manip.GrabStarted+=()=>{Need(manip.Grabbed,"Grab event preceded committed capture");accepted++;};
                 manip.ApplyTrackedHands(l,true,r,false);Need(accepted==1,"Accepted stationary grab did not notify once");
                 manip.ApplyTrackedHands(l+new Vector3(.1f,.3f,.1f),true,r,false);
-                Need(spatial.PlatformCenter==center&&Mathf.Abs(spatial.ContentOffset.y)<.00001f&&spatial.ContentOffset.magnitude>.1f,"Center drag moved platform or left its plane");
+                Need(spatial.PlatformCenter==center&&Mathf.Abs(spatial.ContentOffset.y-.3f)<.00001f&&spatial.ContentOffset.magnitude>.1f,"Explicit content drag lostXYZ or moved platform");
                 manip.Release();spatial.Initialize(center,0,.3f,new Vector3(.2f,-.4f,.1f),1);
                 manip.ApplyTrackedHands(l,true,r,false);var offset=spatial.ContentOffset;
                 manip.ApplyTrackedHands(l,true,r,true);Need(spatial.ContentOffset==offset,"Second hand caused capture jump");
-                manip.ApplyTrackedHands(center+Vector3.left*.17f,true,center+Vector3.right*.17f,true);
+                manip.ApplyTrackedHands(l,true,r+Vector3.right*.04f,true);
                 Need(Mathf.Abs(spatial.ContentScale-1)<.0001f&&map.ScaleGatePreview>0,"Pre-gate spread changed content or lost bump");
-                manip.ApplyTrackedHands(center+Vector3.left*.225f,true,center+Vector3.right*.225f,true);
+                manip.ApplyTrackedHands(l,true,r+Vector3.right*.15f,true);
                 Need(spatial.ContentScale>1&&spatial.RadiusMultiplier==1,"Center scale changed circle radius");
-                var before=spatial.ContentOffset;manip.ApplyTrackedHands(center+Vector3.left*.225f,true,r,false);
+                var before=spatial.ContentOffset;manip.ApplyTrackedHands(l,true,r,false);
                 Need(Vector3.Distance(before,spatial.ContentOffset)<.001f,"Second-hand release caused jump");manip.Release();
                 spatial.Initialize(center,0,.3f,new Vector3(.2f,-.4f,.1f),1);
                 var edgeL=center+Vector3.forward*map.RimRadius;var edgeR=center+Quaternion.Euler(0,120,0)*Vector3.forward*map.RimRadius;
@@ -77,7 +77,7 @@ namespace RerunXR.Spikes.Editor
                 var offCenter=center+new Vector3(.12f,0,.08f);
                 var handA=offCenter+Vector3.left*.15f;var handB=offCenter+Vector3.right*.15f;
                 manip.ApplyTrackedHands(handA,true,handB,true,false,offCenter);
-                manip.ApplyTrackedHands(offCenter+Vector3.left*.25f,true,offCenter+Vector3.right*.25f,true);
+                manip.ApplyTrackedHands(handA,true,handB+Vector3.right*.2f,true);
                 var expected=(offCenter-center)*(1-spatial.ContentScale);
                 Need(Vector3.Distance(spatial.ContentOffset,expected)<.00001f,"Off-center scaling lost the grabbed point");manip.Release();
                 float valid=spatial.ContentScale;spatial.SetContentScale(float.NaN);spatial.SetContentScale(float.PositiveInfinity);spatial.SetContentScale(0);spatial.SetContentScale(-1);
@@ -107,10 +107,10 @@ namespace RerunXR.Spikes.Editor
                 spatial.Initialize(Vector3.zero,0,.3f,Vector3.zero,float.Epsilon);manip.ApplyTrackedHands(Vector3.left*.15f,false,Vector3.right*.15f,false);
                 // Select the actual centre point for this centred-pivot case.
                 manip.ApplyTrackedHands(Vector3.left*.15f,true,Vector3.right*.15f,true,false,Vector3.zero);
-                manip.ApplyTrackedHands(Vector3.left*.225f,true,Vector3.right*.225f,true);
+                manip.ApplyTrackedHands(Vector3.left*.15f,true,Vector3.right*.3f,true);
                 // 4/3 * float.Epsilon rounds to the same positive representable float.
                 Need(spatial.ContentScale==float.Epsilon,"Subnormal rounding lost the smallest accepted positive scale");
-                manip.ApplyTrackedHands(Vector3.left*.325f,true,Vector3.right*.325f,true);
+                manip.ApplyTrackedHands(Vector3.left*.15f,true,Vector3.right*.5f,true);
                 Need(spatial.ContentScale==float.Epsilon*2&&spatial.ContentOffset==Vector3.zero,"Smallest positive data scale disabled representable 2x centred hand scaling");manip.Release();
                 var gapPoint=center+Quaternion.Euler(0,60,0)*Vector3.forward*map.RimRadius;map.GetComponent<MeshRenderer>().enabled=true;
                 Need(!manip.WorkspaceRaycast(new Ray(gapPoint+Vector3.up,Vector3.down),out _),"Rim gap acquires workspace gesture");

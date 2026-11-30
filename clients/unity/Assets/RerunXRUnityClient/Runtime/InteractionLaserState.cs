@@ -22,30 +22,21 @@ namespace RerunXR.Presentation
         }
     }
 
-    // Visual persistence never grants hover or activation to a missed target.
+    // The current hit (or a live capture anchor) owns visibility. Empty space
+    // never inherits a previous hit. Retain only the authored appearance animation.
     public sealed class InteractionLaserState
     {
-        public const double HoldSeconds = .5;
         public const float AnimationSeconds = .125f;
         public float Visibility { get; private set; }
         public float Distance { get; private set; }
-        double previous = double.NaN, lastHit = double.NegativeInfinity;
-        public void Reset() { Visibility = 0; Distance = 0; previous = double.NaN; lastHit = double.NegativeInfinity; }
+        double previous = double.NaN;
+        public void Reset() { Visibility = 0; Distance = 0; previous = double.NaN; }
         public void Advance(double now, bool tracked, bool hit, float distance)
         {
-            if (!tracked) { Reset(); return; }
-            double before = double.IsNaN(previous) ? now : previous;
-            previous = now;
-            if (hit && !float.IsInfinity(distance) && !float.IsNaN(distance))
-            {
-                lastHit = now; Distance = distance;
-                Visibility = Mathf.MoveTowards(Visibility, 1, (float)(now - before) / AnimationSeconds);
-            }
-            else if (now > lastHit + HoldSeconds)
-            {
-                float elapsed = (float)(now - System.Math.Max(before, lastHit + HoldSeconds));
-                Visibility = Mathf.MoveTowards(Visibility, 0, elapsed / AnimationSeconds);
-            }
+            if (!tracked || !hit || !float.IsFinite(distance) || distance < 0) { Reset(); return; }
+            double before = double.IsNaN(previous) || now < previous ? now : previous;
+            previous = now; Distance = distance;
+            Visibility = Mathf.MoveTowards(Visibility, 1, (float)(now - before) / AnimationSeconds);
         }
     }
 }

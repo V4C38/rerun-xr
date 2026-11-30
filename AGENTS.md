@@ -230,3 +230,32 @@ For a milestone or large change, follow this order:
 - Preserve the shared 0.5-second button admission rule. Verify orientation,
   placement and matching hit geometry in production rendering fixtures; report
   physical-headset observations separately from software evidence.
+
+# Recording manipulation, lasers, and hands
+
+- Recording-content grabs acquire actual presented geometry, independently of
+  selection/writeback. Capture the presented pose and local material point; the
+  first unchanged sample must not move the data, including during settling.
+- Explicit content dragging/scaling preserves the full XYZ grabbed point.
+  Automatic bottom anchoring and disc/rim gestures remain separate. Panel resize
+  handles retain their opposite-corner behavior.
+- Laser-only drag displacement uses D=0.30 m, u=clamp(r/(2D),0,1),
+  f=D*(2u-u*u), limited to 0.5 m/s. The 30 cm bound is world displacement per grab,
+  not hand travel or elapsed time. Eye/direct-hand manipulation is unchanged.
+- Laser visibility requires existing reach/mode gates plus anatomical palm roll
+  from -25 through inward 90 degrees, mirrored by hand; reentry uses a 2 degree
+  inset. Rendered skin, head roll and ray pitch must not define this angle.
+  Invalid targets hide immediately; valid held captures remain targets. Boot,
+  including tracking wait and branding, suppresses and resets laser visuals.
+- Beams/tips draw once after application UI, sphere and hands, before final blit
+  on the original XR target. Do not infer native SPI correctness from paired
+  ordinary cameras, or reintroduce independent endpoint smoothing.
+- Hand alignment changes require raw tracked versus rendered landmark evidence,
+  correct XR origin/update phase, and independent measured anatomy. Never patch
+  misalignment with guessed global offsets. Cuff depth and visible coverage must
+  agree, and smooth normals must preserve anatomical seams.
+- Preserve the previous known-good APK under a distinct rollback filename when
+  replacing the shared/Desktop APK. Candidate source/config restoration and
+  installed hashes are software gates; native stereo and wearer hand alignment
+  are separate acceptance gates. Explicit user authorization can permit delivery
+  before physical acceptance, but the unverified status must remain recorded.

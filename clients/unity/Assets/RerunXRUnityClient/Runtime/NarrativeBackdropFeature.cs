@@ -5,6 +5,7 @@ using UnityEngine.Rendering.RendererUtils;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.RenderGraphModule.Util;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.Experimental.Rendering;
 namespace RerunXR.Presentation
 {
     // Draw narration after copying the complete world, including transparent recording panels.
@@ -13,13 +14,25 @@ namespace RerunXR.Presentation
         public const int Layer=30;
         public const int CloudQueue=3999;
         public const int OrbLayer=29;
+        public const int PointerLayer=26; // Reserved exclusively for beam/tip renderers.
         public static int Copied,Drawn;
-        public static int OrbDrawn;
+        public static int OrbDrawn,PointerDrawn;
+        public static int PointerDrawnFrame=-1,PointerDrawsThisFrame,PointerCameraId;
+        static readonly Dictionary<int,int> pointerCameraDraws=new();
+        public static int PointerDrawsForCamera(int cameraId,int frame)=>frame==PointerDrawnFrame&&pointerCameraDraws.TryGetValue(cameraId,out var draws)?draws:0;
+        static void CountPointerDraw(int cameraId)
+        {
+            int frame=Time.frameCount;
+            if(PointerDrawnFrame!=frame){PointerDrawnFrame=frame;PointerDrawsThisFrame=0;pointerCameraDraws.Clear();}
+            PointerCameraId=cameraId;PointerDrawsThisFrame++;PointerDrawn++;
+            pointerCameraDraws.TryGetValue(cameraId,out int count);pointerCameraDraws[cameraId]=count+1;
+        }
         static readonly List<Transform> nodes=new List<Transform>();
         public static void SetLayer(Transform root){root.GetComponentsInChildren(true,nodes);foreach(var node in nodes)node.gameObject.layer=Layer;}
         BackdropPass pass;ForegroundPass foreground;OrbPass orbPass;
         TrackedHandPass trackedHandPass;
-        public override void Create(){pass=new BackdropPass();foreground=new ForegroundPass();orbPass=new OrbPass();trackedHandPass=new TrackedHandPass();}
+        PointerPass pointers;
+        public override void Create(){pass=new BackdropPass();foreground=new ForegroundPass();orbPass=new OrbPass();trackedHandPass=new TrackedHandPass();pointers=new PointerPass();}
         public override void AddRenderPasses(ScriptableRenderer renderer,ref RenderingData data)
         {
             int mask=data.cameraData.camera.cullingMask;
@@ -27,6 +40,43 @@ namespace RerunXR.Presentation
             if(NarratorCoordinator.Active?.SphereRenderingReady==true&&(mask&(1<<OrbLayer))!=0)renderer.EnqueuePass(orbPass);
             if (TrackedHandPresentation.TryGet(data.cameraData.camera, out _, out _, out _))
                 renderer.EnqueuePass(trackedHandPass);
+            if((mask&(1<<PointerLayer))!=0)renderer.EnqueuePass(pointers);
+        }
+        // Use the existing pointer shader and camera XR renderer-list path on
+        // the same eye target as the hand pass, before postprocessing/final blit.
+        // The dedicated layer is excluded from ordinary transparents: one draw,
+        // preserving authored alpha instead of blending the pointer twice.
+        sealed class PointerPass : ScriptableRenderPass
+        {
+            static readonly List<ShaderTagId> tags=new(){new ShaderTagId("SRPDefaultUnlit")};
+            sealed class DrawData { public RendererListHandle Renderers; public int CameraId; }
+            public PointerPass(){renderPassEvent=(RenderPassEvent)((int)RenderPassEvent.AfterRenderingTransparents+6);requiresIntermediateTexture=true;}
+            public override void RecordRenderGraph(RenderGraph graph,ContextContainer frame)
+            {
+                var resources=frame.Get<UniversalResourceData>();var camera=frame.Get<UniversalCameraData>();var rendering=frame.Get<UniversalRenderingData>();var lights=frame.Get<UniversalLightData>();
+                var drawing=RenderingUtils.CreateDrawingSettings(tags,rendering,camera,lights,SortingCriteria.CommonTransparent);
+                var renderers=graph.CreateRendererList(new RendererListParams(rendering.cullResults,drawing,new FilteringSettings(RenderQueueRange.transparent,1<<PointerLayer)));
+                LaserStereoCapture.Record(graph,resources.activeColorTexture,camera,"before-pointers");
+                using(var builder=graph.AddRasterRenderPass<DrawData>("Hand beams and tips after application overlays",out var data))
+                {
+                    data.Renderers=renderers;data.CameraId=camera.camera.GetInstanceID();builder.UseRendererList(renderers);
+                    builder.SetRenderAttachment(resources.activeColorTexture,0,AccessFlags.ReadWrite);
+                    if(camera.xr.enabled)
+                    {
+                        // Match URP DrawObjectsPass and BeginRenderGraphXRRendering:
+                        // mobile XR intermediates support foveation only at the default viewport.
+                        var platform=Application.platform;
+                        bool mobile=platform==RuntimePlatform.Android||platform==RuntimePlatform.WSAPlayerX86||platform==RuntimePlatform.WSAPlayerX64||platform==RuntimePlatform.WSAPlayerARM;
+                        bool intermediateCompatible=!mobile||XRSystem.GetRenderViewportScale()==1f;
+                        builder.EnableFoveatedRasterization(camera.xr.supportsFoveatedRendering&&(intermediateCompatible||resources.isActiveTargetBackBuffer));
+                        builder.SetExtendedFeatureFlags(ExtendedFeatureFlags.MultiviewRenderRegionsCompatible);
+                    }
+                    // No depth attachment; the unchanged shader is ZTest Always/ZWrite Off.
+                    builder.AllowPassCulling(false);
+                    builder.SetRenderFunc((DrawData d,RasterGraphContext context)=>{CountPointerDraw(d.CameraId);context.cmd.DrawRendererList(d.Renderers);});
+                }
+                LaserStereoCapture.Record(graph,resources.activeColorTexture,camera,"after-pointers");
+            }
         }
         sealed class TrackedHandPass : ScriptableRenderPass
         {

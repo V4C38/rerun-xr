@@ -36,11 +36,11 @@ namespace RerunXR.Spikes.Editor {
       }
      }
      var draw=typeof(TimelinePointerInput).GetMethod("DrawPointer",Private);
-     draw.Invoke(input,new object[]{0,aim,1f,false,0f,1f});
+     draw.Invoke(input,new object[]{0,aim,1f,false,0f,1f,null});
      Need(root.transform.Find("Eye hover cursor")==null,"Semantic eye targeting allocated a visual dot");
      var cursors=(GameObject[])typeof(TimelinePointerInput).GetField("pointerCursors",Private).GetValue(input);
      var staleEye=new GameObject("Legacy eye hover cursor");staleEye.transform.SetParent(root.transform,false);cursors[0]=staleEye;
-     draw.Invoke(input,new object[]{0,aim,1f,false,0f,1f});Need(!staleEye.activeSelf,"Reused eye cursor was not deactivated");
+     draw.Invoke(input,new object[]{0,aim,1f,false,0f,1f,null});Need(!staleEye.activeSelf,"Reused eye cursor was not deactivated");
      owner.view=null;typeof(TimelinePointerInput).GetMethod("Update",Private).Invoke(input,null);Need(CursorHidden(),"Early input return retained a stale eye dot");
     }finally{if(hadCursorSetting)WorkspacePassthrough.ShowEyeCursor=cursorSetting;else{PlayerPrefs.DeleteKey("rerunxr.showEyeCursor");PlayerPrefs.Save();}}
     Debug.Log("RERUN_XR_HAND_SCRUB_PASS eye selection, hand translation, moving wrist compensation, final release and direct-touch lateral drag");

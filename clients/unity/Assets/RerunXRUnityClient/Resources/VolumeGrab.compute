@@ -1,0 +1,50 @@
+#pragma kernel Grab
+#include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+#include "../Shaders/PinnedColormaps.hlsl"
+#define RERUN_CIRCLE_COMPUTE
+#include "../Shaders/WorkspaceCircleClip.hlsl"
+#include "../Shaders/SpatialRayBounds.hlsl"
+Texture3D<float> _Density;SamplerState sampler_Density;
+RWStructuredBuffer<float4> _Hit;
+float4x4 _WorldFromVolume,_VolumeFromWorld;
+float4 _RayOrigin,_RayDirection,_Dimensions,_Range,_VolumeHeightPlane;
+float4 _VolumeSourceCut0,_VolumeSourceCut1,_VolumeSourceCut2;
+float _Gamma,_OpticalDensity,_Opacity,_VisibleHeightFraction,_MaximumDistance;
+uint _MaximumSteps,_Colormap,_VolumeSourceCutMask;
+// Do not use logical && to guard calls with inout interval arguments: shader
+// backends may evaluate both operands and apply disabled cuts.
+bool Cut(float4 plane,float3 origin,float3 direction,inout float start,inout float end){
+ float h=dot(plane,float4(origin,1)),s=dot(plane.xyz,direction);
+ if(abs(s)<1e-7){if(h>0)end=start;}
+ else{float t=-h/s;if(s>0)end=min(end,t);else start=max(start,t);}
+ return end>start;
+}
+[numthreads(1,1,1)] void Grab(uint3 id:SV_DispatchThreadID){
+ _Hit[0]=0;
+ if(_Opacity<=0||_VisibleHeightFraction<=0)return;
+ float3 origin=mul(_VolumeFromWorld,float4(_RayOrigin.xyz,1)).xyz;
+ float3 direction=normalize(mul(_VolumeFromWorld,float4(_RayDirection.xyz,0)).xyz);
+ float2 interval=RerunUnitBoxInterval(origin,direction);
+ float start=max(0,interval.x),end=interval.y;
+ float3 worldDirection=mul(_WorldFromVolume,float4(direction,0)).xyz;
+ if(!RerunCircleRayInterval(_RayOrigin.xyz,worldDirection,start,end))return;
+ float maximumLocal=_MaximumDistance/max(length(worldDirection),1e-12);end=min(end,maximumLocal);
+ if(_VisibleHeightFraction<1){if(!Cut(_VolumeHeightPlane-float4(0,0,0,_VisibleHeightFraction),origin,direction,start,end))return;}
+ if((_VolumeSourceCutMask&1u)!=0u){if(!Cut(_VolumeSourceCut0,origin,direction,start,end))return;}
+ if((_VolumeSourceCutMask&2u)!=0u){if(!Cut(_VolumeSourceCut1,origin,direction,start,end))return;}
+ if((_VolumeSourceCutMask&4u)!=0u){if(!Cut(_VolumeSourceCut2,origin,direction,start,end))return;}
+ float span=end-start;if(span<=0)return;
+ uint steps=min(max((uint)ceil(span*length(direction*_Dimensions.xyz)),1u),min(_MaximumSteps,128u));
+ float stepSize=span/steps,transmittance=1;float3 halfTexel=.5/_Dimensions.xyz;
+ [loop]for(uint step=0;step<steps;step++){
+  float t=start+(step+.5)*stepSize;
+  float3 position=clamp(origin+direction*t,halfTexel,1-halfTexel);
+  float raw=_Density.SampleLevel(sampler_Density,position,0);
+  if(!(raw>=_Range.x&&raw<=_Range.y))continue;
+  float normalized=(raw-_Range.x)/(_Range.y-_Range.x);
+  float density=_Gamma==1?normalized:pow(normalized,_Gamma);
+  if(density>0){float alpha=1-exp(-_OpticalDensity*colormap_linear(_Colormap,density).a*density*stepSize);transmittance*=1-alpha;}
+  if((1-transmittance)*_Opacity>=1.0/255.0){_Hit[0]=float4(mul(_WorldFromVolume,float4(origin+direction*t,1)).xyz,1);return;}
+  if(transmittance<.1)return;
+ }
+}

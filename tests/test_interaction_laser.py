@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class InteractionLaserTests(unittest.TestCase):
-    def test_visibility_hold_fade_reacquisition_and_tracking_loss(self):
+    def test_visibility_immediate_miss_reacquisition_and_tracking_loss(self):
         source = ROOT / 'clients/unity/Assets/RerunXRUnityClient/Runtime/InteractionLaserState.cs'
         harness = r'''
 using System;
@@ -22,12 +22,12 @@ class Program {
   beam.Advance(0,true,true,2);Check(Near(beam.Visibility,0),"appearance should begin at origin");
   beam.Advance(.0625,true,true,2);Check(Near(beam.Visibility,.5f),"half appearance");
   beam.Advance(.125,true,true,2);Check(Near(beam.Visibility,1),"full appearance");
-  beam.Advance(.615,true,false,float.PositiveInfinity);Check(Near(beam.Visibility,1)&&Near(beam.Distance,2),"hold valid distance for .5s after loss");
-  beam.Advance(.6875,true,false,float.PositiveInfinity);Check(Near(beam.Visibility,.5f),"half fade after hold");
-  beam.Advance(.75,true,false,float.PositiveInfinity);Check(Near(beam.Visibility,0),"fully faded after .625s");
+  beam.Advance(.126,true,false,float.PositiveInfinity);Check(Near(beam.Visibility,0)&&Near(beam.Distance,0),"first missed update must hide and forget depth");
   beam.Advance(1.1,true,true,3);beam.Advance(1.35,true,true,3);Check(Near(beam.Visibility,1)&&Near(beam.Distance,3),"reacquire new target");
-  beam.Advance(1.9125,true,false,0);Check(Near(beam.Visibility,.5f),"fade starts after hover retention");
-  beam.Advance(2.1,true,true,4);Check(Near(beam.Visibility,1)&&Near(beam.Distance,4),"reverse fade on reacquisition");
+  // A valid capture anchor is supplied as the current target, rather than an old hover hit.
+  beam.Advance(1.36,true,true,3.1f);Check(Near(beam.Visibility,1)&&Near(beam.Distance,3.1f),"live capture anchor disappears on hover miss");
+  beam.Advance(1.37,true,false,0);Check(Near(beam.Visibility,0),"capture release in empty space must hide immediately");
+  beam.Advance(2,true,true,4);beam.Advance(2.1,true,true,4);
   beam.Advance(2.11,false,false,0);Check(Near(beam.Visibility,0),"tracking loss must hide immediately");
   beam.Advance(2.2,true,true,1);Check(Near(beam.Visibility,0),"tracking recovery restarts appearance");
   var other=new InteractionLaserState();other.Advance(0,true,true,5);other.Advance(.25,true,true,5);beam.Reset();Check(Near(other.Visibility,1),"hands have independent state");
@@ -51,7 +51,7 @@ class Program {
   // Inputs are relative to the head, so lowering the entire seated rig changes neither measure.
   Check(intent.Advance(true,.35f,.3f,false),"seated forward pose visible");
   Console.WriteLine("PASS production hand extension/rest/lap/capture/hysteresis lifecycle");
-  Console.WriteLine("PASS production laser fade/hold/reacquisition/tracking lifecycle");
+  Console.WriteLine("PASS production laser immediate miss/live capture/reacquisition/tracking lifecycle");
  }
 }
 '''
@@ -70,5 +70,5 @@ class Program {
         self.assertIn('Vector3.Dot(pointer.Position - head.position, yawForward)', source)
         self.assertIn('head.position.y - pointer.Position.y, handRayCaptured', source)
         self.assertIn('pointer.Controller || extended', source)
-        self.assertIn('bool handRayCaptured = pointerOwner == side && pointer.Held && previousHeld && !ownerEye;', source)
+        self.assertIn('bool handRayCaptured = workspaceLaserCapture || pointerOwner == side && pointer.Held && previousHeld && !ownerEye && previousSource != 2 && HasRoutedCapture;', source)
         self.assertIn('if (tracked && pointer.Hit)\n                    hoverPointers.Add', source)

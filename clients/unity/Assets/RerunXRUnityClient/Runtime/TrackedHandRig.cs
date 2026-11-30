@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.XR.Hands;
 
@@ -24,10 +25,12 @@ namespace RerunXR.Presentation
         static readonly int TrackingOpacity = Shader.PropertyToID("_TrackedHandOpacity");
         static readonly int WristPosition = Shader.PropertyToID("_TrackedWristPosition");
         static readonly int WristForward = Shader.PropertyToID("_TrackedWristForward");
+        static readonly int CuffEnd = Shader.PropertyToID("_TrackedCuffEnd");
         readonly MaterialPropertyBlock properties = new();
         readonly Transform[] bones = new Transform[BoneJoints.Length];
         readonly Vector3[] starts = new Vector3[BoneJoints.Length];
         readonly Vector3[] ends = new Vector3[BoneJoints.Length];
+        readonly Vector3[] acceptedStarts = new Vector3[BoneJoints.Length], acceptedEnds = new Vector3[BoneJoints.Length];
         readonly float[] sourceLengths = new float[BoneJoints.Length];
         readonly Quaternion[] restRotations = new Quaternion[BoneJoints.Length];
         readonly Quaternion[] measuredRotations = new Quaternion[BoneJoints.Length];
@@ -36,14 +39,14 @@ namespace RerunXR.Presentation
         readonly Quaternion[] candidateLocalRotations = new Quaternion[BoneJoints.Length];
         readonly Quaternion[] filteredLocalRotations = new Quaternion[BoneJoints.Length];
         readonly Vector3[] solvedPositions = new Vector3[BoneJoints.Length];
-        readonly Vector3[] calibratedRoots = new Vector3[BoneJoints.Length];
         readonly float[] lengths = new float[BoneJoints.Length];
-        readonly float[,] lengthSamples = new float[3, BoneJoints.Length];
-        readonly Vector3[,] rootSamples = new Vector3[3, BoneJoints.Length];
-        readonly float[] widthSamples = new float[3];
+        readonly float[] candidateLengths = new float[BoneJoints.Length];
+        readonly Quaternion[] candidateOffsets = new Quaternion[BoneJoints.Length];
+        const int CalibrationWindow = 15, MinimumCalibrationSamples = 5;
+        readonly float[,] lengthSamples = new float[CalibrationWindow, BoneJoints.Length];
+        readonly float[] widthSamples = new float[CalibrationWindow];
+        readonly float[] medianScratch = new float[CalibrationWindow];
         readonly bool leftHand;
-        Quaternion restPalm, filteredPalm;
-        Vector3 filteredWrist;
         float widthScale = 1;
         int calibrationSamples;
         bool calibrated, hasPose;
@@ -82,7 +85,6 @@ namespace RerunXR.Presentation
             }
             sourceSpan = Vector3.Distance(starts[1], starts[7]);
             var sourceDorsal = Dorsal(starts[0], starts[1], starts[7], left);
-            restPalm = BoneRotation(ends[0] - starts[0], sourceDorsal);
             var bindPoses = new Matrix4x4[BoneJoints.Length];
             for (int bone = 0; bone < BoneJoints.Length; bone++)
             {
@@ -111,7 +113,6 @@ namespace RerunXR.Presentation
                     weight2 = reader.ReadSingle(), weight3 = reader.ReadSingle()
                 };
             }
-            ExtendWrist(vertices, normals, weights);
             var indices = new int[indexCount];
             for (int index = 0; index < indexCount; index += 3)
             {
@@ -119,6 +120,8 @@ namespace RerunXR.Presentation
                 indices[index + (left ? 1 : 2)] = reader.ReadUInt16();
                 indices[index + (left ? 2 : 1)] = reader.ReadUInt16();
             }
+
+            BuildCuff(ref vertices, ref normals, ref weights, ref indices);
 
             var geometry = new UnityEngine.Mesh { name = "CC0 anatomical tracked hand" };
             geometry.vertices = vertices;
@@ -134,35 +137,70 @@ namespace RerunXR.Presentation
             RefreshWristFade();
         }
 
-        // The source skin is capped just forward of the wrist. Stretch only its
-        // heel into a short cuff; finger and upper-palm vertices remain unchanged.
-        void ExtendWrist(Vector3[] vertices, Vector3[] normals, BoneWeight[] weights)
+        // Replace the closed source heel with a contour-preserving cuff. The
+        // original upper palm/fingers keep their positions, normals and weights.
+        // New longitudinal rings have <=5mm spacing, unlike a stretched heel.
+        void BuildCuff(ref Vector3[] vertices, ref Vector3[] normals, ref BoneWeight[] weights, ref int[] indices)
         {
-            var wrist = starts[0];
-            var forward = ((starts[1] + starts[7]) * .5f - wrist).normalized;
-            float nearest = float.PositiveInfinity;
-            foreach (var vertex in vertices)
-                nearest = Mathf.Min(nearest, Vector3.Dot(vertex - wrist, forward));
-            const float palmStart = .035f, cuffLength = .06f;
-            if (nearest >= palmStart) return;
-            float span = palmStart - nearest, extension = cuffLength + nearest;
-            for (int i = 0; i < vertices.Length; i++)
-            {
-                float distance = Vector3.Dot(vertices[i] - wrist, forward);
-                if (distance >= palmStart) continue;
-                float t = Mathf.Clamp01((distance - nearest) / span);
-                float blend = 1 - t * t * (3 - 2 * t);
-                vertices[i] -= forward * (extension * blend);
-                // Inverse-transpose of this longitudinal stretch preserves smooth
-                // imported normals, including split vertices at UV seams.
-                float stretch = 1 + extension * 6 * t * (1 - t) / span;
-                float axial = Vector3.Dot(normals[i], forward);
-                normals[i] = (normals[i] + forward * (axial / stretch - axial)).normalized;
-                // Keep the added forearm attached to the tracked wrist rather than
-                // allowing proximal finger articulation to pull its base around.
-                if (Vector3.Dot(vertices[i] - wrist, forward) < 0)
-                    weights[i] = new BoneWeight { boneIndex0 = 0, weight0 = 1 };
+            var wrist=starts[0];var forward=((starts[1]+starts[7])*.5f-wrist).normalized;
+            const float cut=.02f, end=-.06f;const int rows=16;
+            var sourceVertices=vertices;var sourceNormals=normals;var sourceWeights=weights;
+            var points=new List<Vector3>();var smooth=new List<Vector3>();var skin=new List<BoneWeight>();var triangles=new List<int>();
+            var contour=new Dictionary<Vector3,int>();var edges=new Dictionary<int,int>();
+            Vector3 Key(Vector3 p)=>new Vector3(Mathf.Round(p.x*1000000),Mathf.Round(p.y*1000000),Mathf.Round(p.z*1000000));
+            int Add(Vector3 p,Vector3 n,BoneWeight weight,bool boundary){
+                if(boundary&&contour.TryGetValue(Key(p),out var previous))return previous;
+                int id=points.Count;points.Add(p);smooth.Add(n.normalized);skin.Add(weight);if(boundary)contour[Key(p)]=id;return id;
             }
+            BoneWeight Blend(BoneWeight a,BoneWeight b,float t){
+                var influences=new Dictionary<int,float>();
+                void Include(int id,float w){if(w>0)influences[id]=influences.TryGetValue(id,out var prior)?prior+w:w;}
+                void Read(BoneWeight w,float scale){Include(w.boneIndex0,w.weight0*scale);Include(w.boneIndex1,w.weight1*scale);Include(w.boneIndex2,w.weight2*scale);Include(w.boneIndex3,w.weight3*scale);}
+                Read(a,1-t);Read(b,t);var sorted=new List<KeyValuePair<int,float>>(influences);sorted.Sort((x,y)=>y.Value.CompareTo(x.Value));
+                var result=new BoneWeight();float total=0;for(int i=0;i<Math.Min(4,sorted.Count);i++)total+=sorted[i].Value;
+                for(int i=0;i<Math.Min(4,sorted.Count);i++){var pair=sorted[i];float w=pair.Value/total;if(i==0){result.boneIndex0=pair.Key;result.weight0=w;}if(i==1){result.boneIndex1=pair.Key;result.weight1=w;}if(i==2){result.boneIndex2=pair.Key;result.weight2=w;}if(i==3){result.boneIndex3=pair.Key;result.weight3=w;}}
+                return result;
+            }
+            for(int triangle=0;triangle<indices.Length;triangle+=3){
+                var polygon=new List<int>();
+                for(int edge=0;edge<3;edge++){
+                    int a=indices[triangle+edge],b=indices[triangle+(edge+1)%3];
+                    float da=Vector3.Dot(sourceVertices[a]-wrist,forward)-cut,db=Vector3.Dot(sourceVertices[b]-wrist,forward)-cut;
+                    if(da>=0)polygon.Add(Add(sourceVertices[a],sourceNormals[a],sourceWeights[a],Mathf.Abs(da)<.0000001f));
+                    if((da<0)!=(db<0)){float t=da/(da-db);polygon.Add(Add(Vector3.Lerp(sourceVertices[a],sourceVertices[b],t),Vector3.Lerp(sourceNormals[a],sourceNormals[b],t),Blend(sourceWeights[a],sourceWeights[b],t),true));}
+                }
+                for(int i=1;i+1<polygon.Count;i++){triangles.Add(polygon[0]);triangles.Add(polygon[i]);triangles.Add(polygon[i+1]);}
+                for(int i=0;i<polygon.Count;i++){
+                    int a=polygon[i],b=polygon[(i+1)%polygon.Count];
+                    if(a!=b&&Mathf.Abs(Vector3.Dot(points[a]-wrist,forward)-cut)<.000002f&&Mathf.Abs(Vector3.Dot(points[b]-wrist,forward)-cut)<.000002f)edges[a]=b;
+                }
+            }
+            if(edges.Count<3)throw new InvalidDataException("Hand cuff contour is missing.");
+            var ring=new List<int>();int first=-1;foreach(var edge in edges){first=edge.Key;break;}int cursor=first;
+            do {ring.Add(cursor);if(!edges.TryGetValue(cursor,out cursor)||ring.Count>edges.Count)throw new InvalidDataException("Hand cuff contour is not closed.");}while(cursor!=first);
+            if(ring.Count!=edges.Count)throw new InvalidDataException("Hand cuff has multiple contours.");
+            var center=Vector3.zero;foreach(int id in ring)center+=points[id];center/=ring.Count;
+            var previousRing=ring.ToArray();
+            for(int row=1;row<=rows;row++){
+                float t=row/(float)rows;var nextRing=new int[ring.Count];
+                for(int i=0;i<ring.Count;i++){
+                    var radial=points[ring[i]]-center;float taper=1-.12f*t*t;
+                    var p=center+forward*((end-cut)*t)+radial*taper;
+                    // A tapered extrusion has a small longitudinal normal component.
+                    var radialNormal=Vector3.ProjectOnPlane(radial,forward).normalized;
+                    var n=(radialNormal-forward*(.24f*t*radial.magnitude/(cut-end))).normalized;
+                    nextRing[i]=Add(p,Vector3.Slerp(smooth[ring[i]],n,Mathf.SmoothStep(0,1,t*4)),new BoneWeight{boneIndex0=0,weight0=1},false);
+                }
+                for(int i=0;i<ring.Count;i++){
+                    int j=(i+1)%ring.Count,a=previousRing[i],b=previousRing[j],c=nextRing[i],d=nextRing[j];
+                    // Opposite direction to the retained surface's boundary edge.
+                    triangles.Add(b);triangles.Add(a);triangles.Add(c);triangles.Add(b);triangles.Add(c);triangles.Add(d);
+                }
+                previousRing=nextRing;
+            }
+            int cap=Add(center+forward*(end-cut),-forward,new BoneWeight{boneIndex0=0,weight0=1},false);
+            for(int i=0;i<ring.Count;i++){triangles.Add(previousRing[(i+1)%ring.Count]);triangles.Add(previousRing[i]);triangles.Add(cap);}
+            vertices=points.ToArray();normals=smooth.ToArray();weights=skin.ToArray();indices=triangles.ToArray();
         }
 
         static Vector3 Dorsal(Vector3 wrist, Vector3 index, Vector3 little, bool left)
@@ -187,7 +225,11 @@ namespace RerunXR.Presentation
             return square > .25f && square < 4;
         }
         static float Median(float a, float b, float c) => Mathf.Max(Mathf.Min(a, b), Mathf.Min(Mathf.Max(a, b), c));
-        static Vector3 Median(Vector3 a, Vector3 b, Vector3 c) => new Vector3(Median(a.x,b.x,c.x),Median(a.y,b.y,c.y),Median(a.z,b.z,c.z));
+        float SampleMedian(int bone,int count,int pendingIndex,float pendingValue)
+        {
+            for(int i=0;i<count;i++)medianScratch[i]=i==pendingIndex?pendingValue:bone<0?widthSamples[i]:lengthSamples[i,bone];
+            Array.Sort(medianScratch,0,count);return medianScratch[count/2];
+        }
 
         internal void ResetTracking()
         {
@@ -197,7 +239,7 @@ namespace RerunXR.Presentation
 
         bool Hold(double now)
         {
-            if (!calibrated && calibrationSamples >= 3) calibrationSamples = 0;
+            if (!calibrated) calibrationSamples = 0;
             double age = now - lastValid;
             Opacity = hasPose ? Mathf.Clamp01(1 - (float)((age - .1) / .1)) : 0;
             if (Opacity <= 0) hasPose = false;
@@ -241,23 +283,12 @@ namespace RerunXR.Presentation
                 for (int bone = first; bone < first + 3; bone++) fingerLength += (ends[bone] - starts[bone]).magnitude;
                 if (fingerLength < .025f || fingerLength > .16f || fingerLength / width > 2.5f) return Hold(now);
             }
-            if (!calibrated)
-            {
-                int sample = calibrationSamples;
-                widthSamples[sample] = width;
-                for (int bone = 0; bone < BoneJoints.Length; bone++)
-                {
-                    lengthSamples[sample,bone] = (ends[bone] - starts[bone]).magnitude;
-                    rootSamples[sample,bone] = Quaternion.Inverse(palm) * (starts[bone] - starts[0]);
-                }
-                if (++calibrationSamples < 3) return false;
-                widthScale = Median(widthSamples[0],widthSamples[1],widthSamples[2]) / sourceSpan;
-                for (int bone = 0; bone < BoneJoints.Length; bone++)
-                {
-                    lengths[bone] = Median(lengthSamples[0,bone],lengthSamples[1,bone],lengthSamples[2,bone]);
-                    calibratedRoots[bone] = Median(rootSamples[0,bone],rootSamples[1,bone],rootSamples[2,bone]);
-                }
-            }
+            // A rolling robust shape estimate remains live after acquisition. Raw
+            // accepted MCP anchors are never replaced by a frozen calibration pose.
+            int sample=calibrationSamples%CalibrationWindow;
+            int nextSamples=calibrationSamples+1,count=Math.Min(nextSamples,CalibrationWindow);
+            float candidateWidth=SampleMedian(-1,count,sample,width)/sourceSpan;
+            for(int bone=0;bone<BoneJoints.Length;bone++)candidateLengths[bone]=SampleMedian(bone,count,sample,(ends[bone]-starts[bone]).magnitude);
             solvedRotations[0] = palm; solvedPositions[0] = wrist.position;
             for (int bone = 1; bone < BoneJoints.Length; bone++)
             {
@@ -268,8 +299,8 @@ namespace RerunXR.Presentation
                 var direction = (ends[bone] - starts[bone]).normalized;
                 if (Vector3.Angle(reference * Vector3.forward, direction) > 165) return Hold(now);
                 var transported = Quaternion.FromToRotation(reference * Vector3.forward, direction) * reference;
-                if (!calibrated) rotationOffsets[bone] = Quaternion.Inverse(measuredRotations[bone]) * transported;
-                var tracked = measuredRotations[bone] * rotationOffsets[bone];
+                candidateOffsets[bone] = calibrated ? rotationOffsets[bone] : Quaternion.Inverse(measuredRotations[bone]) * transported;
+                var tracked = measuredRotations[bone] * candidateOffsets[bone];
                 // Tracked rotations contribute calibrated twist only when they agree with the measured chain.
                 // An unavailable/inconsistent twist uses the continuous parent frame, never an invented input pose.
                 float correction = Vector3.Angle(tracked * Vector3.forward, direction);
@@ -278,17 +309,25 @@ namespace RerunXR.Presentation
                 float trust = (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(30, 65, correction))) *
                     (1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(35, 75, twist)));
                 solvedRotations[bone] = Quaternion.Slerp(transported, aligned, trust);
-                solvedPositions[bone] = parent == 0 ? wrist.position + palm * calibratedRoots[bone] :
-                    solvedPositions[parent] + solvedRotations[parent] * Vector3.forward * lengths[parent];
+                solvedPositions[bone] = parent == 0 ? starts[bone] :
+                    solvedPositions[parent] + solvedRotations[parent] * Vector3.forward * candidateLengths[parent];
                 if (!Finite(solvedPositions[bone]) || !ValidRotation(solvedRotations[bone])) return Hold(now);
             }
+            // Commit shape and calibration only after the complete sample passed
+            // all geometry and orientation validation above.
+            widthSamples[sample]=width;calibrationSamples=nextSamples;widthScale=candidateWidth;
+            for(int bone=0;bone<BoneJoints.Length;bone++){
+                lengthSamples[sample,bone]=(ends[bone]-starts[bone]).magnitude;
+                lengths[bone]=candidateLengths[bone];rotationOffsets[bone]=candidateOffsets[bone];
+            }
+            if(nextSamples<MinimumCalibrationSamples)return false;
             for (int bone = 1; bone < BoneJoints.Length; bone++)
                 candidateLocalRotations[bone] = Quaternion.Inverse(solvedRotations[Parents[bone]]) * solvedRotations[bone];
             calibrated = true;
             float alpha = hasPose ? 1 - Mathf.Exp(-(float)Math.Max(0, now - lastFilter) / .018f) : 1;
-            filteredWrist = hasPose ? Vector3.Lerp(filteredWrist, wrist.position, alpha) : wrist.position;
-            filteredPalm = hasPose ? Quaternion.Slerp(filteredPalm, palm, alpha) : palm;
-            solvedPositions[0] = filteredWrist; solvedRotations[0] = filteredPalm;
+            // Whole-hand tracking uses the latest accepted provider sample. Only
+            // relative finger articulation is smoothed; no root/palm motion lag.
+            solvedPositions[0] = wrist.position; solvedRotations[0] = palm;
             for (int bone = 1; bone < BoneJoints.Length; bone++)
             {
                 // Filter relative articulation, so whole-hand movement never distorts finger proportions.
@@ -299,7 +338,7 @@ namespace RerunXR.Presentation
             {
                 int parent = Parents[bone];
                 solvedRotations[bone] = solvedRotations[parent] * filteredLocalRotations[bone];
-                solvedPositions[bone] = parent == 0 ? filteredWrist + filteredPalm * calibratedRoots[bone] :
+                solvedPositions[bone] = parent == 0 ? starts[bone] :
                     solvedPositions[parent] + solvedRotations[parent] * Vector3.forward * lengths[parent];
             }
             for (int bone = 0; bone < BoneJoints.Length; bone++)
@@ -307,9 +346,25 @@ namespace RerunXR.Presentation
                 bones[bone].SetLocalPositionAndRotation(solvedPositions[bone], solvedRotations[bone]);
                 bones[bone].localScale = new Vector3(widthScale, widthScale, lengths[bone] / sourceLengths[bone]);
             }
+            Array.Copy(starts,acceptedStarts,starts.Length);Array.Copy(ends,acceptedEnds,ends.Length);
             hasPose = true; lastValid = lastFilter = now; Opacity = 1; RefreshWristFade(); return true;
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        internal Newtonsoft.Json.Linq.JObject AlignmentDiagnostics()
+        {
+            Newtonsoft.Json.Linq.JArray V(Vector3 p)=>new Newtonsoft.Json.Linq.JArray(p.x,p.y,p.z);
+            var parent=Root.parent;Vector3 World(Vector3 local)=>parent!=null?parent.TransformPoint(local):local;
+            var landmarks=new Newtonsoft.Json.Linq.JArray();
+            for(int i=0;i<bones.Length;i++){
+                var raw=World(acceptedStarts[i]);var rendered=bones[i].position;
+                var tip=bones[i].TransformPoint(new Vector3(0,0,sourceLengths[i]));
+                landmarks.Add(new Newtonsoft.Json.Linq.JObject{["joint"]=BoneJoints[i].ToString(),["raw_world"]=V(raw),["rendered_world"]=V(rendered),["position_error_m"]=Vector3.Distance(raw,rendered),["raw_child_world"]=V(World(acceptedEnds[i])),["rendered_child_world"]=V(tip),["child_error_m"]=Vector3.Distance(World(acceptedEnds[i]),tip)});
+            }
+            var originMatrix=new Newtonsoft.Json.Linq.JArray();var matrix=parent!=null?parent.localToWorldMatrix:Matrix4x4.identity;for(int i=0;i<16;i++)originMatrix.Add(matrix[i]);
+            return new Newtonsoft.Json.Linq.JObject{["origin_local_to_world"]=originMatrix,["last_valid_at"]=lastValid,["calibration_samples"]=calibrationSamples,["calibrated"]=calibrated,["opacity"]=Opacity,["origin_position"]=V(parent!=null?parent.position:Vector3.zero),["origin_rotation_xyzw"]=parent!=null?new Newtonsoft.Json.Linq.JArray(parent.rotation.x,parent.rotation.y,parent.rotation.z,parent.rotation.w):new Newtonsoft.Json.Linq.JArray(0,0,0,1),["origin_scale"]=V(parent!=null?parent.lossyScale:Vector3.one),["landmarks"]=landmarks};
+        }
+#endif
         internal void RefreshWristFade()
         {
             var wrist = bones[0].position;
@@ -317,6 +372,7 @@ namespace RerunXR.Presentation
             properties.SetFloat(TrackingOpacity, Opacity);
             properties.SetVector(WristPosition, wrist);
             properties.SetVector(WristForward, forward);
+            properties.SetFloat(CuffEnd,-Mathf.Min(.06f,.06f*bones[0].TransformVector(Vector3.forward).magnitude));
             Mesh.SetPropertyBlock(properties);
         }
     }

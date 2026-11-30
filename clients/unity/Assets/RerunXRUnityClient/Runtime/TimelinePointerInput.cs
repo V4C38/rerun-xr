@@ -80,7 +80,8 @@ namespace RerunXR.Presentation
         {
             public bool Tracked, Controller, Held, Hit, HasTip, RayValid;
             public Ray Ray;
-            public Vector3 Position, Tip;
+            public Vector3 Position, Tip, PalmForward, PalmDorsal;
+            public bool PalmValid;
             public float Distance, LaserStart;
         }
 
@@ -89,7 +90,7 @@ namespace RerunXR.Presentation
         readonly List<XRInputSubsystem> rayOrigins = new List<XRInputSubsystem>();
         readonly List<XRInputSubsystem> rayOriginCandidates = new List<XRInputSubsystem>();
         void ResetHandRays() { foreach (var filter in handRayFilters) filter.Reset(); }
-        void OnRayOriginUpdated(XRInputSubsystem _) => ResetHandRays();
+        void OnRayOriginUpdated(XRInputSubsystem _) { ResetHandRays();CancelCapturedInput();RequireInputRelease(); }
         void RefreshRayOrigins()
         {
             SubsystemManager.GetSubsystems(rayOriginCandidates);
@@ -109,6 +110,12 @@ namespace RerunXR.Presentation
         readonly bool[] pokeFence = new bool[2];
         readonly HandLaserExtensionState[] handLaserExtensions = { new HandLaserExtensionState(), new HandLaserExtensionState() };
         readonly InteractionLaserState[] laserStates = { new InteractionLaserState(), new InteractionLaserState() };
+        readonly HandLaserRollState[] handLaserRolls = { new HandLaserRollState(), new HandLaserRollState() };
+        readonly bool[] laserCaptureReady = new bool[2];
+        readonly bool[] laserCaptureHadFrame = new bool[2];
+        readonly Transform[] laserCaptureFrames = new Transform[2];
+        readonly Vector3[] laserCapturePoints = new Vector3[2];
+        readonly Vector3[] laserCaptureNormals = new Vector3[2];
         readonly Vector3[] pokeFencePoint = new Vector3[2];
         readonly LineRenderer[] pointerLines = new LineRenderer[2];
         readonly GameObject[] pointerCursors = new GameObject[3];
@@ -219,6 +226,9 @@ namespace RerunXR.Presentation
             }
             InputStatus=UiLocalization.Text("Touch controls · eyes unavailable");return false;
         }
+        // Recording content owns a world capture frame, never a UI panel found
+        // behind it. Eye gestures translate this frozen ray with the active hand.
+        public void BindWorkspaceCaptureRay(Ray ray){aimFrame=null;capturedAim=ray;capturedHandOrigin=currentHandPosition;}
         void SubmitHand(TimelinePanel panel,Ray ray,bool held,int source,bool allowGaze=true)
         {
             var handOrigin=currentHandPosition;
@@ -306,6 +316,8 @@ namespace RerunXR.Presentation
             {
                 foreach (var state in laserStates) state.Reset();
                 foreach (var state in handLaserExtensions) state.Reset();
+                foreach (var state in handLaserRolls) state.Reset();
+                for(int side=0;side<2;side++){laserCaptureReady[side]=false;laserCaptureFrames[side]=null;}
             }
             foreach (var line in pointerLines) if (line != null) line.enabled = false;
             foreach (var cursor in pointerCursors) if (cursor != null) cursor.SetActive(false);
@@ -342,6 +354,7 @@ namespace RerunXR.Presentation
                     var up = Vector3.Cross(sample.Ray.direction, right);
                     if (up.sqrMagnitude < .0001f) up = Vector3.up;
                     var sampleRotation = Quaternion.LookRotation(sample.Ray.direction, up);
+                    result.PalmValid = true; result.PalmForward = sampleRotation * Vector3.forward; result.PalmDorsal = sampleRotation * Vector3.up;
                     // Simulated samples already use world coordinates; apply the exact
                     // same pose filter and fixed pitch as physical palm samples.
                     result.Ray = handRayFilters[side].Filter(sample.Ray.origin, sampleRotation, simulatedRayTime ?? Time.realtimeSinceStartupAsDouble, HandLaserPitchDegrees, sample.PalmReach > .02f ? sample.PalmReach : .09f);
@@ -393,6 +406,11 @@ namespace RerunXR.Presentation
                         HandRayFilter.TryPalmFrame(wrist.position, indexMcp.position, littleMcp.position, side == 0, out var palmRotation))
                     {
                         var palmForward = palmRotation * Vector3.forward;
+                        var trackingOrigin = presenter.view.transform.parent;
+                        result.PalmValid = true;
+                        result.PalmForward = trackingOrigin != null ? trackingOrigin.TransformDirection(palmForward) : palmForward;
+                        var dorsal = palmRotation * Vector3.up;
+                        result.PalmDorsal = trackingOrigin != null ? trackingOrigin.TransformDirection(dorsal) : dorsal;
                         var palmReach = Mathf.Max(Vector3.Dot(indexMcp.position - wrist.position, palmForward), Vector3.Dot(littleMcp.position - wrist.position, palmForward));
                         var local = handRayFilters[side].Filter(wrist.position, palmRotation, Time.realtimeSinceStartupAsDouble, HandLaserPitchDegrees, palmReach);
                         result.Ray = WorldHandRay(local);
@@ -416,7 +434,7 @@ namespace RerunXR.Presentation
 
         public const float ControllerLaserStartOffset = .05f;
 
-        void DrawPointer(int index, Ray ray, float distance, bool laser, float startOffset = 0, float reveal = 1)
+        void DrawPointer(int index, Ray ray, float distance, bool laser, float startOffset = 0, float reveal = 1, Vector3? captureEndpoint = null)
         {
             // Eye targeting remains semantic only; never allocate or show an eye dot.
             if (index == 0)
@@ -431,6 +449,7 @@ namespace RerunXR.Presentation
                 else DestroyImmediate(cursor.GetComponent<Collider>());
                 cursor.name = index == 0 ? "Eye hover cursor" : index == 1 ? "Left interaction cursor" : "Right interaction cursor";
                 cursor.transform.SetParent(transform, false);
+                cursor.layer = NarrativeBackdropFeature.PointerLayer;
                 cursor.transform.localScale = Vector3.one * .008f;
                 var material = new Material(Resources.Load<Shader>("InteractionPointer"));
                 material.color = new Color(1, 1, 1, laser ? .35f : .65f);
@@ -440,6 +459,7 @@ namespace RerunXR.Presentation
                 {
                     var lineObject = new GameObject(index == 1 ? "Left interaction laser" : "Right interaction laser");
                     lineObject.transform.SetParent(transform, false);
+                    lineObject.layer = NarrativeBackdropFeature.PointerLayer;
                     var line = lineObject.AddComponent<LineRenderer>();
                     line.sharedMaterial = material;
                     line.positionCount = 2;
@@ -463,15 +483,54 @@ namespace RerunXR.Presentation
                 var color = line.sharedMaterial.color; color.a = .35f * reveal; line.sharedMaterial.color = color;
                 pointerCursors[index].GetComponent<Renderer>().sharedMaterial.color = color;
                 line.SetPosition(0, ray.GetPoint(start));
-                line.SetPosition(1, ray.GetPoint(Mathf.Lerp(start, distance, reveal)));
+                // Captured recording geometry follows its effective presented material
+                // point after displacement falloff/capping and scale compensation.
+                // Projecting that point back onto the raw ray loses its true anchor.
+                line.SetPosition(1, captureEndpoint ?? ray.GetPoint(Mathf.Lerp(start, distance, reveal)));
                 pointerCursors[index].transform.position = line.GetPosition(1);
             }
+        }
+
+        bool TryLaserCaptureDistance(int side,TrackedPointer pointer,bool captured,out float distance,out Vector3? captureEndpoint)
+        {
+            distance=0;captureEndpoint=null;
+            if(!captured){laserCaptureReady[side]=false;laserCaptureFrames[side]=null;return false;}
+            if(presenter.Manipulator?.TryPointerLaserAnchor(pointer.Ray,out var workspaceAnchor)==true)
+            {
+                distance=Vector3.Distance(workspaceAnchor,pointer.Ray.origin);
+                if(!float.IsFinite(distance))return false;
+                captureEndpoint=workspaceAnchor;return true;
+            }
+            // Pending or invalidated recording capture cannot borrow a UI frame.
+            if(presenter.Manipulator?.PointerWorkspaceCaptured==true)return false;
+            if(spherePressed && presenter.AssistantNarrator?.SphereInteractionAllowed==true)
+            {
+                distance=sphereDistance;return float.IsFinite(distance)&&distance>=0;
+            }
+            if(!laserCaptureReady[side])
+            {
+                // Seed only from a real current hit on a live captured owner.
+                if(!pointer.Hit||!float.IsFinite(pointer.Distance))return false;
+                var point=pointer.Ray.GetPoint(pointer.Distance);
+                var frame=ContactFrame(LastRay);
+                laserCaptureFrames[side]=frame;laserCaptureHadFrame[side]=frame!=null;
+                laserCapturePoints[side]=frame!=null?frame.InverseTransformPoint(point):point;
+                laserCaptureNormals[side]=frame!=null?frame.InverseTransformDirection(pointer.Ray.direction):pointer.Ray.direction;
+                laserCaptureReady[side]=true;
+            }
+            var owner=laserCaptureFrames[side];
+            if(laserCaptureHadFrame[side]&&(owner==null||!owner.gameObject.activeInHierarchy)){laserCaptureReady[side]=false;return false;}
+            var anchor=owner!=null?owner.TransformPoint(laserCapturePoints[side]):laserCapturePoints[side];
+            var normal=owner!=null?owner.TransformDirection(laserCaptureNormals[side]):laserCaptureNormals[side];
+            return new Plane(normal,anchor).Raycast(pointer.Ray,out distance)&&float.IsFinite(distance)&&distance>=0;
         }
 
         void UpdateHoverPointers()
         {
             hoverPointers.Clear();
             if (pointerCursors[0] != null) pointerCursors[0].SetActive(false);
+            bool startup = presenter.Onboarding != null && presenter.Onboarding.Step == TutorialStep.Boot;
+            if(startup)HidePointers();
             var mode = InteractionModeSettings.Mode;
             bool handHovered = mode != InteractionMode.EyePinchOnly && trackedPointers.Any(pointer => pointer.Tracked && pointer.Hit);
             if (mode != InteractionMode.HandControllerOnly && eyeHoverValid)
@@ -487,15 +546,18 @@ namespace RerunXR.Presentation
                 var head = presenter.view.transform;
                 var yawForward = Quaternion.Euler(0, head.eulerAngles.y, 0) * Vector3.forward;
                 float forwardReach = Vector3.Dot(pointer.Position - head.position, yawForward);
-                bool handRayCaptured = pointerOwner == side && pointer.Held && previousHeld && !ownerEye;
+                bool workspaceLaserCapture = pointer.Held && presenter.Manipulator?.HandCaptured(side==0)==true && presenter.Manipulator.TryPointerLaserAnchor(pointer.Ray,out _);
+                bool handRayCaptured = workspaceLaserCapture || pointerOwner == side && pointer.Held && previousHeld && !ownerEye && previousSource != 2 && HasRoutedCapture;
                 bool extended = handLaserExtensions[side].Advance(tracked && !pointer.Controller, forwardReach, head.position.y - pointer.Position.y, handRayCaptured);
-                bool laserAllowed = tracked && pointer.RayValid && !EyeGestureActive && (pointer.Controller || extended);
+                bool rollAllowed = handLaserRolls[side].Advance(tracked && !pointer.Controller && pointer.PalmValid,pointer.PalmForward,pointer.PalmDorsal,side==0);
+                bool laserAllowed = !startup && tracked && pointer.RayValid && !EyeGestureActive && (pointer.Controller || extended && rollAllowed);
                 if (tracked && pointer.Hit)
                     hoverPointers.Add(new ControlHover.Pointer(pointer.Ray, pointerOwner == side && pointer.Held && !ownerEye, pointer.Distance));
                 var state = laserStates[side];
-                state.Advance(Time.realtimeSinceStartupAsDouble, laserAllowed, pointer.Hit, pointer.Distance);
+                bool captureTarget = TryLaserCaptureDistance(side,pointer,handRayCaptured,out var captureDistance,out var captureEndpoint);
+                state.Advance(Time.realtimeSinceStartupAsDouble, laserAllowed, pointer.Hit || captureTarget, captureTarget ? captureDistance : pointer.Distance);
                 if (state.Visibility > 0)
-                    DrawPointer(side + 1, pointer.Ray, state.Distance, true, pointer.LaserStart, state.Visibility);
+                    DrawPointer(side + 1, pointer.Ray, state.Distance, true, pointer.LaserStart, state.Visibility, captureEndpoint);
             }
             presenter.Manipulator?.mapBase?.UpdateHover(hoverPointers);
             ControlHover.UpdateAll(hoverPointers);
@@ -1092,7 +1154,7 @@ namespace RerunXR.Presentation
             else if(kind==8)presenter.RecordedCanvases.Pointer(ray,pressed,held);
             if((kind==0||kind==13)&&source==4&&Mouse.current!=null)
                 presenter.Manipulator?.ScaleWorkspaceAtRay(ray,Mouse.current.scroll.ReadValue().y*.0015f);
-            if((kind==0||kind==13)&&pressed&&(source==1||source==3||source==4)&&presenter.Manipulator?.BeginPointerWorkspaceGrab(ray,source)==true)
+            if((kind==0||kind==13)&&pressed&&(source==1||source==3||source==4)&&presenter.Manipulator?.BeginPointerWorkspaceGrab(ray,source,source==1||source==3&&!ownerEye,ownerEye)==true)
             {tap.Begin(Time.realtimeSinceStartupAsDouble,source,ray.origin.x,ray.origin.y,ray.origin.z);presenter.ClearPointHover();LastTargetKind=23;previousHeld=held;return;}
             if(kind==0||kind==13){var pos=ray.origin;double now=Time.realtimeSinceStartupAsDouble;if(pressed)tap.Begin(now,source,pos.x,pos.y,pos.z);else if(held)tap.Move(now,source,pos.x,pos.y,pos.z);else if(previousHeld&&tap.Release(now,source,pos.x,pos.y,pos.z))presenter.RequestScenePick(ray);}else tap.Cancel();
             previousHeld = held;

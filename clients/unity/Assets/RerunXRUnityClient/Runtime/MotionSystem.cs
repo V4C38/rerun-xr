@@ -102,6 +102,15 @@ namespace RerunXR.Presentation
             x.Velocity=y.Velocity=z.Velocity=yaw.Velocity=scale.Velocity=0;rotation.Reset(facing);initialized=true;havePresentedPose=true;if(!preserveClock)last=Time.realtimeSinceStartupAsDouble;
             PresentedPosition=position;PresentedRotation=facing;PresentedScale=size;transform.SetPositionAndRotation(position,facing);transform.localScale=Vector3.one*size;
         }
+        /// <summary>Rebase the workspace integrator without writing a different rendered content pose.</summary>
+        public void AcquirePresentedWorkspacePose()
+        {
+            if(SpatialPresentation?.Initialized!=true)return;
+            var spatial=SpatialPresentation;spatial.ApplyRequested(this);
+            x.Value=x.Target=targetPosition.x;y.Value=y.Target=targetPosition.y;z.Value=z.Target=targetPosition.z;
+            yaw.Value=yaw.Target=targetYaw;scale.Value=scale.Target=targetScale;
+            x.Velocity=y.Velocity=z.Velocity=yaw.Velocity=scale.Velocity=0;fullRotation=false;initialized=true;last=PresentationTime.Seconds;
+        }
         public void Place(Vector3 position, float angle)
         {
             targetPosition=position;targetYaw=angle;if(role==MotionRole.Workspace&&!LayoutYawInitialized){LayoutYaw=angle;LayoutYawInitialized=true;}

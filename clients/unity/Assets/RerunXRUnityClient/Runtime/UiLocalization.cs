@@ -30,7 +30,7 @@ namespace RerunXR.Presentation
         public static bool ChineseLocale(string locale)=>!string.IsNullOrEmpty(locale)&&(locale.Equals("zh",StringComparison.OrdinalIgnoreCase)||locale.StartsWith("zh-",StringComparison.OrdinalIgnoreCase)||locale.StartsWith("zh_",StringComparison.OrdinalIgnoreCase));
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Initialize(){initialized=false;Ensure();var go=new GameObject("Language lifecycle");UnityEngine.Object.DontDestroyOnLoad(go);go.AddComponent<UiLanguageLifecycle>();}
-        static void Ensure(){if(initialized)return;Preference=(UiLanguagePreference)Mathf.Clamp(PlayerPrefs.GetInt(PreferenceKey,(int)UiLanguagePreference.English),0,2);
+        static void Ensure(){if(initialized)return;Preference=(UiLanguagePreference)Mathf.Clamp(PlayerPrefs.GetInt(PreferenceKey,(int)UiLanguagePreference.Headset),0,2);
 #if UNITY_EDITOR
             if(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RERUN_XR_UI_LANGUAGE")))Preference=UiLanguagePreference.Headset;
 #endif
